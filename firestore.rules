@@ -60,7 +60,7 @@ service cloud.firestore {
                         && resource.data.status == 'Placed'
                         && request.resource.data.status == 'Cancelled'
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledAt']));
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || staffCan('orders', 'delete');
     }
 
     // Customer profiles: each customer reads/writes only their own; the admin can read all.
@@ -73,11 +73,13 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(['uid', 'email'])
                     && request.resource.data.uid == request.auth.uid;
       allow update, delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow delete: if staffCan('customers', 'delete');
     }
 
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
       allow read: if isAdmin() || isStaff('customers');
+      allow delete: if isAdmin() || staffCan('customers', 'delete');
     }
 
     // Staff records: only the owner creates/changes them; each staff member can read their own.

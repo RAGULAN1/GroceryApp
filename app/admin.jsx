@@ -223,6 +223,55 @@ export default function AdminScreen() {
     } catch {}
   };
 
+  // Delete an order (owner, or staff with Orders + "Can delete"). Firestore rules check this too.
+  const deleteOrder = (order) => {
+    const f = order.fields || {};
+    const no = order.name.split("/").pop().slice(-6).toUpperCase();
+    showAlert("Delete order?", `Order #${no} - ${f.name?.stringValue || ""} - Rs.${f.total?.integerValue || 0}\n\nThis cannot be undone. It will also disappear from reports.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            const res = await authFetch(`https://firestore.googleapis.com/v1/${order.name}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
+            if (!res.ok) throw new Error(String(res.status));
+            setOrders((list) => list.filter((o) => o.name !== order.name));
+          } catch {
+            showAlert("Could not delete", "You may not have permission to delete orders.");
+          }
+        },
+      },
+    ]);
+  };
+
+  // Delete a customer's profile and free their mobile number. (Their login itself can only be
+  // removed in the Firebase console - deleting it from here needs a paid server.) Orders are kept.
+  const deleteCustomer = (customer) => {
+    const f = customer.fields || {};
+    const label = f.displayName?.stringValue || f.email?.stringValue || "this customer";
+    showAlert("Delete customer?", `${label}\n\nTheir profile, saved addresses and mobile number link are removed. Their past orders stay in Orders.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            const res = await authFetch(`https://firestore.googleapis.com/v1/${customer.name}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
+            if (!res.ok) throw new Error(String(res.status));
+            const mobile = String(f.phone?.stringValue || "").replace(/\D/g, "").slice(-10);
+            if (mobile.length === 10) {
+              await authFetch(`${BASE_URL}/phoneIndex/${mobile}?key=${FIREBASE_API_KEY}`, { method: "DELETE" }).catch(() => {});
+            }
+            setCustomers((list) => list.filter((c) => c.name !== customer.name));
+          } catch {
+            showAlert("Could not delete", "You may not have permission to delete customers.");
+          }
+        },
+      },
+    ]);
+  };
+
   const fetchProductRatings = async () => {
     try {
       const res = await authFetch(`${BASE_URL}/productRatings?key=${FIREBASE_API_KEY}`);
@@ -894,6 +943,11 @@ export default function AdminScreen() {
                     )}
                   </View>
                   {fields.cancelledBy?.stringValue === "customer" ? <Text style={styles.cancelledNote}>Cancelled by the customer</Text> : null}
+                  {canDelete ? (
+                    <TouchableOpacity style={styles.deleteSmall} onPress={() => deleteOrder(order)}>
+                      <Text style={styles.deleteSmallText}>🗑 Delete order</Text>
+                    </TouchableOpacity>
+                  ) : null}
                   <Text style={styles.deliverySlot}>🕐 {fields.selectedSlot?.stringValue}</Text>
                   <Text style={styles.orderTotal}>💰 Rs.{fields.total?.integerValue}{fields.paymentMethod?.stringValue ? `  ·  ${fields.paymentMethod.stringValue}` : ""}{fields.deliveryKm?.doubleValue ? `  ·  📍 ${fields.deliveryKm.doubleValue} km` : ""}</Text>
 
@@ -1290,11 +1344,19 @@ export default function AdminScreen() {
             <Text style={styles.customerCardIcon}>👤</Text>
             <View style={{ flex: 1 }}>
               <Text style={styles.customerCardName}>{fields.displayName?.stringValue || "User"}</Text>
+              {fields.phone?.stringValue ? <Text style={styles.customerCardEmail}>📱 {fields.phone.stringValue}</Text> : null}
               <Text style={styles.customerCardEmail}>{fields.email?.stringValue}</Text>
               <Text style={styles.customerCardDate}>Last login: {new Date(fields.lastLogin?.stringValue || Date.now()).toLocaleDateString()}</Text>
             </View>
-            <View style={[styles.stockBadge, { backgroundColor: orderCount > 0 ? "#D4EDDA" : "#f0f0f0" }]}>
-              <Text style={[styles.stockBadgeText, { color: orderCount > 0 ? "#155724" : "#888" }]}>{orderCount} orders</Text>
+            <View style={{ alignItems: "flex-end", gap: 8 }}>
+              <View style={[styles.stockBadge, { backgroundColor: orderCount > 0 ? "#D4EDDA" : "#f0f0f0" }]}>
+                <Text style={[styles.stockBadgeText, { color: orderCount > 0 ? "#155724" : "#888" }]}>{orderCount} orders</Text>
+              </View>
+              {canDelete ? (
+                <TouchableOpacity style={styles.deleteSmall} onPress={() => deleteCustomer(customer)}>
+                  <Text style={styles.deleteSmallText}>🗑 Delete</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           </View>
         );
@@ -2136,6 +2198,8 @@ const styles = StyleSheet.create({
   orderLinkText: { fontSize: 12, fontWeight: "800", color: "#1A2E1A" },
   noPin: { fontSize: 11, color: "#999" },
   cancelledNote: { fontSize: 12, color: "#B3261E", fontWeight: "700", marginTop: 4 },
+  deleteSmall: { alignSelf: "flex-start", borderWidth: 1.5, borderColor: "#B3261E", borderRadius: 16, paddingHorizontal: 10, paddingVertical: 4, marginTop: 6 },
+  deleteSmallText: { color: "#B3261E", fontSize: 12, fontWeight: "800" },
 });
 
 
