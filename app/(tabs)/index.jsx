@@ -1,142 +1,273 @@
-﻿import { useRouter } from "expo-router";
-import {
-  Alert,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { useCart } from "../CartContext";
-
-const categories = [
-  { id: 1, name: "Dairy", emoji: "🥛", color: "#FFF9E5" },
-  { id: 2, name: "Bakery", emoji: "🍞", color: "#FFE5CC" },
-  { id: 3, name: "Grains", emoji: "🌾", color: "#E5FFE5" },
-  { id: 4, name: "Snacks", emoji: "🍪", color: "#F5E5FF" },
-  { id: 5, name: "Beverages", emoji: "🥤", color: "#E5F0FF" },
-  { id: 6, name: "Masala & Spices", emoji: "🌶️", color: "#FFE5E5" },
-];
-
-const featured = [
-  { id: "f1", name: "Whole Milk", price: "60", unit: "per litre", emoji: "🥛", bg: "#FFF9E5" },
-  { id: "f2", name: "Brown Bread", price: "45", unit: "per pack", emoji: "🍞", bg: "#FFE5CC" },
-  { id: "f3", name: "Basmati Rice", price: "120", unit: "per kg", emoji: "🌾", bg: "#E5FFE5" },
-  { id: "f4", name: "Toor Dal", price: "90", unit: "per kg", emoji: "🫘", bg: "#FFFBE5" },
-];
+import { useRouter } from "expo-router";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import CategoryRow from "../../components/store/CategoryRow";
+import PromoCarousel from "../../components/store/PromoCarousel";
+import { ProductGrid, ProductRow } from "../../components/store/ProductGrid";
+import SectionHeader from "../../components/store/SectionHeader";
+import BrandBadge from "../../components/store/BrandBadge";
+import ComboCard from "../../components/store/ComboCard";
+import { useCombos } from "../../lib/combos";
+import StorePage from "../../components/store/StorePage";
+import TrustStrip from "../../components/store/TrustStrip";
+import Seo from "../../components/store/Seo";
+import { COLORS, SITE_DESCRIPTION, SITE_URL, STORE } from "../../constants/store";
+import { useStoreLayout } from "../../hooks/use-store-layout";
+import { useCatalog } from "../../lib/catalog";
+import { useLang } from "../../lib/i18n";
+import { useRecentIds } from "../../lib/recent";
+import { brandOf } from "../../lib/brands";
+import { slotsOf, useStoreSettings } from "../../lib/storeSettings";
+import { CATEGORIES, slugify, getDealProducts, getPopularProducts } from "../../lib/products";
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { addToCart, cartCount } = useCart();
+  const { isWide } = useStoreLayout();
+  const goCategory = (name) => router.push({ pathname: "/products", params: { category: name } });
 
-  const handleCategoryPress = (category) => {
-    router.push({ pathname: "/(tabs)/products", params: { category: category.name } });
-  };
+  const products = useCatalog();
+  const settings = useStoreSettings();
+  const { t } = useLang();
+  const recentIds = useRecentIds();
+  const combos = useCombos({ activeOnly: true });
+  // All brands, A to Z
+  const topBrands = Object.entries(
+    products.reduce((acc, p) => {
+      const b = brandOf(p);
+      if (b) acc[b] = (acc[b] || 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .sort((a, b) => a[0].localeCompare(b[0], "en", { sensitivity: "base" }));
+  const recent = recentIds.map((id) => products.find((p) => p.id === id)).filter((p) => p && !p.hidden);
+  const popular = getPopularProducts(10, products);
+  const deals = getDealProducts(10, products);
+  const hasBestsellers = products.some((p) => p.badge === "Bestseller");
 
-  const handleProductPress = (product) => {
-    router.push({
-      pathname: "/product-detail",
-      params: { name: product.name, price: product.price, unit: product.unit, emoji: product.emoji, bg: product.bg },
-    });
-  };
+  const time = t(settings.deliveryTime || "2 hours");
+  const slots = slotsOf(settings);
+  const slides = [
+    {
+      key: "groceries",
+      eyebrow: t("Delivered in {time}", { time }),
+      title: t("Quality groceries at your doorstep"),
+      subtitle: t("{n}+ grocery essentials, delivered to your home.", { n: products.length }),
+      cta: t("Shop now"),
+      emoji: "🧺",
+      bg: "#E8F1E4",
+      fg: COLORS.green,
+      accent: COLORS.green,
+      onPress: () => router.push("/products"),
+    },
+    {
+      key: "millets",
+      eyebrow: t("Healthy choice"),
+      title: t("Millets - Ragi, Kambu, Thinai & more"),
+      subtitle: t("Traditional grains for healthy everyday cooking."),
+      cta: t("Shop millets"),
+      emoji: "🌿",
+      bg: "#FFF3D6",
+      fg: "#4A3A12",
+      accent: COLORS.terracotta,
+      onPress: () => goCategory("Millets"),
+    },
+    {
+      key: "nuts",
+      eyebrow: t("Premium picks"),
+      title: t("Nuts & dry fruits"),
+      subtitle: t("Cashew, almonds, raisins, dates and more."),
+      cta: t("Shop nuts"),
+      emoji: "🥜",
+      bg: "#FBE7DA",
+      fg: "#4A2A16",
+      accent: COLORS.terracotta,
+      onPress: () => goCategory("Nuts & Dry Fruits"),
+    },
+    {
+      key: "home",
+      eyebrow: t("Home care"),
+      title: t("Cleaning & personal care"),
+      subtitle: t("Soaps, detergents and cleaners in one order."),
+      cta: t("Shop home care"),
+      emoji: "🧼",
+      bg: "#E3EEFA",
+      fg: "#18324A",
+      accent: COLORS.green,
+      onPress: () => goCategory("Home Cleaning"),
+    },
+  ];
 
-  const handleAddToCart = (product) => {
-    addToCart({ id: product.id, name: product.name, price: "Rs." + product.price, unit: product.unit, emoji: product.emoji }, 1);
-    Alert.alert("Added! 🛒", product.name + " added to cart!");
-  };
+  const trust = [
+    { icon: "🚚", label: t("Delivery in {time}", { time }) },
+    ...(slots.length > 1 ? [{ icon: "🕘", label: t("Slots {first} – {last}", { first: slots[0].split("-")[0].trim(), last: slots.at(-1).split("-").at(-1).trim() }) }] : []),
+    { icon: "🌿", label: t("Millets, nuts & masala") },
+    { icon: "🛍️", label: t("{n}+ products", { n: products.length }) },
+    { icon: "📱", label: t("100% online - order anytime") },
+  ];
+
+  const why = [
+    { icon: "⏱️", title: t("{time} delivery", { time }), text: t("Order now and get it today, in the slot that suits you.") },
+    { icon: "🌾", title: t("Quality staples"), text: t("Rice, dal, millets, masala, oils and nuts, carefully stocked.") },
+    settings.freeDeliveryAbove > 0
+      ? { icon: "🧾", title: t("Free delivery above ₹{amount}", { amount: settings.freeDeliveryAbove }), text: t("Simple delivery charges, no surprises at checkout.") }
+      : settings.distanceDelivery
+        ? { icon: "🧾", title: t("Delivery by distance"), text: t("Pay only for the distance - the charge is shown before you order.") }
+        : { icon: "🧾", title: t("Flat ₹{fee} delivery", { fee: settings.deliveryFee }), text: t("One simple delivery fee, no surprises at checkout.") },
+    { icon: "📱", title: t("Order anytime"), text: t("Shop online 24×7 from your phone - we deliver to your door.") },
+  ];
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.greeting}>Good Morning! 👋</Text>
-          <Text style={styles.subtitle}>What would you like to buy?</Text>
+    <StorePage showAnnouncement>
+      <Seo
+        path="/"
+        jsonLd={{
+          "@context": "https://schema.org",
+          "@type": "GroceryStore",
+          name: STORE.name,
+          url: SITE_URL,
+          description: SITE_DESCRIPTION,
+          currenciesAccepted: "INR",
+        }}
+      />
+      <PromoCarousel slides={slides} />
+
+      <View style={styles.block}>
+        <TrustStrip items={trust} />
+      </View>
+
+      {recent.length > 0 && (
+        <View style={styles.block}>
+          <SectionHeader title={t("Recently viewed")} subtitle={t("Pick up where you left off")} />
+          <ProductRow products={recent} cardWidth={isWide ? 200 : 168} />
         </View>
-        <TouchableOpacity style={styles.cartBtn} onPress={() => router.push("/(tabs)/cart")}>
-          <Text style={styles.cartEmoji}>🛒</Text>
-          {cartCount > 0 && (
-            <View style={styles.cartBadge}>
-              <Text style={styles.cartBadgeText}>{cartCount}</Text>
+      )}
+
+      <View style={styles.block}>
+        <SectionHeader title={t("Shop by category")} actionLabel={t("View all")} onAction={() => router.push("/products")} />
+        <CategoryRow categories={CATEGORIES} onSelect={(c) => goCategory(c.name)} />
+      </View>
+
+      {combos.length > 0 && (
+        <View style={styles.block}>
+          <SectionHeader title={t("🎁 Combo offers")} subtitle={t("Buy together and save")} actionLabel={t("View all")} onAction={() => router.push("/offers")} />
+          <View style={[{ gap: 16 }, isWide && { flexDirection: "row" }]}>
+            {combos.slice(0, isWide ? 2 : 1).map((c) => (
+              <View key={c.id} style={isWide ? { flex: 1 } : null}>
+                <ComboCard combo={c} compact />
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
+
+      <View style={styles.block}>
+        <SectionHeader
+          title={t("Shop by brand")}
+          subtitle={t("{n} brands, A to Z", { n: topBrands.length })}
+          actionLabel={t("View all brands")}
+          onAction={() => router.push("/brands")}
+        />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.brandRow}>
+          {topBrands.map(([b, n]) => (
+            <Pressable key={b} onPress={() => router.push(`/brand/${slugify(b)}`)} style={({ hovered }) => [styles.brandChip, hovered && styles.brandChipHover]}>
+              <BrandBadge brand={b} products={products} size={56} />
+              <Text style={styles.brandName} numberOfLines={1}>
+                {b}
+              </Text>
+              <Text style={styles.brandCount}>{t("{n} products", { n })}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
+
+      <View style={styles.block}>
+        <SectionHeader
+          title={t(hasBestsellers ? "Best sellers" : "Popular picks")}
+          subtitle={t("Our customers' everyday favourites")}
+          actionLabel={t("View all")}
+          onAction={() => router.push("/products")}
+        />
+        {isWide ? <ProductGrid products={popular} /> : <ProductRow products={popular} cardWidth={168} />}
+      </View>
+
+      {deals.length > 0 && (
+        <View style={styles.block}>
+          <SectionHeader title={t("Today's deals")} subtitle={t("Save more on these picks")} />
+          {isWide ? <ProductGrid products={deals} /> : <ProductRow products={deals} cardWidth={168} />}
+        </View>
+      )}
+
+      <View style={[styles.promo, isWide && styles.promoWide]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.promoEyebrow}>{t("Monthly groceries, sorted")}</Text>
+          <Text style={[styles.promoTitle, isWide && { fontSize: 30 }]}>{t("Build your monthly basket in minutes")}</Text>
+          <Text style={styles.promoText}>{t("Browse all categories, add what you need and choose a delivery slot at checkout.")}</Text>
+        </View>
+        <Text
+          style={styles.promoBtn}
+          onPress={() => router.push("/products")}
+          accessibilityRole="button"
+        >
+          {t("Start shopping →")}
+        </Text>
+      </View>
+
+      <View style={styles.block}>
+        <SectionHeader title={t("Why shop with {shop}", { shop: settings.shopName })} />
+        <View style={styles.whyGrid}>
+          {why.map((w) => (
+            <View key={w.title} style={[styles.whyCard, { flexBasis: isWide ? "22%" : "46%" }]}>
+              <Text style={styles.whyIcon}>{w.icon}</Text>
+              <Text style={styles.whyTitle}>{w.title}</Text>
+              <Text style={styles.whyText}>{w.text}</Text>
             </View>
-          )}
-        </TouchableOpacity>
+          ))}
+        </View>
       </View>
-
-      {/* Search Bar */}
-      <TouchableOpacity style={styles.searchBar} onPress={() => router.push("/search")}>
-        <Text style={styles.searchText}>🔍 Search for groceries...</Text>
-      </TouchableOpacity>
-
-      {/* Banner */}
-      <View style={styles.banner}>
-        <Text style={styles.bannerTitle}>Fresh Groceries 🛒</Text>
-        <Text style={styles.bannerSub}>Delivered to your door in 2 hours</Text>
-        <TouchableOpacity style={styles.bannerBtn} onPress={() => router.push("/(tabs)/products")}>
-          <Text style={styles.bannerBtnText}>Shop Now →</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Categories */}
-      <Text style={styles.sectionTitle}>Categories</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesRow}>
-        {categories.map((cat) => (
-          <TouchableOpacity key={cat.id} style={[styles.categoryCard, { backgroundColor: cat.color }]} onPress={() => handleCategoryPress(cat)}>
-            <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
-            <Text style={styles.categoryName}>{cat.name}</Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-
-      {/* Featured */}
-      <Text style={styles.sectionTitle}>Featured Products</Text>
-      <View style={styles.productsGrid}>
-        {featured.map((item) => (
-          <TouchableOpacity key={item.id} style={[styles.productCard, { backgroundColor: item.bg }]} onPress={() => handleProductPress(item)}>
-            <Text style={styles.productEmoji}>{item.emoji}</Text>
-            <Text style={styles.productName}>{item.name}</Text>
-            <Text style={styles.productUnit}>{item.unit}</Text>
-            <View style={styles.productBottom}>
-              <Text style={styles.productPrice}>Rs.{item.price}</Text>
-              <TouchableOpacity style={styles.addBtn} onPress={(e) => { e.stopPropagation(); handleAddToCart(item); }}>
-                <Text style={styles.addBtnText}>+</Text>
-              </TouchableOpacity>
-            </View>
-          </TouchableOpacity>
-        ))}
-      </View>
-    </ScrollView>
+    </StorePage>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F8F9FA", paddingTop: 50 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, marginBottom: 16 },
-  greeting: { fontSize: 22, fontWeight: "bold", color: "#1A2E1A" },
-  subtitle: { fontSize: 14, color: "#888", marginTop: 2 },
-  cartBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#eee" },
-  cartEmoji: { fontSize: 20 },
-  cartBadge: { position: "absolute", top: -5, right: -5, backgroundColor: "#C4622D", borderRadius: 10, width: 20, height: 20, alignItems: "center", justifyContent: "center" },
-  cartBadgeText: { color: "#fff", fontSize: 11, fontWeight: "bold" },
-  searchBar: { marginHorizontal: 20, backgroundColor: "#fff", borderRadius: 12, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: "#eee" },
-  searchText: { color: "#aaa", fontSize: 14 },
-  banner: { marginHorizontal: 20, backgroundColor: "#1A2E1A", borderRadius: 16, padding: 20, marginBottom: 24 },
-  bannerTitle: { fontSize: 22, fontWeight: "bold", color: "#fff" },
-  bannerSub: { fontSize: 13, color: "#aaa", marginTop: 4 },
-  bannerBtn: { marginTop: 12, backgroundColor: "#C4622D", borderRadius: 8, paddingVertical: 8, paddingHorizontal: 16, alignSelf: "flex-start" },
-  bannerBtnText: { color: "#fff", fontWeight: "600", fontSize: 13 },
-  sectionTitle: { fontSize: 18, fontWeight: "bold", color: "#1A2E1A", paddingHorizontal: 20, marginBottom: 12 },
-  categoriesRow: { paddingLeft: 20, marginBottom: 24 },
-  categoryCard: { width: 80, height: 90, borderRadius: 16, alignItems: "center", justifyContent: "center", marginRight: 12 },
-  categoryEmoji: { fontSize: 28 },
-  categoryName: { fontSize: 12, fontWeight: "600", color: "#333", marginTop: 6, textAlign: "center" },
-  productsGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 20, gap: 12, paddingBottom: 40 },
-  productCard: { width: "47%", borderRadius: 16, padding: 14 },
-  productEmoji: { fontSize: 36, marginBottom: 8 },
-  productName: { fontSize: 14, fontWeight: "600", color: "#1A2E1A" },
-  productUnit: { fontSize: 11, color: "#888", marginTop: 2 },
-  productBottom: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 10 },
-  productPrice: { fontSize: 16, fontWeight: "bold", color: "#C4622D" },
-  addBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#1A2E1A", alignItems: "center", justifyContent: "center" },
-  addBtnText: { color: "#fff", fontSize: 18, fontWeight: "bold", lineHeight: 22 },
+  brandRow: { gap: 12, paddingBottom: 4 },
+  brandChip: { width: 116, alignItems: "center", backgroundColor: COLORS.white, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border, paddingVertical: 14, paddingHorizontal: 8 },
+  brandChipHover: { borderColor: COLORS.terracotta, transform: [{ translateY: -2 }] },
+  brandBadge: { width: 48, height: 48, borderRadius: 24, backgroundColor: COLORS.green, alignItems: "center", justifyContent: "center" },
+  brandBadgeText: { color: "#fff", fontSize: 22, fontWeight: "900" },
+  brandName: { fontSize: 14, fontWeight: "800", color: COLORS.text, marginTop: 8 },
+  brandCount: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  block: { marginTop: 28 },
+  promo: {
+    marginTop: 36,
+    backgroundColor: COLORS.green,
+    borderRadius: 20,
+    padding: 22,
+    gap: 16,
+  },
+  promoWide: { flexDirection: "row", alignItems: "center", padding: 40, gap: 32 },
+  promoEyebrow: { color: "#F6C9A9", fontSize: 12, fontWeight: "800", letterSpacing: 1.2, textTransform: "uppercase" },
+  promoTitle: { color: "#fff", fontSize: 22, fontWeight: "800", marginTop: 6 },
+  promoText: { color: "#C9D4C4", fontSize: 14, marginTop: 6, lineHeight: 20 },
+  promoBtn: {
+    alignSelf: "flex-start",
+    backgroundColor: COLORS.terracotta,
+    color: "#fff",
+    fontWeight: "700",
+    fontSize: 15,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  whyGrid: { flexDirection: "row", flexWrap: "wrap", gap: 14 },
+  whyCard: {
+    flexGrow: 1,
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 18,
+  },
+  whyIcon: { fontSize: 28 },
+  whyTitle: { fontSize: 15, fontWeight: "800", color: COLORS.text, marginTop: 10 },
+  whyText: { fontSize: 13, color: COLORS.muted, marginTop: 4, lineHeight: 19 },
 });

@@ -1,0 +1,159 @@
+rules_version = '2';
+
+// Kadai Veedhi - Firestore security rules.
+// Publish these in Firebase console -> Firestore Database -> Rules (paste and Publish),
+// or with the Firebase CLI:  firebase deploy --only firestore:rules
+//
+// The app sends the signed-in user's Firebase ID token with every request (lib/session.js),
+// so request.auth below is the logged-in customer or admin.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // The shop's admin account. Change the email here if the admin login changes.
+    function isAdmin() {
+      return signedIn() && request.auth.token.email == 'kadaiveedhi.admin@gmail.com';
+    }
+
+    // Worker / office staff created by the owner in Admin -> Staff.
+    // staff/<uid>.perms lists the Admin tabs they may open, e.g. ['orders', 'products'],
+    // plus what they may DO there: 'edit' (add/change) and 'delete'. Without those: view only.
+    function staffData() {
+      return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data;
+    }
+    function isStaff(perm) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && staffData().active == true
+        && perm in staffData().perms;
+    }
+    function staffCan(tab, action) {
+      return isStaff(tab) && action in staffData().perms;
+    }
+    // true when a change only marks something deleted / restored (no other edits)
+    function onlyDeleteFlag() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'name', 'baseId']);
+    }
+    function sameDeleteFlag() {
+      return request.resource.data.get('deleted', false) == resource.data.get('deleted', false);
+    }
+    function newIsDeleted() {
+      return request.resource.data.get('deleted', false) == true;
+    }
+
+    // Orders: customers create and read only their own; the admin sees and updates all.
+    // Staff: "orders" can see and update status; "dashboard" / "report" can only see.
+    match /orders/{orderId} {
+      allow read: if isAdmin()
+                  || isStaff('orders') || isStaff('dashboard') || isStaff('report')
+                  || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create: if signedIn()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.status == 'Placed';
+      allow update: if isAdmin() || staffCan('orders', 'edit');
+      allow delete: if isAdmin();
+    }
+
+    // Customer profiles: each customer reads/writes only their own; the admin can read all.
+    // Mobile number -> account email, so customers can log in with their mobile number.
+    // Anyone may look up one number (not list them); each number can be claimed once.
+    match /phoneIndex/{mobile} {
+      allow get: if mobile.matches('^[6-9][0-9]{9}$');
+      allow create: if signedIn()
+                    && mobile.matches('^[6-9][0-9]{9}$')
+                    && request.resource.data.keys().hasOnly(['uid', 'email'])
+                    && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read: if isAdmin() || isStaff('customers');
+    }
+
+    // Staff records: only the owner creates/changes them; each staff member can read their own.
+    match /staff/{staffId} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == staffId);
+      allow write: if isAdmin();
+    }
+
+    // Products added by the admin: anyone can browse, only the admin can change.
+    // Staff: 'edit' to add/change, 'delete' to delete/restore (Products tab).
+    match /adminProducts/{productId} {
+      allow read: if true;
+      allow create: if isAdmin()
+                    || ((staffCan('products', 'edit') || staffCan('prices', 'edit')) && !newIsDeleted())
+                    || (staffCan('products', 'delete') && newIsDeleted());
+      allow update: if isAdmin()
+                    || ((staffCan('products', 'edit') || staffCan('prices', 'edit')) && sameDeleteFlag())
+                    || (staffCan('products', 'delete') && onlyDeleteFlag());
+      allow delete: if isAdmin() || staffCan('products', 'delete');
+    }
+
+    // Product ratings: anyone can read, signed-in customers can add, only the admin can edit/delete.
+    match /productRatings/{ratingId} {
+      allow read: if true;
+      allow create: if signedIn();
+      allow update, delete: if isAdmin();
+    }
+
+    // Admin push-notification token: signed-in users may read it (to notify the shop
+    // about a new order); only the admin can set it.
+    match /adminConfig/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Customer reviews: anyone can read; a signed-in customer writes only their own review
+    // (document id "<their uid>_<productId>"); the admin can delete any review.
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create, update: if signedIn()
+                            && reviewId.matches(request.auth.uid + '_.+')
+                            && request.resource.data.userId == request.auth.uid
+                            && request.resource.data.rating is int
+                            && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+                            && request.resource.data.text is string
+                            && request.resource.data.text.size() <= 1000;
+      allow delete: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+    }
+
+    // Photos uploaded by the admin (Admin -> Products -> 📷): anyone can read, only the admin can change.
+    match /productImages/{productId} {
+      allow read: if true;
+      allow write: if isAdmin() || staffCan('products', 'edit');
+    }
+
+    // Combo pictures uploaded in Admin -> Combos: anyone can read, admin / combo staff can change.
+    match /comboImages/{comboId} {
+      allow read: if true;
+      allow write: if isAdmin() || staffCan('combos', 'edit') || staffCan('combos', 'delete');
+    }
+
+    // Combo offers (Admin -> Combos): the website reads them, only the admin can change them.
+    match /combos/{comboId} {
+      allow read: if true;
+      allow create: if isAdmin()
+                    || (staffCan('combos', 'edit') && !newIsDeleted())
+                    || (staffCan('combos', 'delete') && newIsDeleted());
+      allow update: if isAdmin()
+                    || (staffCan('combos', 'edit') && sameDeleteFlag())
+                    || (staffCan('combos', 'delete') && onlyDeleteFlag());
+      allow delete: if isAdmin() || staffCan('combos', 'delete');
+    }
+
+    // Shop settings (Admin -> Store): the website reads them, only the admin can change them.
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

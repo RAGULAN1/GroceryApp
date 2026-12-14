@@ -1,7 +1,6 @@
-﻿import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRef, useState } from "react";
 import {
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,156 +9,511 @@ import {
   View,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { registerForPushNotifications, saveAdminPushToken } from "./notifications";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { COLORS, STORE } from "../constants/store";
+import { useStoreLayout } from "../hooks/use-store-layout";
+import { registerForPushNotifications, saveAdminPushToken } from "../lib/notifications";
+import {
+  authErrorText,
+  claimMobile,
+  deleteAccount,
+  emailForMobile,
+  isEmail,
+  readProfile,
+  sendPasswordReset,
+  setDisplayName,
+  signInEmail,
+  signUpEmail,
+  writeProfile,
+} from "../lib/emailAuth";
+import { cleanMobile, googleSignIn } from "../lib/phoneAuth";
+import { withTokens } from "../lib/session";
+import { fetchMyStaffRecord } from "../lib/staff";
+import BackButton from "../components/store/BackButton";
 
+// Only decides which screen to open after login. Real admin access is enforced by
+// Firestore security rules (firestore.rules), not by this check.
 const ADMIN_EMAIL = "kadaiveedhi.admin@gmail.com";
-const FIREBASE_API_KEY = "AIzaSyAsJs5DYiCone1Nvo4mDem9mWvt-3ZZZLQ";
-const PROJECT_ID = "kadai-veedhi";
-const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+
+const PERKS = [
+  { icon: "🚚", text: "Delivered in 2 hours" },
+  { icon: "🕘", text: "Pick a slot from 9 AM to 9 PM" },
+  { icon: "🌿", text: "Millets, nuts, masala & household needs" },
+];
 
 export default function LoginScreen() {
   const router = useRouter();
+  // e.g. /login-screen?returnTo=/checkout - where to go back to after logging in
+  const { returnTo, reason } = useLocalSearchParams();
+  const insets = useSafeAreaInsets();
+  const { isWide } = useStoreLayout();
   const [isLogin, setIsLogin] = useState(true);
+  // "form" -> "phone" (after Google sign-in, when we don't have their mobile number yet)
+  const [step, setStep] = useState("form");
   const [name, setName] = useState("");
+  const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
+  const [loginId, setLoginId] = useState(""); // mobile number or email (Login tab)
   const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  // e.g. sent here by "Add to cart" while not logged in
+  const [info, setInfo] = useState(reason === "cart" ? "Please log in or sign up to add items to your cart." : "");
+  const pending = useRef(null); // { auth, name } of a Google sign-in waiting for the mobile number
 
-  const saveUserToFirestore = async (uid, email, displayName) => {
-    try {
-      await fetch(`${BASE_URL}/users/${uid}?key=${FIREBASE_API_KEY}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fields: {
-            uid: { stringValue: uid },
-            email: { stringValue: email },
-            displayName: { stringValue: displayName || email },
-            lastLogin: { stringValue: new Date().toISOString() },
-          }
-        }),
-      });
-    } catch (e) {}
+  const goNext = () => router.replace(typeof returnTo === "string" && returnTo.startsWith("/") ? returnTo : "/");
+
+  /** Opens the shop for a customer. */
+  const startCustomer = async (auth, fallback = {}) => {
+    const profile = await readProfile(auth.idToken, auth.localId);
+    const userData = withTokens(
+      {
+        uid: auth.localId,
+        email: auth.email,
+        phone: profile?.phone || fallback.phone || "",
+        displayName: profile?.displayName || fallback.name || auth.displayName || auth.email,
+        isAdmin: false,
+      },
+      auth,
+    );
+    await AsyncStorage.removeItem("kadai_admin");
+    await AsyncStorage.setItem("kadai_user", JSON.stringify(userData));
+    await writeProfile(auth.idToken, auth.localId, { uid: auth.localId, email: auth.email, lastLogin: new Date().toISOString() });
+    goNext();
   };
 
-  const handleAuth = async () => {
-    if (!email || !password) { setError("Please fill in all fields"); return; }
-    if (!isLogin && !name) { setError("Please enter your name"); return; }
-    setLoading(true);
-    setError("");
-    try {
-      const endpoint = isLogin
-        ? `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_API_KEY}`
-        : `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`;
-
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, returnSecureToken: true }),
-      });
-      const data = await res.json();
-
-      if (data.error) {
-        const msg = data.error.message || "";
-        if (msg.includes("EMAIL_EXISTS")) setError("Email already registered!");
-        else if (msg.includes("INVALID_LOGIN_CREDENTIALS") || msg.includes("INVALID_PASSWORD")) setError("Wrong email or password!");
-        else if (msg.includes("WEAK_PASSWORD")) setError("Password must be 6+ characters!");
-        else if (msg.includes("INVALID_EMAIL")) setError("Invalid email address!");
-        else setError(msg || "Something went wrong.");
-        setLoading(false);
-        return;
-      }
-
-      if (data.email === ADMIN_EMAIL) {
-        const adminData = { email: data.email, uid: data.localId, displayName: "Admin", isAdmin: true };
-        await AsyncStorage.setItem("kadai_admin", JSON.stringify(adminData));
+  /** Shop owner -> Admin, staff -> Admin (if active), everyone else -> customer. Returns false if handled with an error. */
+  const routeAfterAuth = async (auth) => {
+    if (auth.email === ADMIN_EMAIL) {
+      const adminData = withTokens({ email: auth.email, uid: auth.localId, displayName: "Admin", isAdmin: true }, auth);
       await AsyncStorage.removeItem("kadai_user");
-        const token = await registerForPushNotifications();
-        if (token) await saveAdminPushToken(token);
-        router.replace("/admin");
-        return;
-      }
+      await AsyncStorage.setItem("kadai_admin", JSON.stringify(adminData));
+      const token = await registerForPushNotifications();
+      if (token) await saveAdminPushToken(token);
+      router.replace("/admin");
+      return "done";
+    }
+    // Worker / office staff login (created by the owner in Admin -> Staff)
+    const staff = await fetchMyStaffRecord(auth.localId, auth.idToken).catch(() => null);
+    if (staff) {
+      if (!staff.active) throw new Error("Your staff login is turned off. Please contact the shop owner.");
+      const staffData = withTokens(
+        { email: auth.email, uid: auth.localId, displayName: staff.name, isAdmin: false, isStaff: true, role: staff.role, perms: staff.perms },
+        auth,
+      );
+      await AsyncStorage.removeItem("kadai_user");
+      await AsyncStorage.setItem("kadai_admin", JSON.stringify(staffData));
+      router.replace("/admin");
+      return "done";
+    }
+    return "customer";
+  };
 
-      const userData = { email: data.email, uid: data.localId, displayName: name || data.displayName || data.email, isAdmin: false };
-      await saveUserToFirestore(data.localId, data.email, name || data.displayName);
-      await AsyncStorage.setItem("kadai_user", JSON.stringify(userData));
-      await AsyncStorage.removeItem("kadai_admin");
-      await AsyncStorage.removeItem("kadai_admin");
-      router.replace("/(tabs)");
-    } catch (err) {
-      setError("Something went wrong. Try again.");
+  const showError = (e) => {
+    const m = String(e?.message || "");
+    setError(m.startsWith("Please") || m.startsWith("Your staff") ? m : authErrorText(e));
+  };
+
+  const handleSignup = async () => {
+    setError("");
+    setInfo("");
+    const m = cleanMobile(mobile);
+    if (!name.trim()) return setError("Please enter your name.");
+    if (!m) return setError("Please enter a valid 10-digit mobile number.");
+    if (!isEmail(email)) return setError("Please enter a valid email address.");
+    if (password.length < 6) return setError("Password must be at least 6 characters.");
+    setLoading(true);
+    try {
+      if (await emailForMobile(m)) throw new Error("MOBILE_TAKEN");
+      const auth = await signUpEmail(email, password);
+      try {
+        await claimMobile(auth.idToken, auth.localId, m, email);
+      } catch (e) {
+        await deleteAccount(auth.idToken).catch(() => {}); // undo, so they can try again cleanly
+        throw e;
+      }
+      await setDisplayName(auth.idToken, name.trim()).catch(() => {});
+      const now = new Date().toISOString();
+      await writeProfile(auth.idToken, auth.localId, {
+        uid: auth.localId,
+        displayName: name.trim(),
+        phone: `+91${m}`,
+        email: email.trim(),
+        createdAt: now,
+      });
+      await startCustomer(auth, { phone: `+91${m}`, name: name.trim() });
+      return;
+    } catch (e) {
+      showError(e);
     }
     setLoading(false);
   };
 
-  return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <Text style={styles.logo}>🛒</Text>
-        <Text style={styles.appName}>Kadai Veedhi</Text>
-        <Text style={styles.tagline}>Fresh groceries at your doorstep</Text>
+  const handleLogin = async () => {
+    setError("");
+    setInfo("");
+    const id = loginId.trim();
+    if (!id || !password) return setError("Please enter your mobile number (or email) and password.");
+    setLoading(true);
+    try {
+      let mail = id;
+      if (!isEmail(id)) {
+        const m = cleanMobile(id);
+        if (!m) throw new Error("Please enter a valid 10-digit mobile number or your email.");
+        mail = await emailForMobile(m);
+        if (!mail) throw new Error("NO_MOBILE");
+      }
+      const auth = await signInEmail(mail, password);
+      if ((await routeAfterAuth(auth)) === "customer") await startCustomer(auth);
+      return;
+    } catch (e) {
+      showError(e);
+    }
+    setLoading(false);
+  };
+
+  // "Continue with Google" (free). New Google customers are asked for their mobile number once.
+  const handleGoogle = async () => {
+    setError("");
+    setInfo("");
+    setLoading(true);
+    try {
+      const auth = await googleSignIn();
+      if ((await routeAfterAuth(auth)) === "done") return;
+      const profile = await readProfile(auth.idToken, auth.localId);
+      if (!profile?.phone) {
+        pending.current = { auth, name: auth.displayName || "" };
+        setName(auth.displayName || "");
+        setStep("phone");
+        setLoading(false);
+        return;
+      }
+      await startCustomer(auth);
+      return;
+    } catch (e) {
+      const m = String(e?.code || e?.message || "");
+      if (m.includes("popup-closed") || m.includes("cancelled-popup")) setError("");
+      else if (m.includes("popup-blocked")) setError("Your browser blocked the Google window. Please allow pop-ups and try again.");
+      else if (m.includes("operation-not-allowed")) setError("Google login is not switched on yet. Please use mobile / email and password.");
+      else if (m.includes("unauthorized-domain")) setError("Google login is not allowed on this web address yet.");
+      else if (m.includes("account-exists-with-different-credential")) setError("This email already has an account. Please login with your password.");
+      else showError(e);
+    }
+    setLoading(false);
+  };
+
+  // Google customers: save their mobile number (needed for delivery and mobile login).
+  const handleSavePhone = async (skip) => {
+    setError("");
+    const p = pending.current;
+    if (!p) return setStep("form");
+    if (skip) {
+      setLoading(true);
+      await startCustomer(p.auth, { name: p.name });
+      return;
+    }
+    const m = cleanMobile(mobile);
+    if (!m) return setError("Please enter a valid 10-digit mobile number.");
+    setLoading(true);
+    try {
+      const owner = await emailForMobile(m);
+      if (owner && owner !== (p.auth.email || "").toLowerCase()) throw new Error("MOBILE_TAKEN");
+      if (!owner) await claimMobile(p.auth.idToken, p.auth.localId, m, p.auth.email);
+      const nm = name.trim() || p.name;
+      await writeProfile(p.auth.idToken, p.auth.localId, { uid: p.auth.localId, phone: `+91${m}`, displayName: nm, email: p.auth.email });
+      await startCustomer(p.auth, { phone: `+91${m}`, name: nm });
+      return;
+    } catch (e) {
+      showError(e);
+    }
+    setLoading(false);
+  };
+
+  // Firebase emails a password-reset link (free). Works with mobile number too.
+  const handleForgotPassword = async () => {
+    setError("");
+    setInfo("");
+    const id = loginId.trim();
+    if (!id) return setError("Type your mobile number or email above, then tap \"Forgot password?\" again.");
+    try {
+      let mail = id;
+      if (!isEmail(id)) {
+        const m = cleanMobile(id);
+        mail = m ? await emailForMobile(m) : null;
+        if (!mail) return setError(authErrorText("NO_MOBILE"));
+      }
+      await sendPasswordReset(mail);
+      const shown = isEmail(id) ? mail : mail.replace(/^(.{2}).*(@.*)$/, "$1•••$2");
+      setInfo(`A password reset link has been sent to ${shown}. Check Inbox and Spam.`);
+    } catch (e) {
+      setError(authErrorText(e));
+    }
+  };
+
+  const reset = () => { setStep("form"); setError(""); setInfo(""); pending.current = null; };
+  const switchMode = (login) => { setIsLogin(login); setPassword(""); reset(); };
+
+  const field = (label, props) => (
+    <View style={styles.inputBox}>
+      <Text style={styles.inputLabel}>{label}</Text>
+      <TextInput style={styles.input} placeholderTextColor="#aaa" {...props} />
+    </View>
+  );
+
+  const passwordField = (label, onSubmit) => (
+    <View style={styles.inputBox}>
+      <Text style={styles.inputLabel}>{label}</Text>
+      <View style={styles.phoneRow}>
+        <TextInput
+          style={[styles.input, { flex: 1 }]}
+          placeholder={isLogin ? "Enter your password" : "At least 6 characters"}
+          placeholderTextColor="#aaa"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry={!showPw}
+          autoComplete={isLogin ? "current-password" : "new-password"}
+          onSubmitEditing={onSubmit}
+        />
+        <TouchableOpacity onPress={() => setShowPw(!showPw)} style={styles.eye}>
+          <Text style={styles.eyeText}>{showPw ? "Hide" : "Show"}</Text>
+        </TouchableOpacity>
       </View>
+    </View>
+  );
+
+  const mainButton = (label, onPress) => (
+    <TouchableOpacity style={[styles.authBtn, loading && styles.authBtnDisabled]} onPress={onPress} disabled={loading}>
+      <Text style={styles.authBtnText}>{loading ? "Please wait..." : label}</Text>
+    </TouchableOpacity>
+  );
+
+  const link = (label, onPress, style) => (
+    <TouchableOpacity onPress={onPress} hitSlop={6}>
+      <Text style={[styles.linkText, style]}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+  let body;
+  if (step === "phone") {
+    body = (
+      <>
+        <View style={styles.verifyBox}>
+          <Text style={{ fontSize: 36 }}>📱</Text>
+          <Text style={styles.verifyTitle}>Add your mobile number</Text>
+          <Text style={styles.verifyText}>We use it to call you about your delivery. You can also log in with it later.</Text>
+        </View>
+        {field("Full name", { placeholder: "Enter your name", value: name, onChangeText: setName, autoComplete: "name" })}
+        <View style={styles.inputBox}>
+          <Text style={styles.inputLabel}>Mobile number</Text>
+          <View style={styles.phoneRow}>
+            <Text style={styles.cc}>+91</Text>
+            <TextInput
+              style={[styles.input, styles.phoneInput]}
+              placeholder="10-digit mobile number"
+              placeholderTextColor="#aaa"
+              value={mobile}
+              onChangeText={(v) => setMobile(v.replace(/[^\d\s+]/g, ""))}
+              keyboardType="phone-pad"
+              autoComplete="tel-national"
+              maxLength={14}
+              onSubmitEditing={() => handleSavePhone(false)}
+            />
+          </View>
+        </View>
+        {mainButton("Save & continue", () => handleSavePhone(false))}
+        {link("Skip for now", () => handleSavePhone(true), { alignSelf: "center", color: COLORS.muted })}
+      </>
+    );
+  } else if (!isLogin) {
+    body = (
+      <>
+        {field("Full name", { placeholder: "Enter your name", value: name, onChangeText: setName, autoComplete: "name" })}
+        <View style={styles.inputBox}>
+          <Text style={styles.inputLabel}>Mobile number</Text>
+          <View style={styles.phoneRow}>
+            <Text style={styles.cc}>+91</Text>
+            <TextInput
+              style={[styles.input, styles.phoneInput]}
+              placeholder="10-digit mobile number"
+              placeholderTextColor="#aaa"
+              value={mobile}
+              onChangeText={(v) => setMobile(v.replace(/[^\d\s+]/g, ""))}
+              keyboardType="phone-pad"
+              autoComplete="tel-national"
+              maxLength={14}
+            />
+          </View>
+        </View>
+        {field("Email", { placeholder: "you@example.com", value: email, onChangeText: setEmail, keyboardType: "email-address", autoCapitalize: "none", autoComplete: "email" })}
+        {passwordField("Create a password", handleSignup)}
+        <Text style={styles.hint}>You can log in with your mobile number or email and this password.</Text>
+        {mainButton("Create account", handleSignup)}
+      </>
+    );
+  } else {
+    body = (
+      <>
+        {field("Mobile number or email", {
+          placeholder: "10-digit mobile number or email",
+          value: loginId,
+          onChangeText: setLoginId,
+          autoCapitalize: "none",
+          autoComplete: "username",
+        })}
+        {passwordField("Password", handleLogin)}
+        <TouchableOpacity onPress={handleForgotPassword} style={{ alignSelf: "flex-end" }}>
+          <Text style={styles.forgotText}>Forgot password?</Text>
+        </TouchableOpacity>
+        {mainButton("Login", handleLogin)}
+      </>
+    );
+  }
+
+  const form = (
+    <View style={[styles.formCard, isWide && styles.formCardWide]}>
+      {!isWide && (
+        <View style={styles.header}>
+          <View style={styles.logoMark}><Text style={{ fontSize: 30 }}>🛒</Text></View>
+          <Text style={styles.appName}>{STORE.name}</Text>
+          <Text style={styles.tagline}>{STORE.tagline}</Text>
+        </View>
+      )}
+
+      <Text style={styles.formTitle}>{isLogin ? "Welcome back" : "Create your account"}</Text>
+      <Text style={styles.formSub}>{isLogin ? "Login with your mobile number or email." : "Sign up in a minute and start ordering."}</Text>
 
       <View style={styles.toggleRow}>
-        <TouchableOpacity style={[styles.toggleBtn, isLogin && styles.toggleActive]} onPress={() => { setIsLogin(true); setError(""); }}>
+        <TouchableOpacity style={[styles.toggleBtn, isLogin && styles.toggleActive]} onPress={() => switchMode(true)}>
           <Text style={[styles.toggleText, isLogin && styles.toggleTextActive]}>Login</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.toggleBtn, !isLogin && styles.toggleActive]} onPress={() => { setIsLogin(false); setError(""); }}>
+        <TouchableOpacity style={[styles.toggleBtn, !isLogin && styles.toggleActive]} onPress={() => switchMode(false)}>
           <Text style={[styles.toggleText, !isLogin && styles.toggleTextActive]}>Sign Up</Text>
         </TouchableOpacity>
       </View>
 
       <View style={styles.form}>
-        {!isLogin && (
-          <View style={styles.inputBox}>
-            <Text style={styles.inputLabel}>Full Name</Text>
-            <TextInput style={styles.input} placeholder="Enter your name" value={name} onChangeText={setName} placeholderTextColor="#aaa" />
-          </View>
-        )}
-        <View style={styles.inputBox}>
-          <Text style={styles.inputLabel}>Email</Text>
-          <TextInput style={styles.input} placeholder="Enter your email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholderTextColor="#aaa" />
-        </View>
-        <View style={styles.inputBox}>
-          <Text style={styles.inputLabel}>Password</Text>
-          <TextInput style={styles.input} placeholder="Enter your password" value={password} onChangeText={setPassword} secureTextEntry placeholderTextColor="#aaa" />
-        </View>
+        {info ? <Text style={styles.infoText}>{info}</Text> : null}
+        {body}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        <TouchableOpacity style={[styles.authBtn, loading && styles.authBtnDisabled]} onPress={handleAuth} disabled={loading}>
-          <Text style={styles.authBtnText}>{loading ? "Please wait..." : isLogin ? "Login" : "Create Account"}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => { setIsLogin(!isLogin); setError(""); }}>
-          <Text style={styles.switchText}>{isLogin ? "Don't have an account? Sign Up" : "Already have an account? Login"}</Text>
-        </TouchableOpacity>
+        {step === "form" ? (
+          <>
+            <View style={styles.orRow}>
+              <View style={styles.orLine} />
+              <Text style={styles.orText}>or</Text>
+              <View style={styles.orLine} />
+            </View>
+            <TouchableOpacity style={[styles.googleBtn, loading && styles.authBtnDisabled]} onPress={handleGoogle} disabled={loading}>
+              <Text style={styles.googleG}>G</Text>
+              <Text style={styles.googleText}>Continue with Google</Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
+        {step === "form" ? (
+          <TouchableOpacity onPress={() => switchMode(!isLogin)}>
+            <Text style={styles.switchText}>{isLogin ? "New here? Create an account" : "Already have an account? Login"}</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
+    </View>
+  );
+
+  if (isWide) {
+    return (
+      <View style={styles.wide}>
+        <View style={styles.brandPanel}>
+          <View style={styles.logoRow}>
+            <View style={[styles.logoMark, { backgroundColor: "rgba(255,255,255,0.12)" }]}><Text style={{ fontSize: 26 }}>🛒</Text></View>
+            <Text style={[styles.appName, { color: "#fff", fontSize: 24 }]}>{STORE.name}</Text>
+          </View>
+          <View>
+            <Text style={styles.brandTitle}>Groceries delivered to your doorstep.</Text>
+            <Text style={styles.brandText}>Quality groceries and daily essentials, delivered in the slot you choose.</Text>
+            <View style={{ marginTop: 28, gap: 14 }}>
+              {PERKS.map((p) => (
+                <View key={p.text} style={styles.perk}>
+                  <Text style={styles.perkIcon}>{p.icon}</Text>
+                  <Text style={styles.perkText}>{p.text}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+          <Text style={styles.brandFoot}>🌾 🫘 🥜 🌶️ 🫙 🧼</Text>
+        </View>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.wideFormWrap}>
+          <BackButton style={{ marginBottom: 16 }} />
+          {form}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingTop: insets.top + 16 }]}>
+      <BackButton style={{ marginBottom: 20 }} />
+      {form}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F8F9FA" },
-  content: { paddingHorizontal: 24, paddingTop: 80, paddingBottom: 40 },
-  header: { alignItems: "center", marginBottom: 40 },
-  logo: { fontSize: 64, marginBottom: 12 },
-  appName: { fontSize: 32, fontWeight: "bold", color: "#1A2E1A", marginBottom: 4 },
-  tagline: { fontSize: 14, color: "#888" },
-  toggleRow: { flexDirection: "row", backgroundColor: "#fff", borderRadius: 12, padding: 4, marginBottom: 24, borderWidth: 1, borderColor: "#eee" },
+  container: { flex: 1, backgroundColor: COLORS.cream },
+  content: { paddingHorizontal: 20, paddingBottom: 40 },
+  header: { alignItems: "center", marginBottom: 28 },
+  logoMark: { width: 60, height: 60, borderRadius: 18, backgroundColor: COLORS.green, alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  appName: { fontSize: 30, fontWeight: "800", color: COLORS.green, letterSpacing: -0.5 },
+  tagline: { fontSize: 14, color: COLORS.muted, marginTop: 2 },
+
+  formCard: { width: "100%", maxWidth: 440, alignSelf: "center" },
+  formCardWide: { backgroundColor: COLORS.white, borderRadius: 20, borderWidth: 1, borderColor: COLORS.border, padding: 36 },
+  formTitle: { fontSize: 24, fontWeight: "800", color: COLORS.text },
+  formSub: { fontSize: 14, color: COLORS.muted, marginTop: 4, marginBottom: 20 },
+
+  toggleRow: { flexDirection: "row", backgroundColor: COLORS.cream, borderRadius: 12, padding: 4, marginBottom: 20, borderWidth: 1, borderColor: COLORS.border },
   toggleBtn: { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: "center" },
-  toggleActive: { backgroundColor: "#1A2E1A" },
-  toggleText: { fontSize: 14, fontWeight: "600", color: "#888" },
+  toggleActive: { backgroundColor: COLORS.green },
+  toggleText: { fontSize: 14, fontWeight: "700", color: COLORS.muted },
   toggleTextActive: { color: "#fff" },
-  form: { gap: 16 },
+  form: { gap: 14 },
   inputBox: { gap: 6 },
-  inputLabel: { fontSize: 13, fontWeight: "600", color: "#1A2E1A" },
-  input: { backgroundColor: "#fff", borderRadius: 12, padding: 14, fontSize: 14, borderWidth: 1, borderColor: "#eee", color: "#1A2E1A" },
-  errorText: { fontSize: 13, color: "#C4622D", textAlign: "center" },
-  authBtn: { backgroundColor: "#1A2E1A", borderRadius: 16, padding: 18, alignItems: "center", marginTop: 8 },
+  inputLabel: { fontSize: 13, fontWeight: "700", color: COLORS.text },
+  input: { backgroundColor: COLORS.white, borderRadius: 12, padding: 14, fontSize: 15, borderWidth: 1, borderColor: COLORS.border, color: COLORS.text },
+  errorText: { fontSize: 13, color: COLORS.danger, textAlign: "center" },
+  infoText: { fontSize: 13, color: COLORS.green, textAlign: "center", backgroundColor: COLORS.greenSoft, padding: 10, borderRadius: 10 },
+  orRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 2 },
+  orLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
+  orText: { color: COLORS.muted, fontSize: 13, fontWeight: "600" },
+  googleBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: COLORS.white, borderWidth: 1, borderColor: "#D5D9D0", borderRadius: 12, paddingVertical: 14 },
+  googleG: { fontSize: 18, fontWeight: "900", color: "#4285F4" },
+  googleText: { fontSize: 15, fontWeight: "700", color: COLORS.text },
+  verifyBox: { alignItems: "center", gap: 6, backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 18 },
+  verifyTitle: { fontSize: 18, fontWeight: "800", color: COLORS.text },
+  verifyText: { fontSize: 14, color: COLORS.text, textAlign: "center", lineHeight: 20 },
+  phoneRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  cc: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 14, fontSize: 15, fontWeight: "700", color: COLORS.text },
+  phoneInput: { flex: 1, fontSize: 17, letterSpacing: 1 },
+  codeInput: { fontSize: 24, letterSpacing: 10, textAlign: "center", fontWeight: "800" },
+  eye: { paddingHorizontal: 12, paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white },
+  eyeText: { fontSize: 13, fontWeight: "700", color: COLORS.muted },
+  hint: { fontSize: 12, color: COLORS.muted, textAlign: "center" },
+  linkRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  linkText: { fontSize: 14, color: COLORS.terracotta, fontWeight: "700", paddingVertical: 4 },
+  muted: { fontSize: 13, color: COLORS.muted },
+  staffLink: { alignSelf: "center", color: COLORS.muted, fontSize: 12, fontWeight: "600", textDecorationLine: "underline", marginTop: 4 },
+  forgotText: { fontSize: 13, color: COLORS.terracotta, fontWeight: "700", marginTop: -4 },
+  authBtn: { backgroundColor: COLORS.terracotta, borderRadius: 12, padding: 16, alignItems: "center", marginTop: 6 },
   authBtnDisabled: { opacity: 0.6 },
-  authBtnText: { color: "#fff", fontSize: 16, fontWeight: "bold" },
-  switchText: { textAlign: "center", fontSize: 13, color: "#888", marginTop: 8 },
+  authBtnText: { color: "#fff", fontSize: 16, fontWeight: "800" },
+  switchText: { textAlign: "center", fontSize: 13, color: COLORS.muted, marginTop: 6 },
+
+  wide: { flex: 1, flexDirection: "row", backgroundColor: COLORS.cream },
+  brandPanel: { width: "44%", maxWidth: 620, backgroundColor: COLORS.green, padding: 56, justifyContent: "space-between" },
+  logoRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  brandTitle: { color: "#fff", fontSize: 40, fontWeight: "800", letterSpacing: -0.8, lineHeight: 48 },
+  brandText: { color: "#C9D4C4", fontSize: 17, marginTop: 14, lineHeight: 26 },
+  perk: { flexDirection: "row", alignItems: "center", gap: 12 },
+  perkIcon: { fontSize: 22 },
+  perkText: { color: "#fff", fontSize: 16, fontWeight: "600" },
+  brandFoot: { fontSize: 30, letterSpacing: 8, opacity: 0.9 },
+  wideFormWrap: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 40 },
 });
-
-
-
-

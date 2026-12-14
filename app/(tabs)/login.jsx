@@ -1,44 +1,74 @@
-﻿import { useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Chip, ChipRow, SearchBox } from "../../components/store/FilterChips";
+import Seo from "../../components/store/Seo";
+import StorePage from "../../components/store/StorePage";
+import { COLORS } from "../../constants/store";
+import { useStoreLayout } from "../../hooks/use-store-layout";
+import { showAlert } from "../../lib/alert";
+import { useLang } from "../../lib/i18n";
+import { formatPrice } from "../../lib/price";
+import { changePassword } from "../../lib/phoneAuth";
+import { BASE_URL, FIREBASE_API_KEY, authFetch, getIdToken, hasValidSession } from "../../lib/session";
 
-const FIREBASE_API_KEY = "AIzaSyAsJs5DYiCone1Nvo4mDem9mWvt-3ZZZLQ";
-const PROJECT_ID = "kadai-veedhi";
-const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+const STATUS_COLORS = {
+  Placed: ["#FFF3CD", "#856404"],
+  Processing: ["#CCE5FF", "#004085"],
+  "Out for Delivery": ["#D4EDDA", "#155724"],
+  Delivered: ["#D4EDDA", "#155724"],
+  Cancelled: ["#F8D7DA", "#721C24"],
+};
 
 export default function AccountScreen() {
   const router = useRouter();
+  const { isWide } = useStoreLayout();
   const [user, setUser] = useState(null);
   const [orders, setOrders] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [orderGroup, setOrderGroup] = useState("all");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [pwOpen, setPwOpen] = useState(false);
+  const [newPw, setNewPw] = useState("");
+  const [pwMsg, setPwMsg] = useState("");
+  const { t } = useLang();
 
   useEffect(() => {
     loadUser();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
   }, []);
 
   const loadUser = async () => {
     try {
       const saved = await AsyncStorage.getItem("kadai_user");
-      if (saved) {
+      // Logins saved before secure sessions were added have no token: ask them to log in again.
+      if (saved && !(await hasValidSession())) {
+        await AsyncStorage.removeItem("kadai_user");
+      } else if (saved) {
         const userData = JSON.parse(saved);
         setUser(userData);
-        fetchOrders(userData.uid);
+        await fetchOrders(userData.uid);
       }
-    } catch (e) {}
+    } catch {}
+    setLoaded(true);
   };
 
   const fetchOrders = async (uid) => {
     try {
-      const res = await fetch(`${BASE_URL}/orders?key=${FIREBASE_API_KEY}`);
-      const data = await res.json();
-      const docs = (data.documents || []).filter(d => d.fields?.userId?.stringValue === uid);
+      // Ask Firestore only for this user's orders (security rules refuse anything wider).
+      const res = await authFetch(`${BASE_URL}:runQuery?key=${FIREBASE_API_KEY}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: "orders" }],
+            where: { fieldFilter: { field: { fieldPath: "userId" }, op: "EQUAL", value: { stringValue: uid } } },
+          },
+        }),
+      });
+      const rows = await res.json();
+      const docs = Array.isArray(rows) ? rows.map((r) => r.document).filter(Boolean) : [];
       setOrders(docs.map(d => ({
         id: d.name.split("/").pop(),
         status: d.fields?.status?.stringValue || "Placed",
@@ -46,13 +76,17 @@ export default function AccountScreen() {
         name: d.fields?.name?.stringValue || "",
         selectedSlot: d.fields?.selectedSlot?.stringValue || "",
         address: d.fields?.address?.stringValue || "",
-      })));
-    } catch (e) {}
+        createdAt: d.fields?.createdAt?.stringValue || "",
+        itemCount: (() => {
+          try { return JSON.parse(d.fields?.items?.stringValue || "[]").reduce((s, i) => s + (i.qty || 1), 0); } catch { return 0; }
+        })(),
+      })).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")));
+    } catch {}
   };
 
   const handleLogout = () => {
-    Alert.alert("Logout", "Are you sure?", [
-      { text: "Cancel" },
+    showAlert("Logout", "Are you sure?", [
+      { text: "Cancel", style: "cancel" },
       { text: "Logout", style: "destructive", onPress: async () => {
         await AsyncStorage.removeItem("kadai_user");
         router.replace("/login-screen");
@@ -62,79 +96,199 @@ export default function AccountScreen() {
 
   if (!user) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#F8F9FA" }}>
-        <Text style={{ fontSize: 40, marginBottom: 16 }}>👤</Text>
-        <Text style={{ fontSize: 18, fontWeight: "bold", color: "#1A2E1A", marginBottom: 8 }}>Not logged in</Text>
-        <TouchableOpacity style={styles.loginBtn} onPress={() => router.replace("/login-screen")}>
-          <Text style={styles.loginBtnText}>Login / Sign Up</Text>
-        </TouchableOpacity>
-      </View>
+      <StorePage>
+        <Seo title="My Account" path="/login" noindex />
+        <View style={styles.center}>
+          <Text style={{ fontSize: 48 }}>👤</Text>
+          <Text style={styles.emptyTitle}>{loaded ? t("You're not logged in") : "…"}</Text>
+          {loaded && (
+            <Pressable style={styles.primaryBtn} onPress={() => router.replace("/login-screen")}>
+              <Text style={styles.primaryText}>{t("Login / Sign up")}</Text>
+            </Pressable>
+          )}
+        </View>
+      </StorePage>
     );
   }
 
-  return (
-    <View style={styles.container}>
-      <View style={styles.profileHeader}>
-        <Text style={styles.profileIcon}>👤</Text>
-        <Text style={styles.profileName}>{user.displayName || user.email}</Text>
-        <Text style={styles.profileEmail}>{user.email}</Text>
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-          <Text style={styles.logoutText}>Logout</Text>
-        </TouchableOpacity>
-      </View>
+  const initial = (user.displayName || user.email || "?").trim().charAt(0).toUpperCase();
 
-      <Text style={styles.ordersTitle}>My Orders</Text>
-      {orders.length === 0 ? (
-        <View style={styles.emptyOrders}>
-          <Text style={styles.emptyEmoji}>📦</Text>
-          <Text style={styles.emptyText}>No orders yet!</Text>
-          <Text style={styles.emptySub}>Start shopping to see orders here</Text>
-          <TouchableOpacity style={styles.shopBtn} onPress={() => router.push("/(tabs)/products")}>
-            <Text style={styles.shopBtnText}>Shop Now</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <ScrollView showsVerticalScrollIndicator={false}>
-          {orders.map((order) => (
-            <View key={order.id} style={styles.orderCard}>
-              <View style={styles.orderHeader}>
-                <Text style={styles.orderStatus}>{order.status}</Text>
-                <Text style={styles.orderTotal}>Rs.{order.total}</Text>
-              </View>
-              <Text style={styles.orderName}>{order.name}</Text>
-              <Text style={styles.orderSlot}>Slot: {order.selectedSlot}</Text>
-              <Text style={styles.orderAddress}>{order.address}</Text>
+  // Set a new password (also used after "Forgot password? -> login with OTP").
+  const savePassword = async () => {
+    setPwMsg("");
+    if (newPw.length < 6) return setPwMsg(t("Password must be at least 6 characters."));
+    try {
+      const token = await getIdToken();
+      const data = await changePassword(token, newPw);
+      // Firebase gives new tokens after a password change - keep the session working.
+      const raw = await AsyncStorage.getItem("kadai_user");
+      if (raw && data.idToken) {
+        const s = JSON.parse(raw);
+        await AsyncStorage.setItem(
+          "kadai_user",
+          JSON.stringify({ ...s, idToken: data.idToken, refreshToken: data.refreshToken || s.refreshToken, expiresAt: Date.now() + (parseInt(data.expiresIn, 10) || 3600) * 1000 }),
+        );
+      }
+      setNewPw("");
+      setPwOpen(false);
+      showAlert(t("Password changed"), t("You can now login with your mobile number and this password."));
+    } catch (e) {
+      const m = String(e?.message || "");
+      setPwMsg(m.includes("CREDENTIAL_TOO_OLD") || m.includes("TOKEN_EXPIRED") ? t("Please logout, login with OTP again, then change the password.") : t("Could not change the password. Please try again."));
+    }
+  };
+
+  // Filters: status group + order number search
+  const GROUPS = [
+    { key: "all", label: t("All"), test: () => true },
+    { key: "active", label: t("Active"), test: (o) => ["Placed", "Processing", "Out for Delivery"].includes(o.status) },
+    { key: "delivered", label: t("Delivered"), test: (o) => o.status === "Delivered" },
+    { key: "cancelled", label: t("Cancelled"), test: (o) => o.status === "Cancelled" },
+  ];
+  const q = orderSearch.trim().toUpperCase().replace(/^#/, "");
+  const groupTest = GROUPS.find((g) => g.key === orderGroup)?.test || (() => true);
+  const shownOrders = orders.filter((o) => groupTest(o) && (!q || o.id.toUpperCase().includes(q)));
+
+  return (
+    <StorePage>
+      <Seo title="My Account" path="/login" noindex />
+      <View style={[styles.layout, isWide && styles.layoutWide]}>
+        <View style={[styles.card, styles.profile, isWide && { width: 300 }]}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initial}</Text>
+          </View>
+          <Text style={styles.profileName}>{user.displayName || user.email}</Text>
+          {user.phone ? <Text style={styles.profileEmail}>📱 {user.phone.replace(/^\+91/, "+91 ")}</Text> : null}
+          {user.email ? <Text style={styles.profileEmail}>{user.email}</Text> : null}
+          <View style={styles.statRow}>
+            <View style={styles.stat}>
+              <Text style={styles.statNum}>{orders.length}</Text>
+              <Text style={styles.statLabel}>{t("Orders")}</Text>
             </View>
-          ))}
-          <View style={{ height: 100 }} />
-        </ScrollView>
-      )}
-    </View>
+          </View>
+          {pwOpen ? (
+            <View style={styles.pwBox}>
+              <TextInput
+                style={styles.pwInput}
+                placeholder={t("New password (6+ characters)")}
+                placeholderTextColor="#aaa"
+                secureTextEntry
+                value={newPw}
+                onChangeText={setNewPw}
+                autoComplete="new-password"
+                onSubmitEditing={savePassword}
+              />
+              {pwMsg ? <Text style={styles.pwMsg}>{pwMsg}</Text> : null}
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Pressable style={[styles.pwBtn, { backgroundColor: COLORS.green }]} onPress={savePassword}>
+                  <Text style={[styles.pwBtnText, { color: "#fff" }]}>{t("Save")}</Text>
+                </Pressable>
+                <Pressable style={styles.pwBtn} onPress={() => { setPwOpen(false); setNewPw(""); setPwMsg(""); }}>
+                  <Text style={styles.pwBtnText}>{t("Cancel")}</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <Pressable style={styles.pwLink} onPress={() => setPwOpen(true)}>
+              <Text style={styles.pwLinkText}>🔑 {t("Change password")}</Text>
+            </Pressable>
+          )}
+          <Pressable style={styles.logoutBtn} onPress={handleLogout}>
+            <Text style={styles.logoutText}>{t("Logout")}</Text>
+          </Pressable>
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title}>{t("My Orders")}</Text>
+          {orders.length > 0 ? (
+            <View style={{ gap: 10, marginBottom: 14 }}>
+              <ChipRow>
+                {GROUPS.map((g) => {
+                  const n = orders.filter(g.test).length;
+                  return <Chip key={g.key} label={`${g.label} (${n})`} active={orderGroup === g.key} onPress={() => setOrderGroup(g.key)} />;
+                })}
+              </ChipRow>
+              {orders.length > 3 ? <SearchBox value={orderSearch} onChange={setOrderSearch} placeholder={t("Search by order number, e.g. 4F2A9C")} /> : null}
+            </View>
+          ) : null}
+          {orders.length > 0 && shownOrders.length === 0 ? (
+            <Text style={[styles.emptySub, { textAlign: "center", paddingVertical: 24 }]}>{t("No orders match this filter.")}</Text>
+          ) : null}
+          {orders.length === 0 ? (
+            <View style={[styles.card, styles.center, { paddingVertical: 40 }]}>
+              <Text style={{ fontSize: 44 }}>📦</Text>
+              <Text style={styles.emptyTitle}>{t("No orders yet")}</Text>
+              <Text style={styles.emptySub}>{t("Start shopping to see your orders here.")}</Text>
+              <Pressable style={styles.primaryBtn} onPress={() => router.push("/products")}>
+                <Text style={styles.primaryText}>{t("Shop now")}</Text>
+              </Pressable>
+            </View>
+          ) : (
+            shownOrders.map((order) => {
+              const [bg, fg] = STATUS_COLORS[order.status] || STATUS_COLORS.Placed;
+              return (
+                <View key={order.id} style={[styles.card, { marginBottom: 12 }]}>
+                  <View style={styles.orderHeader}>
+                    <View>
+                      <Text style={styles.orderId}>{t("Order #{no}", { no: order.id.slice(-6).toUpperCase() })}</Text>
+                      {order.createdAt ? (
+                        <Text style={styles.orderMeta}>
+                          {new Date(order.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                          {order.itemCount ? ` · ${order.itemCount} items` : ""}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={[styles.status, { backgroundColor: bg, color: fg }]}>{t(order.status)}</Text>
+                  </View>
+                  <View style={styles.orderBody}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.orderMeta}>🕘 {order.selectedSlot}</Text>
+                      <Text style={styles.orderMeta} numberOfLines={1}>📍 {order.address}</Text>
+                    </View>
+                    <Text style={styles.orderTotal}>{formatPrice(order.total)}</Text>
+                  </View>
+                </View>
+              );
+            })
+          )}
+        </View>
+      </View>
+    </StorePage>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F8F9FA", paddingTop: 50 },
-  loginBtn: { backgroundColor: "#1A2E1A", borderRadius: 12, paddingHorizontal: 32, paddingVertical: 14 },
-  loginBtnText: { color: "#fff", fontWeight: "bold", fontSize: 16 },
-  profileHeader: { alignItems: "center", padding: 24, backgroundColor: "#fff", marginHorizontal: 20, borderRadius: 16, marginBottom: 20, borderWidth: 1, borderColor: "#eee" },
-  profileIcon: { fontSize: 50, marginBottom: 8 },
-  profileName: { fontSize: 20, fontWeight: "bold", color: "#1A2E1A" },
-  profileEmail: { fontSize: 13, color: "#888", marginTop: 4 },
-  logoutBtn: { marginTop: 12, backgroundColor: "#C4622D", borderRadius: 10, paddingHorizontal: 24, paddingVertical: 8 },
-  logoutText: { color: "#fff", fontWeight: "600" },
-  ordersTitle: { fontSize: 18, fontWeight: "bold", color: "#1A2E1A", paddingHorizontal: 20, marginBottom: 12 },
-  emptyOrders: { alignItems: "center", marginTop: 40 },
-  emptyEmoji: { fontSize: 50, marginBottom: 12 },
-  emptyText: { fontSize: 18, fontWeight: "bold", color: "#1A2E1A" },
-  emptySub: { fontSize: 13, color: "#888", marginTop: 4, marginBottom: 16 },
-  shopBtn: { backgroundColor: "#1A2E1A", borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12 },
-  shopBtnText: { color: "#fff", fontWeight: "600" },
-  orderCard: { backgroundColor: "#fff", marginHorizontal: 20, marginBottom: 12, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: "#eee" },
-  orderHeader: { flexDirection: "row", justifyContent: "space-between", marginBottom: 8 },
-  orderStatus: { backgroundColor: "#E5FFE5", color: "#1A2E1A", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, fontSize: 12, fontWeight: "600" },
-  orderTotal: { fontSize: 16, fontWeight: "bold", color: "#C4622D" },
-  orderName: { fontSize: 14, fontWeight: "600", color: "#1A2E1A" },
-  orderSlot: { fontSize: 12, color: "#888", marginTop: 4 },
-  orderAddress: { fontSize: 12, color: "#888", marginTop: 2 },
+  layout: { gap: 20 },
+  layoutWide: { flexDirection: "row", alignItems: "flex-start", gap: 28 },
+  card: { backgroundColor: COLORS.white, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border, padding: 18 },
+  center: { alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 60 },
+  profile: { alignItems: "center" },
+  avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: COLORS.green, alignItems: "center", justifyContent: "center" },
+  avatarText: { color: "#fff", fontSize: 30, fontWeight: "800" },
+  profileName: { fontSize: 20, fontWeight: "800", color: COLORS.text, marginTop: 12 },
+  profileEmail: { fontSize: 13, color: COLORS.muted, marginTop: 2 },
+  statRow: { flexDirection: "row", marginTop: 16 },
+  stat: { alignItems: "center", paddingHorizontal: 16 },
+  statNum: { fontSize: 22, fontWeight: "800", color: COLORS.text },
+  statLabel: { fontSize: 12, color: COLORS.muted },
+  logoutBtn: { marginTop: 16, borderWidth: 1.5, borderColor: COLORS.terracotta, borderRadius: 10, paddingHorizontal: 28, paddingVertical: 9 },
+  logoutText: { color: COLORS.terracotta, fontWeight: "700" },
+  title: { fontSize: 24, fontWeight: "800", color: COLORS.text, marginBottom: 12 },
+  emptyTitle: { fontSize: 18, fontWeight: "800", color: COLORS.text },
+  emptySub: { fontSize: 13, color: COLORS.muted, marginBottom: 8 },
+  primaryBtn: { backgroundColor: COLORS.terracotta, borderRadius: 12, paddingHorizontal: 28, paddingVertical: 13, marginTop: 8 },
+  primaryText: { color: "#fff", fontWeight: "800", fontSize: 15 },
+  orderHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 },
+  orderId: { fontSize: 15, fontWeight: "800", color: COLORS.text },
+  status: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, fontSize: 12, fontWeight: "700", overflow: "hidden" },
+  orderBody: { flexDirection: "row", alignItems: "flex-end", marginTop: 10, gap: 12 },
+  orderMeta: { fontSize: 13, color: COLORS.muted, marginTop: 3 },
+  orderTotal: { fontSize: 18, fontWeight: "800", color: COLORS.text },
+  pwLink: { marginTop: 14, alignSelf: "center", paddingVertical: 6 },
+  pwLinkText: { color: COLORS.terracotta, fontWeight: "700", fontSize: 14 },
+  pwBox: { marginTop: 14, gap: 8, alignSelf: "stretch" },
+  pwInput: { backgroundColor: COLORS.white, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, padding: 12, fontSize: 15, color: COLORS.text },
+  pwMsg: { color: COLORS.danger, fontSize: 12 },
+  pwBtn: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border },
+  pwBtnText: { fontWeight: "800", color: COLORS.text },
 });

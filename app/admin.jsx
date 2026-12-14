@@ -1,11 +1,10 @@
-﻿import { useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
-import * as FileSystem from "expo-file-system";
-import { useCallback, useEffect, useRef, useState } from "react";
+import * as FileSystem from "expo-file-system/legacy";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   BackHandler,
   Modal,
   ScrollView,
@@ -16,7 +15,32 @@ import {
   View,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { PRODUCTS_DATA } from "./(tabs)/products";
+import { authFetch, hasValidSession } from "../lib/session";
+import { showAlert } from "../lib/alert";
+import StoreSettingsPanel from "../components/admin/StoreSettingsPanel";
+import PriceEditor from "../components/admin/PriceEditor";
+import ComboManager from "../components/admin/ComboManager";
+import StaffManager from "../components/admin/StaffManager";
+import BackButton from "../components/store/BackButton";
+import { FChip, FRow, FSearch, FilterPanel } from "../components/admin/AdminFilters";
+import { STAFF_PERMS, accessOf, fetchMyStaffRecord } from "../lib/staff";
+import { mergeCatalog, parseAdminDoc, photoFor, refreshCatalog } from "../lib/catalog";
+import { pickPhotoWeb, removeProductPhoto, saveProductPhoto, useProductPhoto } from "../lib/customImages";
+import { CATEGORIES } from "../lib/products";
+import { Image } from "expo-image";
+
+// Product photo in the admin Product Details screen (uploaded photo, built-in photo, or the emoji).
+function AdminProductPhoto({ product, emoji }) {
+  const photo = useProductPhoto(product);
+  if (!photo) return <Text style={{ fontSize: 60, marginBottom: 8 }}>{emoji || "🛒"}</Text>;
+  return <Image source={photo} style={{ width: 140, height: 140, borderRadius: 12, marginBottom: 8, backgroundColor: "#fff" }} contentFit="contain" />;
+}
+
+// Stock typed by the admin: a number (0 = out of stock); empty/invalid = 100.
+const toStock = (v) => {
+  const n = parseInt(v, 10);
+  return Number.isNaN(n) ? 100 : Math.max(0, n);
+};
 
 const FIREBASE_API_KEY = "AIzaSyAsJs5DYiCone1Nvo4mDem9mWvt-3ZZZLQ";
 const PROJECT_ID = "kadai-veedhi";
@@ -27,14 +51,17 @@ export default function AdminScreen() {
   const [orders, setOrders] = useState([]);
   const [adminProducts, setAdminProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [productRatings, setProductRatings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("dashboard");
   const [showAddProduct, setShowAddProduct] = useState(false);
   const [showProductDetail, setShowProductDetail] = useState(false);
   const [showEditProduct, setShowEditProduct] = useState(false);
+  const [detailEditing, setDetailEditing] = useState(false); // Product Details screen in edit mode
+  const [togglingId, setTogglingId] = useState(null); // product being switched Active/Inactive
   const [viewingProduct, setViewingProduct] = useState(null);
   const [editingProduct, setEditingProduct] = useState(null);
-  const [editForm, setEditForm] = useState({ name: "", price: "", unit: "", category: "", emoji: "", stock: "" });
+  const [editForm, setEditForm] = useState({ name: "", nameTa: "", price: "", unit: "", category: "", emoji: "", stock: "" });
   const [productSearch, setProductSearch] = useState("");
   const [reportFilter, setReportFilter] = useState("all");
   const [reportDetail, setReportDetail] = useState(null);
@@ -53,8 +80,24 @@ export default function AdminScreen() {
   const activeTabRef = useRef("dashboard");
   
   const [newProduct, setNewProduct] = useState({
-    name: "", price: "", unit: "", category: "", emoji: "", stock: "100"
+    name: "", nameTa: "", price: "", mrp: "", unit: "", category: "", emoji: "", stock: "100"
   });
+  const [photoBusy, setPhotoBusy] = useState(false);
+  // Orders filters
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderDate, setOrderDate] = useState("all");
+  const [orderPay, setOrderPay] = useState("all");
+  // Products filters
+  const [prodStatus, setProdStatus] = useState("all");
+  const [prodCheck, setProdCheck] = useState(false);
+  const [prodPhoto, setProdPhoto] = useState("all");
+  // Users filters
+  const [userSearch, setUserSearch] = useState("");
+  const [userShow, setUserShow] = useState("all");
+  const [userSort, setUserSort] = useState("recent");
+  const [reportProductSearch, setReportProductSearch] = useState("");
+  const [dashRange, setDashRange] = useState("all");
+  const [showDeleted, setShowDeleted] = useState(false);
 
   useEffect(() => {
     loadAdminInfo();
@@ -88,18 +131,43 @@ export default function AdminScreen() {
       backHandler.remove();
       clearInterval(interval);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount (sets up back handler + polling)
   }, []);
 
   const loadAdminInfo = async () => {
     try {
       const saved = await AsyncStorage.getItem("kadai_admin");
-      if (saved) setAdminInfo(JSON.parse(saved));
-    } catch (e) {}
+      // No admin login (or an old login without a token): go to the login page.
+      // The data itself is protected by Firestore rules; this just avoids an empty screen.
+      if (!saved || !(await hasValidSession())) {
+        await AsyncStorage.removeItem("kadai_admin");
+        router.replace("/login-screen");
+        return;
+      }
+      const info = JSON.parse(saved);
+      if (info.isStaff) {
+        // Staff: re-read their access each time Admin opens, so the owner's changes apply straight away.
+        const rec = await fetchMyStaffRecord(info.uid).catch(() => null);
+        if (!rec || !rec.active) {
+          await AsyncStorage.removeItem("kadai_admin");
+          showAlert("No access", "Your staff login is turned off or removed. Please contact the shop owner.");
+          router.replace("/login-screen");
+          return;
+        }
+        const updated = { ...info, displayName: rec.name, role: rec.role, perms: rec.perms };
+        await AsyncStorage.setItem("kadai_admin", JSON.stringify(updated));
+        setAdminInfo(updated);
+        const tabPerms = rec.perms.filter((k) => STAFF_PERMS.some((p) => p.key === k));
+        if (!tabPerms.includes(activeTabRef.current)) setActiveTab(tabPerms[0] || "account");
+        return;
+      }
+      setAdminInfo(info);
+    } catch {}
   };
 
   const loadAll = async () => {
     setLoading(true);
-    await Promise.all([fetchOrders(), fetchAdminProducts(), fetchCustomers()]);
+    await Promise.all([fetchOrders(), fetchAdminProducts(), fetchCustomers(), fetchProductRatings()]);
     setLoading(false);
   };
 
@@ -112,7 +180,7 @@ export default function AdminScreen() {
 
   const fetchOrders = async () => {
     try {
-      const res = await fetch(`${BASE_URL}/orders?key=${FIREBASE_API_KEY}`);
+      const res = await authFetch(`${BASE_URL}/orders?key=${FIREBASE_API_KEY}`);
       const data = await res.json();
       const docs = data.documents || [];
       docs.sort((a, b) => {
@@ -126,28 +194,65 @@ export default function AdminScreen() {
       });
       setOrders(docs);
       setLastUpdated(new Date());
-    } catch (err) {}
+    } catch {}
   };
 
   const fetchAdminProducts = async () => {
     try {
-      const res = await fetch(`${BASE_URL}/adminProducts?key=${FIREBASE_API_KEY}`);
-      const data = await res.json();
-      setAdminProducts(data.documents || []);
-    } catch (err) {}
+      // Load every page (one page holds up to 300 documents).
+      const docs = [];
+      let pageToken = "";
+      do {
+        const res = await authFetch(`${BASE_URL}/adminProducts?key=${FIREBASE_API_KEY}&pageSize=300${pageToken ? `&pageToken=${pageToken}` : ""}`);
+        const data = await res.json();
+        docs.push(...(data.documents || []));
+        pageToken = data.nextPageToken || "";
+      } while (pageToken);
+      setAdminProducts(docs);
+      refreshCatalog(); // keep the shop pages in this browser up to date
+    } catch {}
   };
 
   const fetchCustomers = async () => {
     try {
-      const res = await fetch(`${BASE_URL}/users?key=${FIREBASE_API_KEY}`);
+      const res = await authFetch(`${BASE_URL}/users?key=${FIREBASE_API_KEY}`);
       const data = await res.json();
       setCustomers(data.documents || []);
-    } catch (err) {}
+    } catch {}
+  };
+
+  const fetchProductRatings = async () => {
+    try {
+      const res = await authFetch(`${BASE_URL}/productRatings?key=${FIREBASE_API_KEY}`);
+      const data = await res.json();
+      setProductRatings(data.documents || []);
+    } catch {}
+  };
+
+  const getProductSalesCount = (productName) => {
+    let count = 0;
+    orders.forEach(o => {
+      try {
+        const items = JSON.parse(o.fields?.items?.stringValue || "[]");
+        items.forEach(item => {
+          if (item.name === productName) count += (item.qty || 1);
+        });
+      } catch {}
+    });
+    return count;
+  };
+
+  const getProductRatingInfo = (productName) => {
+    const matches = productRatings.filter(r => r.fields?.productName?.stringValue === productName);
+    if (matches.length === 0) return { avg: "No ratings", count: 0 };
+    const sum = matches.reduce((s, r) => s + (parseInt(r.fields?.rating?.integerValue) || 0), 0);
+    const avg = (sum / matches.length).toFixed(1);
+    return { avg: avg, count: matches.length };
   };
 
   const updateOrderStatus = async (orderPath, newStatus) => {
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `https://firestore.googleapis.com/v1/${orderPath}?updateMask.fieldPaths=status&key=${FIREBASE_API_KEY}`,
         {
           method: "PATCH",
@@ -155,103 +260,242 @@ export default function AdminScreen() {
           body: JSON.stringify({ fields: { status: { stringValue: newStatus } } }),
         }
       );
-      if (res.ok) { Alert.alert("Updated!", `Status: ${newStatus}`); fetchOrders(); }
-    } catch (err) { Alert.alert("Error", "Failed!"); }
+      if (res.ok) { showAlert("Updated!", `Status: ${newStatus}`); fetchOrders(); }
+    } catch { showAlert("Error", "Failed!"); }
   };
 
   const addProduct = async () => {
-    if (!newProduct.name || !newProduct.price) { Alert.alert("Error", "Name and price required!"); return; }
+    if (!newProduct.name || !newProduct.price) { showAlert("Error", "Name and price required!"); return; }
+    if (!newProduct.category) { showAlert("Error", "Please choose a category."); return; }
     try {
-      const res = await fetch(`${BASE_URL}/adminProducts?key=${FIREBASE_API_KEY}`, {
+      const res = await authFetch(`${BASE_URL}/adminProducts?key=${FIREBASE_API_KEY}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fields: {
             name: { stringValue: newProduct.name },
+            nameTa: { stringValue: newProduct.nameTa || "" },
             price: { stringValue: newProduct.price },
             unit: { stringValue: newProduct.unit },
             category: { stringValue: newProduct.category },
             emoji: { stringValue: newProduct.emoji || "🛒" },
-            stock: { integerValue: parseInt(newProduct.stock) || 100 },
+            stock: { integerValue: toStock(newProduct.stock) },
+            ...(newProduct.mrp ? { mrp: { stringValue: newProduct.mrp } } : {}),
           }
         }),
       });
-      if (res.ok) {
-        Alert.alert("Success!", "Product added!");
-        setShowAddProduct(false);
-        setNewProduct({ name: "", price: "", unit: "", category: "", emoji: "", stock: "100" });
-        fetchAdminProducts();
-      }
-    } catch (err) { Alert.alert("Error", "Failed!"); }
+      if (!res.ok) { showAlert("Error", "Could not add the product. Make sure you are logged in as admin."); return; }
+      showAlert("Success!", "Product added!");
+      setShowAddProduct(false);
+      setNewProduct({ name: "", nameTa: "", price: "", mrp: "", unit: "", category: "", emoji: "", stock: "100" });
+      fetchAdminProducts();
+    } catch { showAlert("Error", "Failed!"); }
   };
 
-  const openEditProduct = (product) => {
+  // inline = edit inside the Product Details screen (no separate edit screen)
+  const openEditProduct = (product, inline = false) => {
     setEditingProduct(product);
     setEditForm({
       name: product.name || "",
+      nameTa: product.nameTa || "",
       price: String(product.price || ""),
+      mrp: String(product.mrp || ""),
       unit: product.unit || "",
       category: product.category || "",
       emoji: product.emoji || "",
-      stock: String(product.stock || "100"),
+      stock: String(product.stock ?? 100),
     });
-    setShowEditProduct(true);
+    if (inline) setDetailEditing(true);
+    else setShowEditProduct(true);
   };
 
+  // Saves editForm for editingProduct. Returns true when saved.
   const saveEditProduct = async () => {
-    if (!editForm.name || !editForm.price) { Alert.alert("Error", "Name and price required!"); return; }
+    if (!editForm.name || !editForm.price) { showAlert("Error", "Name and price required!"); return false; }
     try {
-      const APIKEY = "AIzaSyAsJs5DYiCone1Nvo4mDem9mWvt-3ZZZLQ";
-      const BASEURL = "https://firestore.googleapis.com/v1/projects/kadai-veedhi/databases/(default)/documents";
-      if (editingProduct.isBuiltIn) {
-        const res = await fetch(BASEURL + "/adminProducts?key=" + APIKEY, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fields: {
-            name: { stringValue: editForm.name },
-            price: { stringValue: editForm.price },
-            unit: { stringValue: editForm.unit },
-            category: { stringValue: editForm.category },
-            emoji: { stringValue: editForm.emoji || "🛒" },
-            stock: { integerValue: parseInt(editForm.stock) || 100 },
-          }}),
-        });
-        if (res.ok) { Alert.alert("Saved!", "Product saved!"); setShowEditProduct(false); fetchAdminProducts(); }
-        else { Alert.alert("Error", "Failed!"); }
-      } else {
+      const price = String(editForm.price).replace(/[^\d.]/g, "");
+      const mrp = String(editForm.mrp || "").replace(/[^\d.]/g, "");
+      const fields = {
+        name: { stringValue: editForm.name.trim() },
+        nameTa: { stringValue: (editForm.nameTa || "").trim() },
+        price: { stringValue: price },
+        mrp: { stringValue: Number(mrp) > Number(price) ? mrp : "" },
+        unit: { stringValue: editForm.unit },
+        category: { stringValue: editForm.category },
+        emoji: { stringValue: editForm.emoji || "🛒" },
+        stock: { integerValue: toStock(editForm.stock) },
+      };
+      // Built-in product: one fixed record per product (base_<id>), created on first save, updated after.
+      let docPath;
+      if (editingProduct.path) {
         const parts = editingProduct.path.split("/documents/");
-        const docPath = parts.length > 1 ? parts[1] : editingProduct.path;
-        const url = BASEURL + "/" + docPath + "?updateMask.fieldPaths=name&updateMask.fieldPaths=price&updateMask.fieldPaths=unit&updateMask.fieldPaths=category&updateMask.fieldPaths=emoji&updateMask.fieldPaths=stock&key=" + APIKEY;
-        const res = await fetch(url, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fields: {
-            name: { stringValue: editForm.name },
-            price: { stringValue: editForm.price },
-            unit: { stringValue: editForm.unit },
-            category: { stringValue: editForm.category },
-            emoji: { stringValue: editForm.emoji || "🛒" },
-            stock: { integerValue: parseInt(editForm.stock) || 100 },
-          }}),
-        });
-        if (res.ok) { Alert.alert("Updated!", "Product updated!"); setShowEditProduct(false); fetchAdminProducts(); }
-        else { Alert.alert("Error", "Failed to update!"); }
+        docPath = parts.length > 1 ? parts[1] : editingProduct.path;
+      } else {
+        docPath = `adminProducts/base_${editingProduct.id}`;
+        fields.baseId = { stringValue: editingProduct.id };
       }
-    } catch (err) { Alert.alert("Error", err.message); }
+      const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${f}`).join("&");
+      const res = await authFetch(`${BASE_URL}/${docPath}?${mask}&key=${FIREBASE_API_KEY}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields }),
+      });
+      if (!res.ok) { showAlert("Error", "Failed to save! Make sure you are logged in as admin."); return false; }
+      setShowEditProduct(false);
+      await fetchAdminProducts();
+      return true;
+    } catch (err) { showAlert("Error", err.message); return false; }
   };
 
-  const deleteProduct = (productPath) => {
-    Alert.alert("Delete", "Are you sure?", [
+  // Active = shown on the website; Inactive = hidden from customers (kept in admin, can be turned back on).
+  const setProductActive = async (product, active) => {
+    setTogglingId(product.id);
+    try {
+      const fields = { hidden: { booleanValue: !active }, name: { stringValue: product.name } };
+      let docPath;
+      if (product.path) {
+        const parts = product.path.split("/documents/");
+        docPath = parts.length > 1 ? parts[1] : product.path;
+      } else {
+        docPath = `adminProducts/base_${product.id}`; // first change to a built-in product
+        fields.baseId = { stringValue: product.id };
+      }
+      const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${f}`).join("&");
+      const res = await authFetch(`${BASE_URL}/${docPath}?${mask}&key=${FIREBASE_API_KEY}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields }),
+      });
+      if (!res.ok) {
+        showAlert("Error", "Could not change the product. Make sure you are logged in as admin.");
+        return;
+      }
+      if (viewingProduct?.id === product.id) setViewingProduct((p) => ({ ...p, hidden: !active }));
+      await fetchAdminProducts();
+    } catch (err) {
+      showAlert("Error", err.message);
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  // Inline edit in the Product Details screen: save, then show the new values.
+  const saveInlineEdit = async () => {
+    const ok = await saveEditProduct();
+    if (!ok) return;
+    setViewingProduct((p) => ({
+      ...p,
+      ...editForm,
+      stock: parseInt(toStock(editForm.stock), 10),
+      isBuiltIn: false,
+      samplePrice: false,
+      path: p.path || `projects/kadai-veedhi/databases/(default)/documents/adminProducts/base_${p.id}`,
+    }));
+    setDetailEditing(false);
+    showAlert("Saved ✓", "Product updated on the website.");
+  };
+
+  // Delete: products you added are removed for good; built-in products are moved to "Deleted products"
+  // (hidden everywhere) and can be restored later.
+  const deleteProduct = (product) => {
+    const own = product.source === "admin";
+    showAlert(
+      "Delete product",
+      own
+        ? `Delete "${product.name}" for good? This cannot be undone.`
+        : `Delete "${product.name}"? It will be removed from the website. You can restore it later from "Deleted products".`,
+      [
+        { text: "Cancel" },
+        { text: "Delete", style: "destructive", onPress: async () => {
+          try {
+            let res;
+            if (own) {
+              res = await authFetch(`https://firestore.googleapis.com/v1/${product.path}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
+              if (product.imageV) removeProductPhoto({ ...product, imageV: "" }).catch(() => {});
+            } else {
+              res = await patchProductFields(product, { deleted: { booleanValue: true } });
+            }
+            if (!res.ok) { showAlert("Error", "Could not delete. Make sure you are logged in as admin."); return; }
+            setShowProductDetail(false);
+            await fetchAdminProducts();
+            showAlert("Deleted", `"${product.name}" was removed from the website.`);
+          } catch (err) { showAlert("Error", err.message); }
+        }},
+      ],
+    );
+  };
+
+  const restoreProduct = async (product) => {
+    try {
+      const res = await patchProductFields(product, { deleted: { booleanValue: false } });
+      if (!res.ok) { showAlert("Error", "Could not restore. Make sure you are logged in as admin."); return; }
+      await fetchAdminProducts();
+      showAlert("Restored ✓", `"${product.name}" is back on the website.`);
+    } catch (err) { showAlert("Error", err.message); }
+  };
+
+  // PATCH only the given fields on the product's admin record (creates base_<id> for built-in products).
+  const patchProductFields = (product, extra) => {
+    const fields = { ...extra, name: { stringValue: product.name } };
+    let docPath;
+    if (product.path) {
+      const parts = product.path.split("/documents/");
+      docPath = parts.length > 1 ? parts[1] : product.path;
+    } else {
+      docPath = `adminProducts/base_${product.id}`;
+      fields.baseId = { stringValue: product.id };
+    }
+    const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
+    return authFetch(`${BASE_URL}/${docPath}?${mask}&key=${FIREBASE_API_KEY}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields }),
+    });
+  };
+
+  const uploadPhoto = async (product) => {
+    try {
+      const data = await pickPhotoWeb();
+      if (!data) return;
+      setPhotoBusy(true);
+      await saveProductPhoto(product, data);
+      await fetchAdminProducts();
+      setViewingProduct((p) => (p && p.id === product.id ? { ...p, imageV: String(Date.now()), path: p.path || `projects/kadai-veedhi/databases/(default)/documents/adminProducts/base_${p.id}` } : p));
+      showAlert("Photo saved ✓", "The new photo now shows on the website.");
+    } catch (err) {
+      showAlert("Photo", err.message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const removePhoto = (product) => {
+    showAlert("Remove photo", "Remove the uploaded photo? The old photo (or emoji) will show again.", [
       { text: "Cancel" },
-      { text: "Delete", style: "destructive", onPress: async () => {
-        await fetch(`https://firestore.googleapis.com/v1/${productPath}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
-        fetchAdminProducts();
+      { text: "Remove", style: "destructive", onPress: async () => {
+        try {
+          setPhotoBusy(true);
+          await removeProductPhoto(product);
+          await fetchAdminProducts();
+          setViewingProduct((p) => (p && p.id === product.id ? { ...p, imageV: "" } : p));
+        } catch (err) { showAlert("Error", err.message); } finally { setPhotoBusy(false); }
       }},
     ]);
   };
 
+  // Header "← Back": closes the open sub-screen first (category / order list), then goes to the
+  // first tab, then leaves Admin for the previous page (or the shop home page).
+  const adminBack = () => {
+    if (selectedCategory) { setSelectedCategory(null); setProductSearch(""); return; }
+    if (selectedStatus) { setSelectedStatus(null); return; }
+    const first = tabs[0]?.key;
+    if (first && activeTab !== first) { setActiveTab(first); return; }
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
   const handleLogout = () => {
-    Alert.alert("Logout", "Are you sure you want to logout?", [
+    showAlert("Logout", "Are you sure you want to logout?", [
       { text: "Cancel" },
       { text: "Logout", style: "destructive", onPress: async () => {
         await AsyncStorage.removeItem("kadai_admin");
@@ -341,7 +585,7 @@ export default function AdminScreen() {
                 </tr>`;
               }).join("")}
             </table>
-            <div class="footer">Kadai Veedhi - Fresh groceries at your doorstep</div>
+            <div class="footer">Kadai Veedhi - Quality groceries at your doorstep</div>
           </body>
           </html>
         `;
@@ -362,7 +606,7 @@ export default function AdminScreen() {
         await Sharing.shareAsync(csvUri, { mimeType: "text/csv" });
       }
     } catch (err) {
-      Alert.alert("Error", "Failed to generate report: " + err.message);
+      showAlert("Error", "Failed to generate report: " + err.message);
     }
   };
 
@@ -374,66 +618,119 @@ export default function AdminScreen() {
   const getStockTextColor = (stock) => stock <= 0 ? "#721C24" : stock <= 10 ? "#856404" : "#155724";
   const getStockLabel = (stock) => stock <= 0 ? "Out of Stock" : stock <= 10 ? "Low Stock" : "In Stock";
 
-  const allProducts = [
-    ...PRODUCTS_DATA.map(p => ({ ...p, stock: 100, isBuiltIn: true })),
-    ...adminProducts.map(p => ({
-      id: p.name?.split("/").pop(),
-      name: p.fields?.name?.stringValue,
-      price: p.fields?.price?.stringValue,
-      unit: p.fields?.unit?.stringValue,
-      category: p.fields?.category?.stringValue,
-      emoji: p.fields?.emoji?.stringValue,
-      stock: parseInt(p.fields?.stock?.integerValue) || 100,
-      isBuiltIn: false,
-      path: p.name,
-    })),
-  ];
+  // Same catalogue the shop shows: built-in products with admin changes applied, plus admin-added products.
+  const everyProduct = mergeCatalog(adminProducts.map(parseAdminDoc), { includeHidden: true }).map((p) => ({
+    ...p,
+    isBuiltIn: p.source === "builtin",
+    path: p.adminPath,
+  }));
+  const allProducts = everyProduct.filter((p) => !p.deleted);
+  const deletedProducts = everyProduct.filter((p) => p.deleted);
 
   const categoryCounts = {};
   allProducts.forEach(p => { if (p.category) categoryCounts[p.category] = (categoryCounts[p.category] || 0) + 1; });
 
-  const filteredProducts = allProducts.filter(p => {
-    if (stockFilter === "low") return p.stock <= 10 && p.stock > 0;
-    if (stockFilter === "out") return p.stock <= 0;
+  // Products tab filters (status / stock / price check / photo) + search
+  const productPasses = (p) => {
+    if (prodStatus === "active" && p.hidden) return false;
+    if (prodStatus === "inactive" && !p.hidden) return false;
+    if (stockFilter === "low" && !(p.stock <= 10 && p.stock > 0)) return false;
+    if (stockFilter === "out" && !(p.stock <= 0)) return false;
+    if (prodCheck && !(p.samplePrice && p.source === "builtin")) return false;
+    const hasPhoto = !!(p.imageV || photoFor(p));
+    if (prodPhoto === "with" && !hasPhoto) return false;
+    if (prodPhoto === "without" && hasPhoto) return false;
     return true;
-  });
+  };
+  const productMatches = (p) => {
+    const q = productSearch.trim().toLowerCase();
+    return !q || p.name?.toLowerCase().includes(q) || (p.nameTa || "").includes(productSearch.trim()) || (p.id || "").toLowerCase() === q;
+  };
+  const productFiltersOn = prodStatus !== "all" || stockFilter !== "all" || prodCheck || prodPhoto !== "all";
+  const clearProductFilters = () => { setProdStatus("all"); setStockFilter("all"); setProdCheck(false); setProdPhoto("all"); setProductSearch(""); };
+  const productFilterChips = (
+    <>
+      <FRow label="Show:">
+        {[["all", "All"], ["active", "● Active"], ["inactive", "○ Inactive"]].map(([k, l]) => <FChip key={k} label={l} active={prodStatus === k} onPress={() => setProdStatus(k)} />)}
+      </FRow>
+      <FRow label="Stock:">
+        {[["all", "All"], ["low", "Low (≤10)"], ["out", "Out of stock"]].map(([k, l]) => <FChip key={k} label={l} active={stockFilter === k} color="#856404" onPress={() => setStockFilter(k)} />)}
+      </FRow>
+      <FRow label="Other:">
+        <FChip label="⚠ Price to check" active={prodCheck} color="#C4622D" onPress={() => setProdCheck(!prodCheck)} />
+        {[["with", "📷 With photo"], ["without", "No photo"]].map(([k, l]) => <FChip key={k} label={l} active={prodPhoto === k} color="#004085" onPress={() => setProdPhoto(prodPhoto === k ? "all" : k)} />)}
+      </FRow>
+    </>
+  );
 
-  const tabs = [
+  const isOwner = !!adminInfo && !adminInfo.isStaff;
+  // Owner can do everything; staff only what the owner ticked (firestore.rules checks the same).
+  const access = accessOf(adminInfo);
+  const canEdit = access.edit;
+  const canDelete = access.del;
+  const allTabs = [
     { key: "dashboard", emoji: "📊", label: "Dashboard" },
     { key: "orders", emoji: "📦", label: "Orders" },
     { key: "products", emoji: "🛍️", label: "Products" },
+    { key: "prices", emoji: "💰", label: "Prices" },
+    { key: "combos", emoji: "🎁", label: "Combos" },
     { key: "customers", emoji: "👥", label: "Users" },
     { key: "report", emoji: "📈", label: "Report" },
-    { key: "account", emoji: "👑", label: "Admin" },
+    { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
+    { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
+    { key: "account", emoji: isOwner || !adminInfo ? "👑" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
   ];
+  // Owner sees every tab; staff see only the tabs the owner ticked for them (+ their own account tab).
+  const tabs = !adminInfo
+    ? []
+    : isOwner
+      ? allTabs
+      : allTabs.filter((t) => t.key === "account" || (!t.ownerOnly && (adminInfo.perms || []).includes(t.key)));
+  const canSee = (key) => tabs.some((t) => t.key === key);
 
-  const renderDashboard = () => (
+  const renderDashboard = () => {
+    const nowD = new Date();
+    const DASH = [
+      { key: "all", label: "All time", test: () => true },
+      { key: "today", label: "Today", test: (t) => t.toDateString() === nowD.toDateString() },
+      { key: "week", label: "Last 7 days", test: (t) => t >= new Date(nowD - 7 * 86400000) },
+      { key: "month", label: "This month", test: (t) => t.getMonth() === nowD.getMonth() && t.getFullYear() === nowD.getFullYear() },
+    ];
+    const dTest = DASH.find((x) => x.key === dashRange)?.test || (() => true);
+    const dOrders = orders.filter((o) => dTest(new Date(o.fields?.createdAt?.stringValue || o.createTime || 0)));
+    const dRevenue = dOrders.reduce((sum, o) => sum + (parseInt(o.fields?.total?.integerValue) || 0), 0);
+    return (
     <ScrollView showsVerticalScrollIndicator={false}>
       <Text style={styles.sectionTitle}>📊 Overview</Text>
+      <FilterPanel active={dashRange !== "all"} onClear={() => setDashRange("all")} count={dOrders.length} noun="orders in this period">
+        <FRow label="Period:">
+          {DASH.map((x) => <FChip key={x.key} label={x.label} active={dashRange === x.key} onPress={() => setDashRange(x.key)} />)}
+        </FRow>
+      </FilterPanel>
       <View style={styles.statsGrid}>
         <View style={[styles.statCard, { backgroundColor: "#E5FFE5" }]}>
           <Text style={styles.statEmoji}>📦</Text>
-          <Text style={styles.statNumber}>{orders.length}</Text>
+          <Text style={styles.statNumber}>{dOrders.length}</Text>
           <Text style={styles.statLabel}>Total Orders</Text>
         </View>
         <View style={[styles.statCard, { backgroundColor: "#FFF3CD" }]}>
           <Text style={styles.statEmoji}>🆕</Text>
-          <Text style={styles.statNumber}>{orders.filter(o => o.fields?.status?.stringValue === "Placed").length}</Text>
+          <Text style={styles.statNumber}>{dOrders.filter(o => o.fields?.status?.stringValue === "Placed").length}</Text>
           <Text style={styles.statLabel}>New Orders</Text>
         </View>
         <View style={[styles.statCard, { backgroundColor: "#CCE5FF" }]}>
           <Text style={styles.statEmoji}>🚚</Text>
-          <Text style={styles.statNumber}>{orders.filter(o => o.fields?.status?.stringValue === "Out for Delivery").length}</Text>
+          <Text style={styles.statNumber}>{dOrders.filter(o => o.fields?.status?.stringValue === "Out for Delivery").length}</Text>
           <Text style={styles.statLabel}>On Delivery</Text>
         </View>
         <View style={[styles.statCard, { backgroundColor: "#D4EDDA" }]}>
           <Text style={styles.statEmoji}>✅</Text>
-          <Text style={styles.statNumber}>{orders.filter(o => o.fields?.status?.stringValue === "Delivered").length}</Text>
+          <Text style={styles.statNumber}>{dOrders.filter(o => o.fields?.status?.stringValue === "Delivered").length}</Text>
           <Text style={styles.statLabel}>Delivered</Text>
         </View>
         <View style={[styles.statCard, { backgroundColor: "#F8D7DA" }]}>
           <Text style={styles.statEmoji}>❌</Text>
-          <Text style={styles.statNumber}>{orders.filter(o => o.fields?.status?.stringValue === "Cancelled").length}</Text>
+          <Text style={styles.statNumber}>{dOrders.filter(o => o.fields?.status?.stringValue === "Cancelled").length}</Text>
           <Text style={styles.statLabel}>Cancelled</Text>
         </View>
         <View style={[styles.statCard, { backgroundColor: "#E8D5FF" }]}>
@@ -448,13 +745,13 @@ export default function AdminScreen() {
         </View>
         <View style={[styles.statCard, { backgroundColor: "#E5FFE5" }]}>
           <Text style={styles.statEmoji}>💰</Text>
-          <Text style={styles.statNumber}>Rs.{getTotalRevenue()}</Text>
+          <Text style={styles.statNumber}>Rs.{dRevenue}</Text>
           <Text style={styles.statLabel}>Revenue</Text>
         </View>
       </View>
 
       <Text style={styles.sectionTitle}>🕐 Recent Orders</Text>
-      {orders.slice(0, 5).map((order, index) => {
+      {dOrders.slice(0, 5).map((order, index) => {
         const fields = order.fields || {};
         const status = fields.status?.stringValue || "Placed";
         return (
@@ -471,16 +768,55 @@ export default function AdminScreen() {
       })}
       <View style={{ height: 100 }} />
     </ScrollView>
-  );
-
+    );
+  };
 
   const renderOrders = () => {
+    // ----- filters: search (order no / name / phone / address), date, payment method -----
+    const orderTime = (o) => new Date(o.fields?.createdAt?.stringValue || o.createTime || 0);
+    const now = new Date();
+    const DATES = [
+      { key: "all", label: "All dates", test: () => true },
+      { key: "today", label: "Today", test: (d) => d.toDateString() === now.toDateString() },
+      { key: "yesterday", label: "Yesterday", test: (d) => d.toDateString() === new Date(now - 86400000).toDateString() },
+      { key: "week", label: "Last 7 days", test: (d) => d >= new Date(now - 7 * 86400000) },
+      { key: "month", label: "This month", test: (d) => d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() },
+    ];
+    const payMethods = [...new Set(orders.map((o) => o.fields?.paymentMethod?.stringValue).filter(Boolean))];
+    const oq = orderSearch.trim().toLowerCase().replace(/^#/, "");
+    const dateTest = DATES.find((d) => d.key === orderDate)?.test || (() => true);
+    const shownOrders = orders.filter((o) => {
+      const f = o.fields || {};
+      const id = (o.name || "").split("/").pop().toLowerCase();
+      if (!dateTest(orderTime(o))) return false;
+      if (orderPay !== "all" && f.paymentMethod?.stringValue !== orderPay) return false;
+      if (!oq) return true;
+      return [id, f.name?.stringValue, f.phone?.stringValue, f.address?.stringValue, f.email?.stringValue]
+        .some((v) => (v || "").toLowerCase().includes(oq));
+    });
+    const ordersFiltered = !!oq || orderDate !== "all" || orderPay !== "all";
+    const clearOrderFilters = () => { setOrderSearch(""); setOrderDate("all"); setOrderPay("all"); };
+    const orderFilterPanel = (
+      <FilterPanel active={ordersFiltered} onClear={clearOrderFilters} count={shownOrders.length} noun="orders">
+        <FSearch value={orderSearch} onChange={setOrderSearch} placeholder="Search order no, customer name, phone or address" />
+        <FRow label="Date:">
+          {DATES.map((d) => <FChip key={d.key} label={d.label} active={orderDate === d.key} onPress={() => setOrderDate(d.key)} />)}
+        </FRow>
+        {payMethods.length > 1 ? (
+          <FRow label="Payment:">
+            <FChip label="All" active={orderPay === "all"} onPress={() => setOrderPay("all")} />
+            {payMethods.map((m) => <FChip key={m} label={m} active={orderPay === m} onPress={() => setOrderPay(m)} />)}
+          </FRow>
+        ) : null}
+      </FilterPanel>
+    );
+
     const categorized = {
-      Placed: orders.filter(o => o.fields?.status?.stringValue === "Placed"),
-      Processing: orders.filter(o => o.fields?.status?.stringValue === "Processing"),
-      "Out for Delivery": orders.filter(o => o.fields?.status?.stringValue === "Out for Delivery"),
-      Delivered: orders.filter(o => o.fields?.status?.stringValue === "Delivered"),
-      Cancelled: orders.filter(o => o.fields?.status?.stringValue === "Cancelled"),
+      Placed: shownOrders.filter(o => o.fields?.status?.stringValue === "Placed"),
+      Processing: shownOrders.filter(o => o.fields?.status?.stringValue === "Processing"),
+      "Out for Delivery": shownOrders.filter(o => o.fields?.status?.stringValue === "Out for Delivery"),
+      Delivered: shownOrders.filter(o => o.fields?.status?.stringValue === "Delivered"),
+      Cancelled: shownOrders.filter(o => o.fields?.status?.stringValue === "Cancelled"),
     };
 
     const sections = [
@@ -491,28 +827,7 @@ export default function AdminScreen() {
       { key: "Cancelled", label: "Cancelled", emoji: "❌", color: "#F8D7DA", textColor: "#721C24" },
     ];
 
-    if (selectedStatus) {
-      const section = sections.find(s => s.key === selectedStatus);
-      const filteredOrders = categorized[selectedStatus];
-      return (
-        <ScrollView showsVerticalScrollIndicator={false}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedStatus(null)}>
-            <Text style={styles.backBtnText}>← Back to Overview</Text>
-          </TouchableOpacity>
-
-          <View style={[styles.selectedHeader, { backgroundColor: section.color }]}>
-            <Text style={styles.selectedHeaderEmoji}>{section.emoji}</Text>
-            <Text style={[styles.selectedHeaderTitle, { color: section.textColor }]}>{section.label}</Text>
-            <Text style={[styles.selectedHeaderCount, { color: section.textColor }]}>{filteredOrders.length} orders</Text>
-          </View>
-
-          {filteredOrders.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyEmoji}>{section.emoji}</Text>
-              <Text style={styles.emptyText}>No {section.label} orders!</Text>
-            </View>
-          ) : (
-            filteredOrders.map((order, index) => {
+    const renderOrderCard = (order, index) => {
               const fields = order.fields || {};
               const status = fields.status?.stringValue || "Placed";
               const orderId = (order.name || "").split("/").pop();
@@ -535,7 +850,7 @@ export default function AdminScreen() {
                   <Text style={styles.customerPhone}>{fields.phone?.stringValue}</Text>
                   <Text style={styles.customerAddress}>{fields.address?.stringValue}</Text>
                   <Text style={styles.deliverySlot}>🕐 {fields.selectedSlot?.stringValue}</Text>
-                  <Text style={styles.orderTotal}>💰 Rs.{fields.total?.integerValue}</Text>
+                  <Text style={styles.orderTotal}>💰 Rs.{fields.total?.integerValue}{fields.paymentMethod?.stringValue ? `  ·  ${fields.paymentMethod.stringValue}` : ""}{fields.deliveryKm?.doubleValue ? `  ·  📍 ${fields.deliveryKm.doubleValue} km` : ""}</Text>
 
                   <TouchableOpacity
                     style={styles.productsToggle}
@@ -552,20 +867,30 @@ export default function AdminScreen() {
                         try {
                           const items = JSON.parse(fields.items?.stringValue || "[]");
                           return items.length > 0 ? items.map((item, i) => (
-                            <View key={i} style={styles.orderedItem}>
-                              <Text style={styles.orderedItemEmoji}>{item.emoji || "🛒"}</Text>
-                              <Text style={styles.orderedItemName}>{item.name}</Text>
-                              <Text style={styles.orderedItemQty}>x{item.qty}</Text>
-                              <Text style={styles.orderedItemPrice}>{item.price}</Text>
+                            <View key={i}>
+                              <View style={styles.orderedItem}>
+                                <Text style={styles.orderedItemEmoji}>{item.emoji || "🛒"}</Text>
+                                <Text style={styles.orderedItemName}>{item.name}</Text>
+                                <Text style={styles.orderedItemQty}>x{item.qty}</Text>
+                                <Text style={styles.orderedItemPrice}>{item.price}</Text>
+                              </View>
+                              {Array.isArray(item.comboItems)
+                                ? item.comboItems.map((c, j) => (
+                                    <Text key={j} style={{ fontSize: 12, color: "#555", marginLeft: 34, marginBottom: 2 }}>
+                                      • {c.qty * (item.qty || 1)} × {c.name}{c.unit ? ` (${c.unit})` : ""}
+                                    </Text>
+                                  ))
+                                : null}
                             </View>
                           )) : <Text style={styles.noItemsText}>No items</Text>;
-                        } catch(e) {
+                        } catch {
                           return <Text style={styles.noItemsText}>Items unavailable</Text>;
                         }
                       })()}
                     </View>
                   )}
 
+                  {canEdit ? (
                   <View style={styles.actionRow}>
                     {["Processing", "Out for Delivery", "Delivered", "Cancelled"].map((s) => (
                       <TouchableOpacity
@@ -579,9 +904,36 @@ export default function AdminScreen() {
                       </TouchableOpacity>
                     ))}
                   </View>
+                  ) : (
+                    <Text style={styles.viewOnly}>👁 View only - ask the owner to change the status</Text>
+                  )}
                 </View>
               );
-            })
+    };
+
+    if (selectedStatus) {
+      const section = sections.find(s => s.key === selectedStatus);
+      const filteredOrders = categorized[selectedStatus];
+      return (
+        <ScrollView showsVerticalScrollIndicator={false}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedStatus(null)}>
+            <Text style={styles.backBtnText}>← Back to Overview</Text>
+          </TouchableOpacity>
+          {orderFilterPanel}
+
+          <View style={[styles.selectedHeader, { backgroundColor: section.color }]}>
+            <Text style={styles.selectedHeaderEmoji}>{section.emoji}</Text>
+            <Text style={[styles.selectedHeaderTitle, { color: section.textColor }]}>{section.label}</Text>
+            <Text style={[styles.selectedHeaderCount, { color: section.textColor }]}>{filteredOrders.length} orders</Text>
+          </View>
+
+          {filteredOrders.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyEmoji}>{section.emoji}</Text>
+              <Text style={styles.emptyText}>No {section.label} orders!</Text>
+            </View>
+          ) : (
+            filteredOrders.map(renderOrderCard)
           )}
           <View style={{ height: 100 }} />
         </ScrollView>
@@ -598,6 +950,13 @@ export default function AdminScreen() {
           </TouchableOpacity>
         </View>
 
+        {orderFilterPanel}
+        {oq ? (
+          <>
+            <Text style={styles.sectionTitle}>Search results ({shownOrders.length})</Text>
+            {shownOrders.length === 0 ? <Text style={styles.noItemsText}>No orders match.</Text> : shownOrders.slice(0, 50).map(renderOrderCard)}
+          </>
+        ) : null}
         <Text style={styles.sectionTitle}>Orders Overview</Text>
         <View style={styles.ordersGrid}>
           {sections.map(section => (
@@ -629,8 +988,40 @@ export default function AdminScreen() {
   };
 
     const renderProducts = () => {
+    const renderProductCard = (product, index) => (
+              <TouchableOpacity key={index} style={[styles.productCard, product.hidden && styles.productCardInactive]} onPress={() => { setViewingProduct(product); setDetailEditing(false); setShowProductDetail(true); }}>
+                <View style={styles.productRow}>
+                  <Text style={styles.productEmoji}>{product.emoji || "🛒"}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.productName}>{product.name}</Text>
+                    <Text style={styles.productPrice}>Rs.{product.price} | {product.unit}</Text>
+                    {product.samplePrice && product.source === "builtin" ? <Text style={styles.checkPrice}>⚠ Check price (approximate)</Text> : null}
+                    {product.hidden ? <Text style={styles.inactiveNote}>Hidden from website</Text> : null}
+                    <Text style={styles.productCategory}>{product.category}</Text>
+                  </View>
+                  <View style={{ alignItems: "flex-end", gap: 6 }}>
+                    <TouchableOpacity
+                      style={[styles.activeToggle, product.hidden ? styles.toggleInactive : styles.toggleActive, togglingId === product.id && { opacity: 0.5 }]}
+                      onPress={() => setProductActive(product, !!product.hidden)}
+                      disabled={!canEdit || togglingId === product.id}
+                    >
+                      <Text style={[styles.activeToggleText, { color: product.hidden ? "#721C24" : "#155724" }]}>
+                        {togglingId === product.id ? "..." : product.hidden ? "○ Inactive" : "● Active"}
+                      </Text>
+                    </TouchableOpacity>
+                    {!product.hidden ? (
+                      <View style={[styles.stockBadge, { backgroundColor: getStockColor(product.stock) }]}>
+                        <Text style={[styles.stockBadgeText, { color: getStockTextColor(product.stock) }]}>{getStockLabel(product.stock)}</Text>
+                      </View>
+                    ) : null}
+                    <Text style={styles.stockCount}>Stock: {product.stock}</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+    );
+
     const categories = {};
-    allProducts.forEach(p => {
+    allProducts.filter(productPasses).forEach(p => {
       const cat = p.category || "Other";
       if (!categories[cat]) categories[cat] = [];
       categories[cat].push(p);
@@ -648,9 +1039,7 @@ export default function AdminScreen() {
     ];
 
     if (selectedCategory) {
-      const catProducts = (categories[selectedCategory] || []).filter(p =>
-        productSearch === "" || p.name?.toLowerCase().includes(productSearch.toLowerCase())
-      );
+      const catProducts = (categories[selectedCategory] || []).filter(productMatches);
       return (
         <ScrollView showsVerticalScrollIndicator={false}>
           <TouchableOpacity style={styles.backBtn} onPress={() => { setSelectedCategory(null); setProductSearch(""); }}>
@@ -679,10 +1068,15 @@ export default function AdminScreen() {
               </TouchableOpacity>
             )}
           </View>
+          <FilterPanel active={productFiltersOn} onClear={clearProductFilters} count={catProducts.length} noun="products">
+            {productFilterChips}
+          </FilterPanel>
 
+          {canEdit ? (
           <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddProduct(true)}>
             <Text style={styles.addBtnText}>+ Add New Product</Text>
           </TouchableOpacity>
+          ) : null}
 
           {catProducts.length === 0 ? (
             <View style={styles.emptyBox}>
@@ -690,24 +1084,7 @@ export default function AdminScreen() {
               <Text style={styles.emptyText}>No products found!</Text>
             </View>
           ) : (
-            catProducts.map((product, index) => (
-              <TouchableOpacity key={index} style={styles.productCard} onPress={() => { setViewingProduct(product); setShowProductDetail(true); }}>
-                <View style={styles.productRow}>
-                  <Text style={styles.productEmoji}>{product.emoji || "🛒"}</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.productName}>{product.name}</Text>
-                    <Text style={styles.productPrice}>Rs.{product.price} | {product.unit}</Text>
-                    <Text style={styles.productCategory}>{product.category}</Text>
-                  </View>
-                  <View style={{ alignItems: "flex-end", gap: 4 }}>
-                    <View style={[styles.stockBadge, { backgroundColor: getStockColor(product.stock) }]}>
-                      <Text style={[styles.stockBadgeText, { color: getStockTextColor(product.stock) }]}>{getStockLabel(product.stock)}</Text>
-                    </View>
-                    <Text style={styles.stockCount}>Stock: {product.stock}</Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            ))
+            catProducts.map(renderProductCard)
           )}
           <View style={{ height: 100 }} />
         </ScrollView>
@@ -731,9 +1108,39 @@ export default function AdminScreen() {
           </View>
         </View>
 
+        {canEdit ? (
         <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddProduct(true)}>
           <Text style={styles.addBtnText}>+ Add New Product</Text>
         </TouchableOpacity>
+        ) : (
+          <Text style={styles.viewOnly}>👁 View only - you can look at products but not change them</Text>
+        )}
+
+        <FilterPanel
+          active={productFiltersOn || !!productSearch}
+          onClear={clearProductFilters}
+          count={productFiltersOn || productSearch ? allProducts.filter((p) => productPasses(p) && productMatches(p)).length : null}
+          noun="products found"
+        >
+          <FSearch value={productSearch} onChange={setProductSearch} placeholder="Search all products (English or தமிழ்)" />
+          {productFilterChips}
+        </FilterPanel>
+
+        {productFiltersOn || productSearch ? (
+          <>
+            <Text style={styles.sectionTitle}>Results</Text>
+            {(() => {
+              const found = allProducts.filter((p) => productPasses(p) && productMatches(p));
+              if (found.length === 0) return <Text style={styles.noItemsText}>No products match these filters.</Text>;
+              return (
+                <>
+                  {found.slice(0, 60).map(renderProductCard)}
+                  {found.length > 60 ? <Text style={styles.noItemsText}>{`Showing 60 of ${found.length} - type more letters or add a filter to narrow it down.`}</Text> : null}
+                </>
+              );
+            })()}
+          </>
+        ) : null}
 
         <Text style={styles.sectionTitle}>Product Categories</Text>
         <View style={styles.ordersGrid}>
@@ -753,12 +1160,58 @@ export default function AdminScreen() {
             );
           })}
         </View>
+
+        {deletedProducts.length > 0 ? (
+          <View style={{ marginTop: 16 }}>
+            <TouchableOpacity onPress={() => setShowDeleted(!showDeleted)}>
+              <Text style={styles.sectionTitle}>🗑 Deleted products ({deletedProducts.length}) {showDeleted ? "▲" : "▼"}</Text>
+            </TouchableOpacity>
+            {showDeleted
+              ? deletedProducts.map((p) => (
+                  <View key={p.id} style={[styles.productCard, styles.productCardInactive]}>
+                    <View style={styles.productRow}>
+                      <Text style={styles.productEmoji}>{p.emoji || "🛒"}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.productName}>{p.name}</Text>
+                        <Text style={styles.productCategory}>{p.category} · Rs.{p.price}</Text>
+                      </View>
+                      {canDelete ? (
+                      <TouchableOpacity style={styles.restoreBtn} onPress={() => restoreProduct(p)}>
+                        <Text style={{ color: "#155724", fontWeight: "800", fontSize: 12 }}>↩ Restore</Text>
+                      </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  </View>
+                ))
+              : null}
+          </View>
+        ) : null}
         <View style={{ height: 100 }} />
       </ScrollView>
     );
   };
 
-  const renderCustomers = () => (
+  const renderCustomers = () => {
+    const ordersOf = (c) => {
+      const uid = c.fields?.uid?.stringValue || (c.name || "").split("/").pop();
+      return orders.filter((o) => o.fields?.userId?.stringValue === uid).length;
+    };
+    const lastLogin = (c) => new Date(c.fields?.lastLogin?.stringValue || c.updateTime || 0).getTime();
+    const uq = userSearch.trim().toLowerCase();
+    const weekAgo = Date.now() - 7 * 86400000;
+    let shownUsers = customers.filter((c) => {
+      const f = c.fields || {};
+      if (uq && ![f.displayName?.stringValue, f.email?.stringValue, f.phone?.stringValue].some((v) => (v || "").toLowerCase().includes(uq))) return false;
+      if (userShow === "buyers" && ordersOf(c) === 0) return false;
+      if (userShow === "none" && ordersOf(c) > 0) return false;
+      if (userShow === "recent" && lastLogin(c) < weekAgo) return false;
+      return true;
+    });
+    if (userSort === "recent") shownUsers = [...shownUsers].sort((a, b) => lastLogin(b) - lastLogin(a));
+    if (userSort === "orders") shownUsers = [...shownUsers].sort((a, b) => ordersOf(b) - ordersOf(a));
+    if (userSort === "name") shownUsers = [...shownUsers].sort((a, b) => (a.fields?.displayName?.stringValue || "").localeCompare(b.fields?.displayName?.stringValue || ""));
+    const usersFiltered = !!uq || userShow !== "all" || userSort !== "recent";
+    return (
     <ScrollView showsVerticalScrollIndicator={false}>
       <View style={[styles.statCard, { backgroundColor: "#E8D5FF", width: "100%", marginBottom: 16 }]}>
         <Text style={styles.statEmoji}>👥</Text>
@@ -768,12 +1221,22 @@ export default function AdminScreen() {
       <TouchableOpacity style={styles.refreshBtn} onPress={fetchCustomers}>
         <Text style={styles.refreshBtnText}>🔄 Refresh Users</Text>
       </TouchableOpacity>
+      <FilterPanel active={usersFiltered} onClear={() => { setUserSearch(""); setUserShow("all"); setUserSort("recent"); }} count={shownUsers.length} noun="users">
+        <FSearch value={userSearch} onChange={setUserSearch} placeholder="Search by name, email or phone" />
+        <FRow label="Show:">
+          {[["all", "All"], ["buyers", "Have ordered"], ["none", "No orders yet"], ["recent", "Active last 7 days"]].map(([k, l]) => <FChip key={k} label={l} active={userShow === k} onPress={() => setUserShow(k)} />)}
+        </FRow>
+        <FRow label="Sort:">
+          {[["recent", "Last login"], ["orders", "Most orders"], ["name", "Name A–Z"]].map(([k, l]) => <FChip key={k} label={l} active={userSort === k} color="#C4622D" onPress={() => setUserSort(k)} />)}
+        </FRow>
+      </FilterPanel>
+      {customers.length > 0 && shownUsers.length === 0 ? <Text style={styles.noItemsText}>No users match these filters.</Text> : null}
       {customers.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyEmoji}>👥</Text>
           <Text style={styles.emptyText}>No users yet!</Text>
         </View>
-      ) : customers.map((customer, index) => {
+      ) : shownUsers.map((customer, index) => {
         const fields = customer.fields || {};
         const uid = fields.uid?.stringValue;
         const orderCount = orders.filter(o => o.fields?.userId?.stringValue === uid).length;
@@ -793,7 +1256,8 @@ export default function AdminScreen() {
       })}
       <View style={{ height: 100 }} />
     </ScrollView>
-  );
+    );
+  };
 
   const renderReport = () => {
     const now = new Date();
@@ -814,7 +1278,26 @@ export default function AdminScreen() {
       });
     };
 
-    const filteredOrds = getFilteredOrders();
+    // Category / product filters: keep orders that contain a matching item
+    const itemsOf = (o) => { try { return JSON.parse(o.fields?.items?.stringValue || "[]"); } catch { return []; } };
+    const itemMatch = (item) =>
+      (reportCategory === "all" || (item.category || "Other") === reportCategory) && (reportProduct === "all" || item.name === reportProduct);
+    const dateOrds = getFilteredOrders();
+    const itemFilterOn = reportCategory !== "all" || reportProduct !== "all";
+    const filteredOrds = itemFilterOn ? dateOrds.filter((o) => itemsOf(o).some(itemMatch)) : dateOrds;
+    // sales of just the matching items (qty + amount)
+    let itemQty = 0;
+    let itemAmount = 0;
+    if (itemFilterOn) {
+      filteredOrds.forEach((o) => itemsOf(o).filter(itemMatch).forEach((it) => {
+        itemQty += it.qty || 1;
+        itemAmount += (parseInt(String(it.price || "0").replace("Rs.", "").trim()) || 0) * (it.qty || 1);
+      }));
+    }
+    const reportCats = [...new Set(dateOrds.flatMap((o) => itemsOf(o).map((it) => it.category || "Other")))].sort();
+    const soldNames = [...new Set(dateOrds.flatMap((o) => itemsOf(o).filter((it) => reportCategory === "all" || (it.category || "Other") === reportCategory).map((it) => it.name)).filter(Boolean))].sort();
+    const rq = reportProductSearch.trim().toLowerCase();
+    const productChoices = soldNames.filter((n) => !rq || n.toLowerCase().includes(rq)).slice(0, 20);
     const totalRevenue = filteredOrds.reduce((sum, o) => sum + (parseInt(o.fields?.total?.integerValue) || 0), 0);
     const delivered = filteredOrds.filter(o => o.fields?.status?.stringValue === "Delivered");
     const cancelled = filteredOrds.filter(o => o.fields?.status?.stringValue === "Cancelled");
@@ -839,7 +1322,7 @@ export default function AdminScreen() {
           const price = parseInt(String(item.price || "0").replace("Rs.", "").trim()) * (item.qty || 1);
           categoryRevenue[cat] = (categoryRevenue[cat] || 0) + price;
         });
-      } catch(e) {}
+      } catch {}
     });
 
     const productRevenue = {};
@@ -851,7 +1334,7 @@ export default function AdminScreen() {
           const price = parseInt(String(item.price || "0").replace("Rs.", "").trim()) * (item.qty || 1);
           productRevenue[name] = (productRevenue[name] || 0) + price;
         });
-      } catch(e) {}
+      } catch {}
     });
 
     const topProducts = Object.entries(productRevenue).sort((a,b) => b[1]-a[1]).slice(0, 5);
@@ -884,34 +1367,62 @@ export default function AdminScreen() {
           </View>
           {reportDetail.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyEmoji}>📦</Text>
-              <Text style={styles.emptyText}>No orders found!</Text>
+              <Text style={styles.emptyEmoji}>{isProductReport ? "🛍️" : "📦"}</Text>
+              <Text style={styles.emptyText}>{isProductReport ? "No products found!" : "No orders found!"}</Text>
             </View>
-          ) : reportDetail.map((order, index) => {
-            const fields = order.fields || {};
-            const status = fields.status?.stringValue || "Placed";
-            const orderId = (order.name || "").split("/").pop();
-            const date = fields.createdAt?.stringValue
-              ? new Date(fields.createdAt.stringValue).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true })
-              : "Old order";
-            return (
-              <View key={index} style={styles.orderCard}>
-                <View style={styles.orderTop}>
-                  <View>
-                    <Text style={styles.orderId}>#{orderId.slice(-6)}</Text>
-                    <Text style={styles.orderTime}>{date}</Text>
-                  </View>
-                  <View style={[styles.statusBadge, { backgroundColor: getStatusColor(status) }]}>
-                    <Text style={[styles.statusText, { color: getStatusTextColor(status) }]}>{status}</Text>
+          ) : isProductReport ? (
+            reportDetail.map((product, index) => {
+              const salesCount = getProductSalesCount(product.name);
+              const ratingInfo = getProductRatingInfo(product.name);
+              return (
+                <View key={index} style={styles.productCard}>
+                  <View style={styles.productRow}>
+                    <Text style={styles.productEmoji}>{product.emoji || "🛒"}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.productName}>{product.name}</Text>
+                      <Text style={styles.productPrice}>Rs.{product.price} | {product.unit}</Text>
+                    {product.samplePrice && product.source === "builtin" ? <Text style={styles.checkPrice}>⚠ Check price (approximate)</Text> : null}
+                      <Text style={styles.productCategory}>{product.category}</Text>
+                      <Text style={styles.salesRateText}>📈 {salesCount} sold</Text>
+                      <Text style={styles.salesRateText}>⭐ {ratingInfo.avg} ({ratingInfo.count} reviews)</Text>
+                    </View>
+                    <View style={{ alignItems: "flex-end", gap: 4 }}>
+                      <View style={[styles.stockBadge, { backgroundColor: getStockColor(product.stock) }]}>
+                        <Text style={[styles.stockBadgeText, { color: getStockTextColor(product.stock) }]}>{getStockLabel(product.stock)}</Text>
+                      </View>
+                      <Text style={styles.stockCount}>Stock: {product.stock}</Text>
+                    </View>
                   </View>
                 </View>
-                <Text style={styles.customerName}>{fields.name?.stringValue}</Text>
-                <Text style={styles.customerPhone}>{fields.phone?.stringValue}</Text>
-                <Text style={styles.deliverySlot}>🕐 {fields.selectedSlot?.stringValue}</Text>
-                <Text style={styles.orderTotal}>💰 Rs.{fields.total?.integerValue}</Text>
-              </View>
-            );
-          })}
+              );
+            })
+          ) : (
+            reportDetail.map((order, index) => {
+              const fields = order.fields || {};
+              const status = fields.status?.stringValue || "Placed";
+              const orderId = (order.name || "").split("/").pop();
+              const date = fields.createdAt?.stringValue
+                ? new Date(fields.createdAt.stringValue).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true })
+                : "Old order";
+              return (
+                <View key={index} style={styles.orderCard}>
+                  <View style={styles.orderTop}>
+                    <View>
+                      <Text style={styles.orderId}>#{orderId.slice(-6)}</Text>
+                      <Text style={styles.orderTime}>{date}</Text>
+                    </View>
+                    <View style={[styles.statusBadge, { backgroundColor: getStatusColor(status) }]}>
+                      <Text style={[styles.statusText, { color: getStatusTextColor(status) }]}>{status}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.customerName}>{fields.name?.stringValue}</Text>
+                  <Text style={styles.customerPhone}>{fields.phone?.stringValue}</Text>
+                  <Text style={styles.deliverySlot}>🕐 {fields.selectedSlot?.stringValue}</Text>
+                  <Text style={styles.orderTotal}>💰 Rs.{fields.total?.integerValue}{fields.paymentMethod?.stringValue ? `  ·  ${fields.paymentMethod.stringValue}` : ""}{fields.deliveryKm?.doubleValue ? `  ·  📍 ${fields.deliveryKm.doubleValue} km` : ""}</Text>
+                </View>
+              );
+            })
+          )}
           <View style={{ height: 100 }} />
         </ScrollView>
       );
@@ -921,13 +1432,41 @@ export default function AdminScreen() {
       <ScrollView showsVerticalScrollIndicator={false}>
         <Text style={styles.sectionTitle}>📈 Sales Report</Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-          {filters.map(f => (
-            <TouchableOpacity key={f.key} style={[styles.filterChip, reportFilter === f.key && styles.filterChipActive]} onPress={() => setReportFilter(f.key)}>
-              <Text style={[styles.filterChipText, reportFilter === f.key && styles.filterChipTextActive]}>{f.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+        <FilterPanel
+          active={reportFilter !== "all" || itemFilterOn}
+          onClear={() => { setReportFilter("all"); setReportCategory("all"); setReportProduct("all"); setReportProductSearch(""); }}
+          count={filteredOrds.length}
+          noun="orders"
+        >
+          <FRow label="Date:">
+            {filters.map((fl) => <FChip key={fl.key} label={fl.label} active={reportFilter === fl.key} onPress={() => setReportFilter(fl.key)} />)}
+          </FRow>
+          {reportCats.length > 0 ? (
+            <FRow label="Category:">
+              <FChip label="All" active={reportCategory === "all"} color="#C4622D" onPress={() => { setReportCategory("all"); setReportProduct("all"); }} />
+              {reportCats.map((c) => <FChip key={c} label={c} active={reportCategory === c} color="#C4622D" onPress={() => { setReportCategory(c); setReportProduct("all"); }} />)}
+            </FRow>
+          ) : null}
+          {soldNames.length > 0 ? (
+            <>
+              {soldNames.length > 8 ? <FSearch value={reportProductSearch} onChange={setReportProductSearch} placeholder="Find a sold product" /> : null}
+              <FRow label="Product:">
+                <FChip label="All" active={reportProduct === "all"} color="#004085" onPress={() => setReportProduct("all")} />
+                {productChoices.map((n) => <FChip key={n} label={n} active={reportProduct === n} color="#004085" onPress={() => setReportProduct(reportProduct === n ? "all" : n)} />)}
+              </FRow>
+            </>
+          ) : null}
+        </FilterPanel>
+
+        {itemFilterOn ? (
+          <View style={[styles.revenueBox, { marginBottom: 12 }]}>
+            <Text style={styles.revenueEmoji}>🧾</Text>
+            <Text style={styles.revenueAmount}>Rs.{itemAmount}</Text>
+            <Text style={styles.revenueLabel}>
+              {`${itemQty} sold · ${reportProduct !== "all" ? reportProduct : reportCategory} · in ${filteredOrds.length} orders`}
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.statsGrid}>
           <TouchableOpacity style={[styles.statCard, { backgroundColor: "#E5FFE5" }]} onPress={() => openDetail("All Orders", filteredOrds)}>
@@ -986,7 +1525,7 @@ export default function AdminScreen() {
               try {
                 const items = JSON.parse(o.fields?.items?.stringValue || "[]");
                 return items.some(item => (item.category || "Other") === cat);
-              } catch(e) { return false; }
+              } catch { return false; }
             });
             openDetail(cat + " Orders", catOrders);
           }}>
@@ -1009,7 +1548,7 @@ export default function AdminScreen() {
               try {
                 const items = JSON.parse(o.fields?.items?.stringValue || "[]");
                 return items.some(item => item.name === name);
-              } catch(e) { return false; }
+              } catch { return false; }
             });
             openDetail(name + " Orders", prodOrders);
           }}>
@@ -1073,12 +1612,19 @@ export default function AdminScreen() {
   const renderAccount = () => (
     <ScrollView showsVerticalScrollIndicator={false}>
       <View style={styles.adminProfileCard}>
-        <Text style={styles.adminProfileIcon}>👑</Text>
-        <Text style={styles.adminProfileTitle}>Admin Account</Text>
-        <Text style={styles.adminProfileEmail}>{adminInfo?.email || "kadaiveedhi.admin@gmail.com"}</Text>
+        <Text style={styles.adminProfileIcon}>{isOwner ? "👑" : "🧑‍💼"}</Text>
+        <Text style={styles.adminProfileTitle}>{isOwner ? "Admin Account" : adminInfo?.displayName || "Staff"}</Text>
+        <Text style={styles.adminProfileEmail}>{adminInfo?.email || ""}</Text>
         <View style={styles.adminBadge}>
-          <Text style={styles.adminBadgeText}>✅ Admin Access</Text>
+          <Text style={styles.adminBadgeText}>{isOwner ? "✅ Owner - full access" : `✅ ${adminInfo?.role || "Staff"}`}</Text>
         </View>
+        {!isOwner ? (
+          <Text style={[styles.adminProfileEmail, { marginTop: 8 }]}>
+            You can open: {tabs.filter((t) => t.key !== "account").map((t) => t.label).join(", ") || "nothing yet"}
+            {"\n"}
+            {canEdit && canDelete ? "✏️ You can add, edit and delete" : canEdit ? "✏️ You can add and edit (no delete)" : canDelete ? "🗑 You can delete (no edit)" : "👁 View only"}
+          </Text>
+        ) : null}
       </View>
 
       <Text style={styles.sectionTitle}>Quick Stats</Text>
@@ -1115,7 +1661,8 @@ export default function AdminScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Kadai Veedhi Admin</Text>
+        <BackButton onPress={adminBack} style={{ marginRight: 10 }} />
+        <Text style={[styles.headerTitle, { flex: 1 }]} numberOfLines={1}>{isOwner || !adminInfo ? "Kadai Veedhi Admin" : `Kadai Veedhi · ${adminInfo.displayName || "Staff"}`}</Text>
         <TouchableOpacity onPress={handleLogout}>
           <Text style={styles.exitBtn}>Logout</Text>
         </TouchableOpacity>
@@ -1125,12 +1672,29 @@ export default function AdminScreen() {
         <ActivityIndicator size="large" color="#1A2E1A" style={{ marginTop: 40 }} />
       ) : (
         <View style={{ flex: 1, paddingHorizontal: 20 }}>
-          {activeTab === "dashboard" && renderDashboard()}
-          {activeTab === "orders" && renderOrders()}
-          {activeTab === "products" && renderProducts()}
-          {activeTab === "customers" && renderCustomers()}
-          {activeTab === "report" && renderReport()}
-          {activeTab === "account" && renderAccount()}
+          {!adminInfo ? null : !canSee(activeTab) ? renderAccount() : null}
+          {adminInfo && canSee(activeTab) && activeTab === "dashboard" && renderDashboard()}
+          {canSee(activeTab) && activeTab === "orders" && renderOrders()}
+          {canSee(activeTab) && activeTab === "products" && renderProducts()}
+          {canSee(activeTab) && activeTab === "prices" && <PriceEditor products={allProducts} onSaved={fetchAdminProducts} readOnly={!canEdit} />}
+          {canSee(activeTab) && activeTab === "combos" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <ComboManager products={allProducts} canEdit={canEdit} canDelete={canDelete} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "customers" && renderCustomers()}
+          {canSee(activeTab) && activeTab === "report" && renderReport()}
+          {canSee(activeTab) && activeTab === "account" && renderAccount()}
+          {canSee(activeTab) && activeTab === "staff" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <StaffManager />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "store" && (
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <StoreSettingsPanel />
+            </ScrollView>
+          )}
         </View>
       )}
 
@@ -1147,41 +1711,118 @@ export default function AdminScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modal}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <Text style={styles.modalTitle}>Product Details</Text>
-              <TouchableOpacity onPress={() => setShowProductDetail(false)}>
+              <Text style={styles.modalTitle}>{detailEditing ? "Edit Product" : "Product Details"}</Text>
+              <TouchableOpacity onPress={() => { setDetailEditing(false); setShowProductDetail(false); }}>
                 <Text style={{ fontSize: 18, color: "#888" }}>X</Text>
               </TouchableOpacity>
             </View>
             {viewingProduct && (
-              <ScrollView>
+              <ScrollView keyboardShouldPersistTaps="handled">
                 <View style={{ alignItems: "center", padding: 20, backgroundColor: "#F8F9FA", borderRadius: 16, marginBottom: 16 }}>
-                  <Text style={{ fontSize: 60, marginBottom: 8 }}>{viewingProduct.emoji || "🛒"}</Text>
-                  <Text style={{ fontSize: 22, fontWeight: "bold", color: "#1A2E1A" }}>{viewingProduct.name}</Text>
+                  <AdminProductPhoto product={viewingProduct} emoji={detailEditing ? editForm.emoji : viewingProduct.emoji} />
+                  {!detailEditing && canEdit ? (
+                    <View style={{ flexDirection: "row", gap: 8, marginBottom: 10, flexWrap: "wrap", justifyContent: "center" }}>
+                      <TouchableOpacity style={[styles.photoBtn, photoBusy && { opacity: 0.5 }]} disabled={photoBusy} onPress={() => uploadPhoto(viewingProduct)}>
+                        <Text style={styles.photoBtnText}>{photoBusy ? "Saving..." : viewingProduct.imageV ? "📷 Change photo" : "📷 Upload photo"}</Text>
+                      </TouchableOpacity>
+                      {viewingProduct.imageV ? (
+                        <TouchableOpacity style={[styles.photoBtn, { borderColor: "#E8A1A8" }, photoBusy && { opacity: 0.5 }]} disabled={photoBusy} onPress={() => removePhoto(viewingProduct)}>
+                          <Text style={[styles.photoBtnText, { color: "#721C24" }]}>Remove photo</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  ) : null}
+                  {detailEditing ? (
+                    <TextInput
+                      style={[styles.modalInput, styles.inlineName]}
+                      value={editForm.name}
+                      onChangeText={(v) => setEditForm({ ...editForm, name: v })}
+                      placeholder="Product name *"
+                      placeholderTextColor="#aaa"
+                    />
+                  ) : (
+                    <>
+                      <Text style={{ fontSize: 22, fontWeight: "bold", color: "#1A2E1A", textAlign: "center" }}>{viewingProduct.name}</Text>
+                      {viewingProduct.nameTa ? <Text style={{ fontSize: 15, color: "#666", marginTop: 4 }}>{viewingProduct.nameTa}</Text> : null}
+                    </>
+                  )}
                 </View>
                 {[
-                  { label: "Price", value: "Rs." + viewingProduct.price },
-                  { label: "Unit", value: viewingProduct.unit },
-                  { label: "Category", value: viewingProduct.category },
-                  { label: "Stock", value: String(viewingProduct.stock) },
-                  { label: "Type", value: viewingProduct.isBuiltIn ? "Built-in" : "Custom" },
-                ].map((row, i) => (
-                  <View key={i} style={{ flexDirection: "row", justifyContent: "space-between", padding: 12, backgroundColor: "#fff", borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: "#eee" }}>
-                    <Text style={{ color: "#888" }}>{row.label}</Text>
-                    <Text style={{ fontWeight: "600", color: "#1A2E1A" }}>{row.value}</Text>
-                  </View>
-                ))}
-                <View style={{ gap: 8, marginTop: 8 }}>
-                  <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#CCE5FF" }]} onPress={() => { setShowProductDetail(false); openEditProduct(viewingProduct); }}>
-                    <Text style={{ color: "#004085", fontWeight: "600", textAlign: "center" }}>Edit Product</Text>
-                  </TouchableOpacity>
-                  {!viewingProduct.isBuiltIn && (
-                    <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#F8D7DA" }]} onPress={() => { setShowProductDetail(false); deleteProduct(viewingProduct.path); }}>
-                      <Text style={{ color: "#721C24", fontWeight: "600", textAlign: "center" }}>Delete Product</Text>
+                  { key: "nameTa", label: "Tamil name", value: viewingProduct.nameTa || "-" },
+                  { key: "price", label: "Price (₹)", value: "Rs." + viewingProduct.price, numeric: true },
+                  { key: "mrp", label: "MRP (₹, optional)", value: viewingProduct.mrp ? "Rs." + viewingProduct.mrp : "-", numeric: true },
+                  { key: "unit", label: "Unit / pack size", value: viewingProduct.unit },
+                  { key: "category", label: "Category", value: viewingProduct.category },
+                  { key: "stock", label: "Stock (0 = out of stock)", value: String(viewingProduct.stock), numeric: true },
+                  { key: "emoji", label: "Emoji", value: viewingProduct.emoji || "🛒" },
+                  { key: null, label: "Type", value: viewingProduct.isBuiltIn ? "Built-in" : "Custom" },
+                ]
+                  .filter((row) => detailEditing || row.key !== "emoji")
+                  .map((row) => (
+                    <View key={row.label} style={[styles.detailRow, detailEditing && row.key && styles.detailRowEditing]}>
+                      <Text style={{ color: "#888", flexShrink: 0 }}>{row.label}</Text>
+                      {detailEditing && row.key ? (
+                        <TextInput
+                          style={styles.inlineInput}
+                          value={editForm[row.key] ?? ""}
+                          onChangeText={(v) => setEditForm({ ...editForm, [row.key]: v })}
+                          keyboardType={row.numeric ? "numeric" : "default"}
+                          selectTextOnFocus
+                        />
+                      ) : (
+                        <Text style={{ fontWeight: "600", color: "#1A2E1A", flexShrink: 1, textAlign: "right" }}>{row.value}</Text>
+                      )}
+                    </View>
+                  ))}
+                {!detailEditing ? (
+                  <View style={[styles.detailRow, { borderColor: viewingProduct.hidden ? "#F5C6CB" : "#C3E6CB" }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontWeight: "700", color: viewingProduct.hidden ? "#721C24" : "#155724" }}>
+                        {viewingProduct.hidden ? "○ Inactive - hidden from website" : "● Active - shown on website"}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={[styles.activeToggle, viewingProduct.hidden ? styles.toggleActive : styles.toggleInactive, togglingId === viewingProduct.id && { opacity: 0.5 }]}
+                      onPress={() => setProductActive(viewingProduct, !!viewingProduct.hidden)}
+                      disabled={!canEdit || togglingId === viewingProduct.id}
+                    >
+                      <Text style={[styles.activeToggleText, { color: viewingProduct.hidden ? "#155724" : "#721C24" }]}>
+                        {togglingId === viewingProduct.id ? "..." : !canEdit ? (viewingProduct.hidden ? "Inactive" : "Active") : viewingProduct.hidden ? "Make Active" : "Make Inactive"}
+                      </Text>
                     </TouchableOpacity>
+                  </View>
+                ) : null}
+                {!detailEditing && viewingProduct.samplePrice && viewingProduct.isBuiltIn ? (
+                  <Text style={styles.checkPrice}>⚠ Approximate price - tap Edit Product to set the real price</Text>
+                ) : null}
+                <View style={{ gap: 8, marginTop: 8 }}>
+                  {detailEditing ? (
+                    <>
+                      <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#C4622D" }]} onPress={saveInlineEdit}>
+                        <Text style={{ color: "#fff", fontWeight: "700", textAlign: "center" }}>💾 Save changes</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#eee" }]} onPress={() => setDetailEditing(false)}>
+                        <Text style={{ color: "#333", fontWeight: "600", textAlign: "center" }}>Cancel</Text>
+                      </TouchableOpacity>
+                    </>
+                  ) : (
+                    <>
+                      {canEdit ? (
+                      <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#CCE5FF" }]} onPress={() => openEditProduct(viewingProduct, true)}>
+                        <Text style={{ color: "#004085", fontWeight: "600", textAlign: "center" }}>✏️ Edit Product</Text>
+                      </TouchableOpacity>
+                      ) : null}
+                      {canDelete ? (
+                      <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#F8D7DA" }]} onPress={() => deleteProduct(viewingProduct)}>
+                        <Text style={{ color: "#721C24", fontWeight: "600", textAlign: "center" }}>🗑 Delete Product</Text>
+                      </TouchableOpacity>
+                      ) : null}
+                      {!canEdit && !canDelete ? <Text style={styles.viewOnly}>👁 View only</Text> : null}
+                      <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#1A2E1A" }]} onPress={() => setShowProductDetail(false)}>
+                        <Text style={{ color: "#fff", fontWeight: "600", textAlign: "center" }}>Close</Text>
+                      </TouchableOpacity>
+                    </>
                   )}
-                  <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#1A2E1A" }]} onPress={() => setShowProductDetail(false)}>
-                    <Text style={{ color: "#fff", fontWeight: "600", textAlign: "center" }}>Close</Text>
-                  </TouchableOpacity>
                 </View>
               </ScrollView>
             )}
@@ -1201,6 +1842,7 @@ export default function AdminScreen() {
             <ScrollView>
               {[
                 { key: "name", placeholder: "Product Name *" },
+                { key: "nameTa", placeholder: "Tamil name (e.g. துவரம் பருப்பு)" },
                 { key: "price", placeholder: "Price *" },
                 { key: "unit", placeholder: "Unit (e.g. per kg)" },
                 { key: "category", placeholder: "Category" },
@@ -1237,10 +1879,11 @@ export default function AdminScreen() {
             <ScrollView>
               {[
                 { key: "name", placeholder: "Product Name *" },
+                { key: "nameTa", placeholder: "Tamil name (e.g. துவரம் பருப்பு)" },
                 { key: "price", placeholder: "Price (e.g. 60) *" },
-                { key: "unit", placeholder: "Unit (e.g. per kg)" },
-                { key: "category", placeholder: "Category (e.g. Dairy)" },
-                { key: "emoji", placeholder: "Emoji (e.g. 🥛)" },
+                { key: "mrp", placeholder: "MRP (optional, e.g. 75)" },
+                { key: "unit", placeholder: "Pack size (e.g. 500 g)" },
+                { key: "emoji", placeholder: "Emoji (e.g. 🥜)" },
                 { key: "stock", placeholder: "Stock Count (e.g. 100)" },
               ].map((field) => (
                 <TextInput
@@ -1250,9 +1893,21 @@ export default function AdminScreen() {
                   value={newProduct[field.key]}
                   onChangeText={(text) => setNewProduct({ ...newProduct, [field.key]: text })}
                   placeholderTextColor="#aaa"
-                  keyboardType={field.key === "stock" || field.key === "price" ? "numeric" : "default"}
+                  keyboardType={field.key === "stock" || field.key === "price" || field.key === "mrp" ? "numeric" : "default"}
                 />
               ))}
+              <Text style={{ fontWeight: "700", color: "#1A2E1A", marginTop: 4, marginBottom: 8 }}>Category *</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                {CATEGORIES.map((c) => {
+                  const on = newProduct.category === c.name;
+                  return (
+                    <TouchableOpacity key={c.name} onPress={() => setNewProduct({ ...newProduct, category: c.name, emoji: newProduct.emoji || c.emoji })} style={[styles.catChip, on && styles.catChipOn]}>
+                      <Text style={[styles.catChipText, on && { color: "#fff" }]}>{c.emoji} {c.name}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={{ color: "#888", fontSize: 12, marginBottom: 8 }}>After adding, open the product to upload its photo.</Text>
             </ScrollView>
             <View style={styles.modalBtns}>
               <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#eee" }]} onPress={() => setShowAddProduct(false)}>
@@ -1270,6 +1925,24 @@ export default function AdminScreen() {
 }
 
 const styles = StyleSheet.create({
+  detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, padding: 12, backgroundColor: "#fff", borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: "#eee" },
+  viewOnly: { fontSize: 12, color: "#856404", backgroundColor: "#FFF3CD", borderRadius: 8, padding: 8, marginTop: 8, textAlign: "center", fontWeight: "700" },
+  productCardInactive: { opacity: 0.6, backgroundColor: "#F4F2EE" },
+  photoBtn: { borderWidth: 1.5, borderColor: "#7FB27F", backgroundColor: "#fff", borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7 },
+  photoBtnText: { fontWeight: "700", color: "#155724", fontSize: 13 },
+  catChip: { borderWidth: 1, borderColor: "#ddd", backgroundColor: "#fff", borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
+  catChipOn: { backgroundColor: "#1A2E1A", borderColor: "#1A2E1A" },
+  catChipText: { fontSize: 12, fontWeight: "600", color: "#333" },
+  restoreBtn: { backgroundColor: "#D4EDDA", borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  inactiveNote: { fontSize: 11, fontWeight: "700", color: "#721C24", marginTop: 2 },
+  activeToggle: { borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1.5 },
+  toggleActive: { backgroundColor: "#D4EDDA", borderColor: "#7FB27F" },
+  toggleInactive: { backgroundColor: "#F8D7DA", borderColor: "#E8A1A8" },
+  activeToggleText: { fontSize: 12, fontWeight: "800" },
+  detailRowEditing: { borderColor: "#C4622D", paddingVertical: 6 },
+  inlineInput: { flex: 1, maxWidth: 260, borderWidth: 1, borderColor: "#ddd", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15, fontWeight: "600", color: "#1A2E1A", backgroundColor: "#FAFAF7", textAlign: "right" },
+  inlineName: { width: "100%", maxWidth: 420, fontSize: 20, fontWeight: "bold", textAlign: "center", marginBottom: 0 },
+  checkPrice: { fontSize: 11, fontWeight: "700", color: "#856404", backgroundColor: "#FFF3CD", alignSelf: "flex-start", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginTop: 3, overflow: "hidden" },
   container: { flex: 1, backgroundColor: "#F8F9FA", paddingTop: 50 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, marginBottom: 12 },
   headerTitle: { fontSize: 20, fontWeight: "bold", color: "#1A2E1A" },
@@ -1321,6 +1994,7 @@ const styles = StyleSheet.create({
   stockBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   stockBadgeText: { fontSize: 10, fontWeight: "600" },
   stockCount: { fontSize: 11, color: "#888" },
+  salesRateText: { fontSize: 11, color: "#666", marginTop: 2 },
   deleteBtn: { backgroundColor: "#F8D7DA", borderRadius: 6, padding: 5 },
   deleteBtnText: { color: "#721C24", fontWeight: "600", fontSize: 11 },
   customerCard: { backgroundColor: "#fff", borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: "#eee", flexDirection: "row", alignItems: "center", gap: 10 },
@@ -1412,31 +2086,12 @@ const styles = StyleSheet.create({
   catDetailEmoji: { fontSize: 40 },
   catDetailTitle: { fontSize: 20, fontWeight: "bold", color: "#1A2E1A" },
   catDetailCount: { fontSize: 13, color: "#888", marginTop: 4 },
-  reportBtn: { flexDirection: "row", alignItems: "center", gap: 16, backgroundColor: "#FFF3CD", borderRadius: 16, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: "#eee" },
-  reportBtnEmoji: { fontSize: 36 },
-  reportBtnTitle: { fontSize: 16, fontWeight: "bold", color: "#856404" },
-  reportBtnSub: { fontSize: 12, color: "#888", marginTop: 2 },
-  filterChip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: "#fff", borderWidth: 1, borderColor: "#eee", marginRight: 8 },
-  filterChipActive: { backgroundColor: "#1A2E1A", borderColor: "#1A2E1A" },
-  filterChipText: { fontSize: 13, color: "#888", fontWeight: "600" },
-  filterChipTextActive: { color: "#fff" },
-  reportBarCard: { flexDirection: "row", alignItems: "center", backgroundColor: "#fff", borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: "#eee", gap: 10 },
-  reportBarLabel: { fontSize: 13, color: "#1A2E1A", fontWeight: "500", marginBottom: 4 },
-  reportBarBg: { height: 8, backgroundColor: "#eee", borderRadius: 4, overflow: "hidden" },
-  reportBarFill: { height: 8, backgroundColor: "#1A2E1A", borderRadius: 4 },
-  reportBarValue: { fontSize: 13, fontWeight: "bold", color: "#C4622D", minWidth: 60, textAlign: "right" },
-  reportRank: { fontSize: 16, fontWeight: "bold", color: "#888", minWidth: 28 },
-  reportInfoCard: { backgroundColor: "#fff", borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: "#eee", flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  reportInfoLabel: { fontSize: 14, color: "#888" },
-  reportInfoValue: { fontSize: 14, fontWeight: "bold", color: "#1A2E1A" },
-  productSearchBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#fff", borderRadius: 12, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: "#eee" },
-  productSearchInput: { flex: 1, fontSize: 14, color: "#1A2E1A" },
-  productSearchClear: { fontSize: 16, color: "#888", paddingHorizontal: 8 },
-  catDetailHeader: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#fff", borderRadius: 16, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: "#eee" },
-  catDetailEmoji: { fontSize: 40 },
-  catDetailTitle: { fontSize: 20, fontWeight: "bold", color: "#1A2E1A" },
-  catDetailCount: { fontSize: 13, color: "#888", marginTop: 4 },
 });
+
+
+
+
+
 
 
 

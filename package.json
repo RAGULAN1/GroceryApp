@@ -17,6 +17,9 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
+    "build:web": "node scripts/gen-product-images.js && node scripts/gen-brand-images.js && node scripts/gen-sitemap.js && expo export --platform web && node scripts/postbuild-web.js",
+    "deploy:web": "npm run build:web && firebase deploy --only hosting",
+    "deploy:rules": "firebase deploy --only firestore:rules",
     "lint": "expo lint"
   },
   "dependencies": {

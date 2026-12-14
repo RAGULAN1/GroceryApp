@@ -1,0 +1,12 @@
+# Kadai Veedhi
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /cart
+Disallow: /checkout
+Disallow: /login
+Disallow: /login-screen
+Disallow: /search
+Disallow: /order-confirmed
+
+Sitemap: https://kadaiveedhistore.com/sitemap.xml
