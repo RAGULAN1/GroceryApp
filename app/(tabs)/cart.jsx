@@ -92,7 +92,7 @@ export default function CartScreen() {
             return (
               <View key={item.id} style={[styles.item, i > 0 && styles.itemBorder]}>
                 <Pressable
-                  onPress={() => router.push({ pathname: "/product-detail", params: { id: item.id } })}
+                  onPress={() => router.push({ pathname: "/product-detail", params: { id: item.productId || String(item.id).split("__")[0] } })}
                   style={[styles.thumb, { backgroundColor: getCategory(item.category)?.color || COLORS.greenSoft }]}
                 >
                   {photoFor(item) ? (

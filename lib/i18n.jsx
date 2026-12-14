@@ -280,6 +280,10 @@ const TA = {
   "Please choose a delivery slot": "டெலிவரி நேரத்தைத் தேர்வு செய்யுங்கள்",
   "Save order copy on WhatsApp": "ஆர்டர் நகலை WhatsApp-இல் சேமி",
   "Opens WhatsApp with your order - send it to yourself (\"Message yourself\") to keep a copy.": "உங்கள் ஆர்டருடன் WhatsApp திறக்கும் - நகலை வைத்துக்கொள்ள உங்களுக்கே அனுப்புங்கள்.",
+  // Pack sizes
+  "Choose pack size": "அளவைத் தேர்ந்தெடுக்கவும்",
+  "for {size}": "{size}-க்கு",
+  "Pack sizes: {sizes}": "கிடைக்கும் அளவுகள்: {sizes}",
   // Offers cover
   JUST: "வெறும்",
   "{n} ITEMS": "{n} பொருட்கள்",

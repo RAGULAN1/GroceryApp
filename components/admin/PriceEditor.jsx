@@ -4,6 +4,8 @@ import { showAlert } from "../../lib/alert";
 import { refreshCatalog } from "../../lib/catalog";
 import { CATEGORIES } from "../../lib/products";
 import { BASE_URL, FIREBASE_API_KEY, PROJECT_ID, authFetch } from "../../lib/session";
+import { brandOf } from "../../lib/brands";
+import { parseVariants, suggestedVariants } from "../../lib/variants";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -65,6 +67,11 @@ export default function PriceEditor({ products, onSaved, readOnly = false }) {
       showAlert("Check price", `"${bad.p.name}" needs a price above 0.`);
       return;
     }
+    const badSize = rows.find(({ e }) => Array.isArray(e.variants) && e.variants.some((v) => !String(v.label || "").trim() || !(Number(num(v.price)) > 0)));
+    if (badSize) {
+      showAlert("Check pack sizes", `"${badSize.p.name}": every pack size needs a size (like 250g) and a price above 0.`);
+      return;
+    }
     setSaving(true);
     try {
       const writes = rows.map(({ p, e }) => {
@@ -81,6 +88,12 @@ export default function PriceEditor({ products, onSaved, readOnly = false }) {
           stock: { integerValue: String(Math.max(0, parseInt(e.stock ?? p.stock ?? 100, 10) || 0)) },
           hidden: { booleanValue: !!(e.hidden ?? p.hidden) },
         };
+        // Pack sizes: "" = automatic, "[]" = no sizes, otherwise the admin's own list.
+        if (e.variants !== undefined) {
+          fields.variants = {
+            stringValue: e.variants === "auto" ? "" : e.variants === "none" ? "[]" : JSON.stringify(parseVariants(e.variants)),
+          };
+        }
         // Built-in product never edited before -> fixed document id, linked with baseId
         let name = p.adminPath;
         if (!name) {
@@ -156,6 +169,14 @@ export default function PriceEditor({ products, onSaved, readOnly = false }) {
             ) : null}
           </View>
         )}
+        {!hidden && (
+          <PackSizes
+            product={{ ...p, price: value(p, "price"), mrp: value(p, "mrp"), unit: value(p, "unit") }}
+            edit={e?.variants}
+            onChange={(v) => change(p, "variants", v)}
+            readOnly={readOnly}
+          />
+        )}
       </View>
     );
   };
@@ -218,6 +239,90 @@ export default function PriceEditor({ products, onSaved, readOnly = false }) {
   );
 }
 
+/** Current pack-size setting: "auto" | "none" | [{ label, price, mrp }]. */
+function sizeMode(product, edit) {
+  if (edit !== undefined) return edit;
+  if (product.variants == null || product.variants === "") return "auto";
+  const list = parseVariants(product.variants) || [];
+  return list.length ? list : "none";
+}
+
+/**
+ * "Pack sizes" under a product in Prices: the weights the customer can pick (250g / 500g / 1kg).
+ * Automatic = worked out from the main price; or the admin types their own sizes and prices.
+ */
+function PackSizes({ product, edit, onChange, readOnly }) {
+  const [open, setOpen] = useState(false);
+  const mode = sizeMode(product, edit);
+  const auto = brandOf(product) ? [] : suggestedVariants(product);
+  const shown = mode === "auto" ? auto : mode === "none" ? [] : mode;
+  const summary = shown.length >= 2 ? shown.map((v) => `${v.label} ₹${v.price}`).join(" · ") : "Only one size";
+  const kind = mode === "auto" ? "automatic" : mode === "none" ? "off" : "my own";
+
+  const setRow = (i, key, v) => onChange(mode.map((r, j) => (j === i ? { ...r, [key]: key === "label" ? v : num(v) } : r)));
+  const custom = () => onChange((auto.length ? auto : [{ label: String(product.unit || "").replace(/^per\s+/i, ""), price: num(product.price), mrp: "" }]).map(({ label, price, mrp }) => ({ label, price, mrp })));
+
+  return (
+    <View style={styles.sizes}>
+      <Pressable onPress={() => setOpen(!open)} style={styles.sizesHead}>
+        <Text style={styles.sizesTitle}>⚖️ Pack sizes ({kind})</Text>
+        <Text style={styles.sizesSummary} numberOfLines={open ? 3 : 1}>
+          {summary}
+        </Text>
+        <Text style={styles.sizesArrow}>{open ? "▲" : "▼"}</Text>
+      </Pressable>
+      {open && (
+        <View style={{ marginTop: 8 }}>
+          {!readOnly && (
+            <View style={styles.modeRow}>
+              {[["auto", "Automatic"], ["custom", "My own sizes"], ["none", "No sizes"]].map(([k, l]) => {
+                const on = k === "custom" ? Array.isArray(mode) : mode === k;
+                return (
+                  <Pressable key={k} style={[styles.chip, on && styles.chipOn]} onPress={() => (k === "custom" ? !on && custom() : onChange(k))}>
+                    <Text style={[styles.chipText, on && { color: "#fff" }]}>{l}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          {mode === "auto" && (
+            <Text style={styles.sizesHelp}>
+              {auto.length
+                ? "Prices are worked out from the main price above (same rate per kg / litre). Choose \"My own sizes\" to change them."
+                : brandOf(product)
+                  ? "Branded packet - customers buy it as one pack. Choose \"My own sizes\" to add sizes."
+                  : "No automatic sizes for this product. Choose \"My own sizes\" to add them."}
+            </Text>
+          )}
+          {mode === "none" && <Text style={styles.sizesHelp}>Customers buy this as one pack ({String(product.unit || "").replace(/^per\s+/i, "")}).</Text>}
+          {Array.isArray(mode) && (
+            <>
+              {mode.map((r, i) => (
+                <View key={i} style={styles.sizeRow}>
+                  <Box label="Size (e.g. 250g)" value={r.label} onChange={(v) => setRow(i, "label", v)} readOnly={readOnly} />
+                  <Box label="Price ₹" value={r.price} onChange={(v) => setRow(i, "price", v)} numeric strong readOnly={readOnly} />
+                  <Box label="MRP ₹" value={r.mrp} onChange={(v) => setRow(i, "mrp", v)} numeric readOnly={readOnly} />
+                  {!readOnly && (
+                    <Pressable style={styles.sizeDel} onPress={() => onChange(mode.filter((_, j) => j !== i))} accessibilityLabel="Remove size">
+                      <Text style={styles.sizeDelText}>✕</Text>
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+              {!readOnly && (
+                <Pressable style={styles.addSize} onPress={() => onChange([...mode, { label: "", price: "", mrp: "" }])}>
+                  <Text style={styles.addSizeText}>+ Add size</Text>
+                </Pressable>
+              )}
+              <Text style={styles.sizesHelp}>Tip: keep the main pack size ({String(product.unit || "").replace(/^per\s+/i, "")}) in this list too.</Text>
+            </>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
 function Box({ label, value, onChange, numeric, wide, strong, readOnly }) {
   return (
     <View style={[styles.box, wide && { flexBasis: 130, flexGrow: 2 }]}>
@@ -265,6 +370,18 @@ const styles = StyleSheet.create({
   inputStrong: { borderColor: GREEN, fontWeight: "800" },
   okBtn: { backgroundColor: "#E8F1E4", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 9 },
   okText: { color: GREEN, fontWeight: "700", fontSize: 12 },
+  sizes: { marginTop: 10, borderTopWidth: 1, borderTopColor: "#F0EEE8", paddingTop: 8 },
+  sizesHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  sizesTitle: { fontSize: 12, fontWeight: "800", color: GREEN },
+  sizesSummary: { flex: 1, fontSize: 12, color: "#777" },
+  sizesArrow: { fontSize: 11, color: "#888" },
+  sizesHelp: { fontSize: 12, color: "#777", lineHeight: 17, marginTop: 4 },
+  modeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 6 },
+  sizeRow: { flexDirection: "row", gap: 8, alignItems: "flex-end", marginTop: 6 },
+  sizeDel: { width: 34, height: 34, borderRadius: 8, borderWidth: 1, borderColor: "#eee", alignItems: "center", justifyContent: "center" },
+  sizeDelText: { color: "#B3261E", fontWeight: "800" },
+  addSize: { alignSelf: "flex-start", marginTop: 8, borderWidth: 1.5, borderColor: GREEN, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
+  addSizeText: { color: GREEN, fontWeight: "700", fontSize: 12 },
   empty: { textAlign: "center", color: "#888", marginTop: 30 },
   saveBar: {
     position: "absolute",

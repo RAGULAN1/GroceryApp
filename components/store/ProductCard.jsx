@@ -1,5 +1,6 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { useCart } from "../../lib/CartContext";
@@ -12,6 +13,8 @@ import { brandOf } from "../../lib/brands";
 import { useRatingSummary } from "../../lib/reviews";
 import { useRequireLogin } from "./LoginGate";
 import QtyStepper from "./QtyStepper";
+import SizeChips from "./SizeChips";
+import { defaultVariant, variantsFor, withVariant } from "../../lib/variants";
 import Stars from "./Stars";
 
 /** Converts a catalogue product into the shape stored in the cart. */
@@ -26,6 +29,7 @@ export function toCartItem(product) {
     category: product.category,
     emoji: product.emoji,
     image: product.image,
+    ...(product.productId ? { productId: product.productId, variant: product.variant } : {}),
   };
 }
 
@@ -38,8 +42,12 @@ export default function ProductCard({ product, width }) {
   const { addToCart, updateQty, getQty } = useCart();
   const { showToast } = useToast();
   const { t, pName, pAltName } = useLang();
-  const qty = getQty(product.id);
-  const off = discountPercent(product.price, product.mrp);
+  // Pack sizes (250g / 500g / 1kg ...): picking one changes the price and what goes in the cart.
+  const variants = variantsFor(product);
+  const [size, setSize] = useState(() => defaultVariant(variants)?.label || "");
+  const picked = withVariant(product, variants.find((v) => v.label === size) || defaultVariant(variants));
+  const qty = getQty(picked.id);
+  const off = discountPercent(picked.price, picked.mrp);
   const tint = getCategory(product.category)?.color || COLORS.greenSoft;
   const photo = useProductPhoto(product);
   const soldOut = (product.stock ?? 1) <= 0;
@@ -49,8 +57,8 @@ export default function ProductCard({ product, width }) {
   const requireLogin = useRequireLogin();
   const add = () => requireLogin(addNow);
   const addNow = () => {
-    addToCart(toCartItem(product), 1);
-    showToast(t("{name} added to cart", { name: pName(product) }), {
+    addToCart(toCartItem(picked), 1);
+    showToast(t("{name} added to cart", { name: pName(picked) }), {
       actionLabel: t("View cart"),
       onAction: () => router.push("/cart"),
     });
@@ -98,13 +106,17 @@ export default function ProductCard({ product, width }) {
             <Stars value={rating.average} count={rating.count} size={13} />
           </View>
         ) : null}
-        <Text style={styles.unit} numberOfLines={1}>
-          {product.unit}
-        </Text>
+        {variants.length ? (
+          <SizeChips variants={variants} value={size || defaultVariant(variants)?.label} onChange={(v) => setSize(v.label)} />
+        ) : (
+          <Text style={styles.unit} numberOfLines={1}>
+            {product.unit}
+          </Text>
+        )}
 
         <View style={styles.priceRow}>
-          <Text style={styles.price}>{formatPrice(product.price)}</Text>
-          {off > 0 ? <Text style={styles.mrp}>{formatPrice(product.mrp)}</Text> : null}
+          <Text style={styles.price}>{formatPrice(picked.price)}</Text>
+          {off > 0 ? <Text style={styles.mrp}>{formatPrice(picked.mrp)}</Text> : null}
         </View>
 
         <View style={styles.action}>
@@ -113,7 +125,7 @@ export default function ProductCard({ product, width }) {
               <Text style={styles.soldOutText}>{t("Out of stock")}</Text>
             </View>
           ) : qty > 0 ? (
-            <QtyStepper qty={qty} onIncrease={() => updateQty(product.id, 1)} onDecrease={() => updateQty(product.id, -1)} />
+            <QtyStepper qty={qty} onIncrease={() => updateQty(picked.id, 1)} onDecrease={() => updateQty(picked.id, -1)} />
           ) : (
             <Pressable
               onPress={add}

@@ -54,6 +54,8 @@ export function CartProvider({ children }) {
           category: product.category || "",
           emoji: product.emoji || "",
           imageUrl: product.imageUrl || product.image || "",
+          // pack size picked by the customer (lib/variants.js)
+          ...(product.productId ? { productId: product.productId, variant: product.variant || "" } : {}),
           // combo offers: the products inside, e.g. [{ name, qty }]
           ...(product.comboItems ? { comboItems: product.comboItems } : {}),
           qty,
