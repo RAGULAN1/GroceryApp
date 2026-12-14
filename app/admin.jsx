@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   BackHandler,
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -848,7 +849,25 @@ export default function AdminScreen() {
                   </View>
                   <Text style={styles.customerName}>{fields.name?.stringValue}</Text>
                   <Text style={styles.customerPhone}>{fields.phone?.stringValue}</Text>
-                  <Text style={styles.customerAddress}>{fields.address?.stringValue}</Text>
+                  <Text style={styles.customerAddress}>{fields.address?.stringValue}{fields.pincode?.stringValue ? ` - ${fields.pincode.stringValue}` : ""}</Text>
+                  <View style={styles.orderLinks}>
+                    {fields.phone?.stringValue ? (
+                      <TouchableOpacity style={styles.orderLinkBtn} onPress={() => Linking.openURL(`tel:+91${fields.phone.stringValue}`)}>
+                        <Text style={styles.orderLinkText}>📞 Call</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    {fields.location?.stringValue ? (
+                      <TouchableOpacity
+                        style={[styles.orderLinkBtn, { borderColor: "#1A73E8" }]}
+                        onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${fields.location.stringValue}`)}
+                      >
+                        <Text style={[styles.orderLinkText, { color: "#1A73E8" }]}>🗺️ Open in Google Maps</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={styles.noPin}>No map pin</Text>
+                    )}
+                  </View>
+                  {fields.cancelledBy?.stringValue === "customer" ? <Text style={styles.cancelledNote}>Cancelled by the customer</Text> : null}
                   <Text style={styles.deliverySlot}>🕐 {fields.selectedSlot?.stringValue}</Text>
                   <Text style={styles.orderTotal}>💰 Rs.{fields.total?.integerValue}{fields.paymentMethod?.stringValue ? `  ·  ${fields.paymentMethod.stringValue}` : ""}{fields.deliveryKm?.doubleValue ? `  ·  📍 ${fields.deliveryKm.doubleValue} km` : ""}</Text>
 
@@ -2086,6 +2105,11 @@ const styles = StyleSheet.create({
   catDetailEmoji: { fontSize: 40 },
   catDetailTitle: { fontSize: 20, fontWeight: "bold", color: "#1A2E1A" },
   catDetailCount: { fontSize: 13, color: "#888", marginTop: 4 },
+  orderLinks: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 6, marginBottom: 2 },
+  orderLinkBtn: { borderWidth: 1.5, borderColor: "#1A2E1A", borderRadius: 18, paddingHorizontal: 12, paddingVertical: 5 },
+  orderLinkText: { fontSize: 12, fontWeight: "800", color: "#1A2E1A" },
+  noPin: { fontSize: 11, color: "#999" },
+  cancelledNote: { fontSize: 12, color: "#B3261E", fontWeight: "700", marginTop: 4 },
 });
 
 

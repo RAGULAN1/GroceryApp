@@ -1,9 +1,8 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
-  Modal,
+  Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +11,7 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
+import MapPicker from "../components/store/MapPicker";
 import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
@@ -22,6 +22,7 @@ import { useCart } from "../lib/CartContext";
 import { formatPrice, parsePrice } from "../lib/price";
 import { useLang } from "../lib/i18n";
 import { useToast } from "../lib/toast";
+import { googleMapsLink, loadAddresses, rememberAddress, saveAddresses } from "../lib/addresses";
 
 import { BASE_URL, FIREBASE_API_KEY, authFetch, hasValidSession } from "../lib/session";
 
@@ -44,9 +45,11 @@ export default function CheckoutScreen() {
   const paymentMethod = paymentMethods.some((m) => m.id === chosenPayment) ? chosenPayment : paymentMethods[0].id;
   const [loading, setLoading] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState([]);
-  const [showAddresses, setShowAddresses] = useState(false);
-  const [showAddNew, setShowAddNew] = useState(false);
-  const [newAddr, setNewAddr] = useState({ name: "", phone: "", address: "", pincode: "", label: "Home" });
+  // id of the chosen saved address, "new" while typing a new one, "edit" while changing the chosen one
+  const [selectedId, setSelectedId] = useState("new");
+  const [editingId, setEditingId] = useState(null);
+  const [label, setLabel] = useState("Home");
+  const [showMap, setShowMap] = useState(false);
   // Customer's GPS point (from "Use my location"); distance falls back to the pincode table.
   const [coords, setCoords] = useState(null);
   const gpsKm = coords ? kmFromShop(settings, coords.lat, coords.lng) : null;
@@ -57,70 +60,79 @@ export default function CheckoutScreen() {
   const total = cartTotal + delivery;
 
   useEffect(() => {
-    loadAddresses();
+    loadSaved();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
   }, []);
 
-  const loadAddresses = async () => {
+  const fillFrom = (addr) => {
+    setName(addr.name || "");
+    setPhone(addr.phone || "");
+    setAddress(addr.address || "");
+    setPincode(addr.pincode || "");
+    setLabel(addr.label || "Home");
+    setCoords(Number.isFinite(addr.lat) && Number.isFinite(addr.lng) ? { lat: addr.lat, lng: addr.lng } : null);
+  };
+
+  const loadSaved = async () => {
     try {
-      const saved = await AsyncStorage.getItem("kadai_addresses");
-      if (saved) {
-        const addrs = JSON.parse(saved);
-        setSavedAddresses(addrs);
-        if (addrs.length > 0) {
-          setName(addrs[0].name);
-          setPhone(addrs[0].phone);
-          setAddress(addrs[0].address);
-          setPincode(addrs[0].pincode);
-        }
+      const list = await loadAddresses();
+      setSavedAddresses(list);
+      if (list.length > 0) {
+        fillFrom(list[0]);
+        setSelectedId(list[0].id);
+        return;
       }
+      // No saved address yet: start with the name and mobile from the customer's account.
+      const u = JSON.parse((await AsyncStorage.getItem("kadai_user")) || "{}");
+      if (u.displayName && !String(u.displayName).includes("@") && !String(u.displayName).startsWith("+91")) setName((v) => v || u.displayName);
+      if (u.phone) setPhone((v) => v || String(u.phone).replace(/^\+91/, ""));
     } catch {}
   };
 
-  const openSaveCurrent = () => {
-    // Pre-fill the "save address" form with what is already typed.
-    setNewAddr({ name, phone, address, pincode, label: "Home" });
-    setShowAddNew(true);
+  const chooseAddress = (addr) => {
+    fillFrom(addr);
+    setSelectedId(addr.id);
+    setEditingId(null);
   };
 
-  const saveAddress = async () => {
-    if (!newAddr.name || !newAddr.phone || !newAddr.address || !newAddr.pincode) {
-      showAlert("Error", "Please fill all fields!");
-      return;
-    }
-    try {
-      const existing = await AsyncStorage.getItem("kadai_addresses");
-      const addrs = existing ? JSON.parse(existing) : [];
-      const updated = [newAddr, ...addrs].slice(0, 5);
-      await AsyncStorage.setItem("kadai_addresses", JSON.stringify(updated));
-      setSavedAddresses(updated);
-      setName(newAddr.name);
-      setPhone(newAddr.phone);
-      setAddress(newAddr.address);
-      setPincode(newAddr.pincode);
-      setShowAddNew(false);
-      setShowAddresses(false);
-      setNewAddr({ name: "", phone: "", address: "", pincode: "", label: "Home" });
-      showToast("Address saved");
-    } catch {}
+  const startNewAddress = () => {
+    const keepName = name;
+    const keepPhone = phone;
+    setSelectedId("new");
+    setEditingId(null);
+    setAddress("");
+    setPincode("");
+    setCoords(null);
+    setLabel(savedAddresses.some((a) => a.label === "Home") ? "Work" : "Home");
+    setName(keepName);
+    setPhone(keepPhone);
   };
 
-  const selectAddress = (addr) => {
-    setName(addr.name);
-    setPhone(addr.phone);
-    setAddress(addr.address);
-    setPincode(addr.pincode);
-    setShowAddresses(false);
-  };
-
-  const deleteAddress = async (index) => {
-    showAlert("Delete", "Remove this address?", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: async () => {
-        const updated = savedAddresses.filter((_, i) => i !== index);
-        await AsyncStorage.setItem("kadai_addresses", JSON.stringify(updated));
-        setSavedAddresses(updated);
-      }},
+  const deleteAddress = (addr) => {
+    showAlert(t("Remove address?"), `${addr.label}: ${addr.address}`, [
+      { text: t("Cancel"), style: "cancel" },
+      {
+        text: t("Remove"),
+        style: "destructive",
+        onPress: async () => {
+          const updated = await saveAddresses(savedAddresses.filter((a) => a.id !== addr.id));
+          setSavedAddresses(updated);
+          if (selectedId === addr.id) {
+            if (updated[0]) chooseAddress(updated[0]);
+            else startNewAddress();
+          }
+        },
+      },
     ]);
+  };
+
+  // From the map: exact point + (if the boxes are empty) the address OpenStreetMap found.
+  const onMapConfirm = ({ lat, lng, address: found, pincode: pin }) => {
+    setShowMap(false);
+    setCoords({ lat, lng });
+    if (found && !address.trim()) setAddress(found);
+    if (/^\d{6}$/.test(pin || "") && !pincode.trim()) setPincode(pin);
+    showToast(t("Exact location saved ✓"));
   };
 
   const getLocation = async () => {
@@ -227,6 +239,19 @@ export default function CheckoutScreen() {
       );
 
       if (res.ok) {
+        // Remember this address for next time (on this device and in the account).
+        await rememberAddress(
+          {
+            id: selectedId !== "new" ? selectedId : undefined,
+            label,
+            name,
+            phone: cleanPhone,
+            address: address.trim(),
+            pincode: pincode.trim(),
+            ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+          },
+          savedAddresses,
+        ).catch(() => {});
         const created = await res.json().catch(() => ({}));
         const orderId = String(created.name || "").split("/").pop();
         const itemCount = cartCount;
@@ -260,49 +285,111 @@ export default function CheckoutScreen() {
     );
   }
 
+  const chosen = savedAddresses.find((a) => a.id === selectedId);
+  const showForm = !chosen || editingId === chosen.id;
+
   const addressSection = (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}><Text style={styles.step}>1 </Text> {t("Delivery address")}</Text>
-        {savedAddresses.length > 0 && (
-          <TouchableOpacity onPress={() => setShowAddresses(true)}>
-            <Text style={styles.changeBtn}>{t("Saved addresses")}</Text>
-          </TouchableOpacity>
-        )}
       </View>
 
-      {savedAddresses.length > 0 && name ? (
-        <TouchableOpacity style={styles.savedAddrBtn} onPress={() => setShowAddresses(true)}>
-          <Text style={styles.savedAddrIcon}>📍</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.savedAddrName}>{name}</Text>
-            <Text style={styles.savedAddrText} numberOfLines={1}>{address}</Text>
-          </View>
-          <Text style={styles.savedAddrArrow}>›</Text>
-        </TouchableOpacity>
+      {savedAddresses.length > 0 ? (
+        <View style={{ gap: 8, marginBottom: 10 }}>
+          {savedAddresses.map((addr) => {
+            const on = addr.id === selectedId;
+            return (
+              <TouchableOpacity key={addr.id} style={[styles.addrCard, on && styles.addrCardOn]} onPress={() => chooseAddress(addr)}>
+                <View style={[styles.radio, on && styles.radioActive, { marginTop: 2 }]}>{on ? <View style={styles.radioDot} /> : null}</View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.addrLabel}>
+                    {addr.label === "Work" ? "🏢" : addr.label === "Other" ? "📍" : "🏠"} {t(addr.label)}
+                    {Number.isFinite(addr.lat) ? <Text style={styles.addrPinned}>  · {t("map pin ✓")}</Text> : null}
+                  </Text>
+                  <Text style={styles.addrName}>{addr.name} · {addr.phone}</Text>
+                  <Text style={styles.addrText} numberOfLines={2}>{addr.address}, {addr.pincode}</Text>
+                  {on && editingId !== addr.id ? (
+                    <View style={styles.addrActions}>
+                      <Text style={styles.addrAction} onPress={() => setEditingId(addr.id)}>✏️ {t("Edit")}</Text>
+                      <Text style={[styles.addrAction, { color: COLORS.danger }]} onPress={() => deleteAddress(addr)}>🗑️ {t("Remove")}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+          {selectedId !== "new" ? (
+            <TouchableOpacity style={styles.addAddrBtn} onPress={startNewAddress}>
+              <Text style={styles.addAddrBtnText}>{t("+ Add a new address")}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
       ) : null}
 
-      <View style={[styles.fieldRow, isWide && { flexDirection: "row" }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.label}>{t("Full name *")}</Text>
-          <TextInput style={styles.input} placeholder="Enter your full name" placeholderTextColor="#aaa" value={name} onChangeText={setName} />
+      {showForm ? (
+        <View>
+          {savedAddresses.length > 0 ? (
+            <Text style={styles.formTitle}>{selectedId === "new" ? t("New address") : t("Edit address")}</Text>
+          ) : null}
+          <View style={styles.labelRow}>
+            {["Home", "Work", "Other"].map((l) => (
+              <TouchableOpacity key={l} style={[styles.labelBtn, label === l && styles.labelBtnActive]} onPress={() => setLabel(l)}>
+                <Text style={[styles.labelBtnText, label === l && styles.labelBtnTextActive]}>
+                  {l === "Home" ? "🏠 " : l === "Work" ? "🏢 " : "📍 "}{t(l)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <View style={[styles.fieldRow, isWide && { flexDirection: "row" }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>{t("Full name *")}</Text>
+              <TextInput style={styles.input} placeholder="Enter your full name" placeholderTextColor="#aaa" value={name} onChangeText={setName} autoComplete="name" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>{t("Phone number *")}</Text>
+              <TextInput style={styles.input} placeholder="10-digit mobile number" placeholderTextColor="#aaa" value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={10} autoComplete="tel-national" />
+            </View>
+          </View>
+
+          <Text style={styles.label}>{t("Street address *")}</Text>
+          <TextInput style={[styles.input, { height: 80 }]} placeholder="Door no, Street, Landmark" placeholderTextColor="#aaa" value={address} onChangeText={setAddress} multiline textAlignVertical="top" />
+
+          <Text style={styles.label}>{t("Pincode *")}</Text>
+          <TextInput style={[styles.input, isWide && { maxWidth: 220 }]} placeholder="6-digit pincode" placeholderTextColor="#aaa" value={pincode} onChangeText={setPincode} keyboardType="numeric" maxLength={6} />
+
+          {chosen && editingId === chosen.id ? (
+            <TouchableOpacity style={styles.addAddrBtn} onPress={() => { setEditingId(null); }}>
+              <Text style={styles.addAddrBtnText}>{t("Done - changes are saved when you place the order")}</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.label}>{t("Phone number *")}</Text>
-          <TextInput style={styles.input} placeholder="10-digit mobile number" placeholderTextColor="#aaa" value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={10} />
+      ) : null}
+
+      {/* exact location */}
+      <View style={styles.pinBox}>
+        {coords ? (
+          <View style={{ flex: 1 }}>
+            <Text style={styles.pinTitle}>✅ {t("Exact location set")}</Text>
+            <Text style={styles.pinSub} onPress={() => Linking.openURL(googleMapsLink(coords.lat, coords.lng))}>
+              {t("Check it in Google Maps")} ↗
+            </Text>
+          </View>
+        ) : (
+          <View style={{ flex: 1 }}>
+            <Text style={styles.pinTitle}>📍 {t("Help us find your door")}</Text>
+            <Text style={styles.pinSub}>{t("Put a pin on the map - our delivery person goes straight to it.")}</Text>
+          </View>
+        )}
+        <View style={{ gap: 6 }}>
+          <TouchableOpacity style={styles.locationBtn} onPress={() => setShowMap(true)}>
+            <Text style={styles.locationBtnText}>{coords ? t("Change pin") : t("🗺️ Pick on map")}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.locationBtn, { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.green }]} onPress={getLocation}>
+            <Text style={[styles.locationBtnText, { color: COLORS.green }]}>{t("🎯 Use GPS")}</Text>
+          </TouchableOpacity>
         </View>
       </View>
-
-      <View style={styles.addressLabelRow}>
-        <Text style={[styles.label, { marginTop: 0, marginBottom: 0 }]}>{t("Street address *")}</Text>
-        <TouchableOpacity style={styles.locationBtn} onPress={getLocation}>
-          <Text style={styles.locationBtnText}>{t("📍 Use my location")}</Text>
-        </TouchableOpacity>
-      </View>
-      <TextInput style={[styles.input, { height: 80 }]} placeholder="Door no, Street, Landmark" placeholderTextColor="#aaa" value={address} onChangeText={setAddress} multiline textAlignVertical="top" />
-
-      <Text style={styles.label}>{t("Pincode *")}</Text>
-      <TextInput style={[styles.input, isWide && { maxWidth: 220 }]} placeholder="6-digit pincode" placeholderTextColor="#aaa" value={pincode} onChangeText={setPincode} keyboardType="numeric" maxLength={6} />
 
       {settings.distanceDelivery ? (
         <View style={[styles.kmBox, quote.mode === "tooFar" && styles.kmBoxBad, quote.mode === "unknown" && styles.kmBoxWarn]}>
@@ -319,10 +406,7 @@ export default function CheckoutScreen() {
           </Text>
         </View>
       ) : null}
-
-      <TouchableOpacity style={styles.addAddrBtn} onPress={openSaveCurrent}>
-        <Text style={styles.addAddrBtnText}>{t("+ Save this address for next time")}</Text>
-      </TouchableOpacity>
+      {savedAddresses.length === 0 ? <Text style={styles.saveNote}>{t("We'll save this address for your next order.")}</Text> : null}
     </View>
   );
 
@@ -419,76 +503,13 @@ export default function CheckoutScreen() {
         </>
       )}
 
-      <Modal visible={showAddresses} animationType="slide" transparent onRequestClose={() => setShowAddresses(false)}>
-        <View style={[styles.modalOverlay, isWide && styles.modalOverlayWide]}>
-          <View style={[styles.modal, isWide && styles.modalWide]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{t("Saved addresses")}</Text>
-              <TouchableOpacity onPress={() => setShowAddresses(false)}>
-                <Text style={styles.modalClose}>✕</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView>
-              {savedAddresses.map((addr, index) => (
-                <TouchableOpacity key={index} style={styles.addrCard} onPress={() => selectAddress(addr)}>
-                  <View style={styles.addrCardHeader}>
-                    <Text style={styles.addrLabel}>{addr.label || "Home"}</Text>
-                    <TouchableOpacity onPress={() => deleteAddress(index)}>
-                      <Text style={styles.addrDelete}>🗑️</Text>
-                    </TouchableOpacity>
-                  </View>
-                  <Text style={styles.addrName}>{addr.name} | {addr.phone}</Text>
-                  <Text style={styles.addrText}>{addr.address}, {addr.pincode}</Text>
-                </TouchableOpacity>
-              ))}
-              <TouchableOpacity style={styles.addNewAddrBtn} onPress={() => { setShowAddresses(false); setShowAddNew(true); }}>
-                <Text style={styles.addNewAddrBtnText}>+ Add new address</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={showAddNew} animationType="slide" transparent onRequestClose={() => setShowAddNew(false)}>
-        <View style={[styles.modalOverlay, isWide && styles.modalOverlayWide]}>
-          <View style={[styles.modal, isWide && styles.modalWide]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Save address</Text>
-              <TouchableOpacity onPress={() => setShowAddNew(false)}>
-                <Text style={styles.modalClose}>✕</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView>
-              <Text style={styles.label}>Label</Text>
-              <View style={styles.labelRow}>
-                {["Home", "Work", "Other"].map(l => (
-                  <TouchableOpacity key={l} style={[styles.labelBtn, newAddr.label === l && styles.labelBtnActive]} onPress={() => setNewAddr({ ...newAddr, label: l })}>
-                    <Text style={[styles.labelBtnText, newAddr.label === l && styles.labelBtnTextActive]}>
-                      {l === "Home" ? "🏠 Home" : l === "Work" ? "🏢 Work" : "📍 Other"}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              <Text style={styles.label}>{t("Full name *")}</Text>
-              <TextInput style={styles.input} placeholder="Enter name" value={newAddr.name} onChangeText={t => setNewAddr({ ...newAddr, name: t })} placeholderTextColor="#aaa" />
-              <Text style={styles.label}>Phone *</Text>
-              <TextInput style={styles.input} placeholder="Phone number" value={newAddr.phone} onChangeText={t => setNewAddr({ ...newAddr, phone: t })} keyboardType="phone-pad" placeholderTextColor="#aaa" />
-              <Text style={styles.label}>Address *</Text>
-              <TextInput style={[styles.input, { height: 80 }]} placeholder="Door no, Street, Landmark" value={newAddr.address} onChangeText={t => setNewAddr({ ...newAddr, address: t })} multiline textAlignVertical="top" placeholderTextColor="#aaa" />
-              <Text style={styles.label}>{t("Pincode *")}</Text>
-              <TextInput style={styles.input} placeholder="6-digit pincode" value={newAddr.pincode} onChangeText={t => setNewAddr({ ...newAddr, pincode: t })} keyboardType="numeric" maxLength={6} placeholderTextColor="#aaa" />
-            </ScrollView>
-            <View style={styles.modalBtns}>
-              <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#eee" }]} onPress={() => setShowAddNew(false)}>
-                <Text style={{ color: "#333", fontWeight: "600" }}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.modalBtn, { backgroundColor: COLORS.green }]} onPress={saveAddress}>
-                <Text style={{ color: "#fff", fontWeight: "600" }}>Save address</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <MapPicker
+        visible={showMap}
+        initial={coords}
+        fallbackCenter={settings.shopLat && settings.shopLng ? { lat: Number(settings.shopLat), lng: Number(settings.shopLng) } : null}
+        onClose={() => setShowMap(false)}
+        onConfirm={onMapConfirm}
+      />
     </StorePage>
   );
 }
@@ -519,6 +540,24 @@ const styles = StyleSheet.create({
   kmText: { fontSize: 13, color: COLORS.text, fontWeight: "600" },
   addAddrBtn: { backgroundColor: COLORS.greenSoft, borderRadius: 10, padding: 10, alignItems: "center", marginTop: 8, borderWidth: 1, borderColor: "#C4E0C4" },
   addAddrBtnText: { color: COLORS.green, fontWeight: "600", fontSize: 13 },
+  addrCard: { flexDirection: "row", gap: 10, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, padding: 12, backgroundColor: COLORS.white },
+  addrCardOn: { borderColor: COLORS.green, backgroundColor: COLORS.greenSoft },
+  addrLabel: { fontSize: 14, fontWeight: "800", color: COLORS.text },
+  addrPinned: { fontSize: 12, color: "#2E7D4F", fontWeight: "700" },
+  addrName: { fontSize: 13, color: COLORS.text, marginTop: 2 },
+  addrText: { fontSize: 13, color: COLORS.muted, marginTop: 2 },
+  addrActions: { flexDirection: "row", gap: 18, marginTop: 8 },
+  addrAction: { fontSize: 13, fontWeight: "700", color: COLORS.terracotta },
+  formTitle: { fontSize: 15, fontWeight: "800", color: COLORS.text, marginBottom: 6 },
+  labelRow: { flexDirection: "row", gap: 8, marginBottom: 4 },
+  labelBtn: { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: COLORS.white },
+  labelBtnActive: { borderColor: COLORS.green, backgroundColor: COLORS.greenSoft },
+  labelBtnText: { fontSize: 13, color: COLORS.muted, fontWeight: "700" },
+  labelBtnTextActive: { color: COLORS.green },
+  pinBox: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10, padding: 12, borderRadius: 12, backgroundColor: "#FBF3E4", borderWidth: 1, borderColor: "#EAD9B5" },
+  pinTitle: { fontSize: 14, fontWeight: "800", color: COLORS.text },
+  pinSub: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  saveNote: { fontSize: 12, color: COLORS.muted, marginTop: 8, textAlign: "center" },
   slotsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   slotBtn: { flexGrow: 1, flexBasis: "45%", borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, padding: 14, alignItems: "center" },
   slotBtnActive: { borderColor: COLORS.green, backgroundColor: COLORS.greenSoft },
@@ -551,26 +590,4 @@ const styles = StyleSheet.create({
   placeOrderText: { color: "#fff", fontSize: 16, fontWeight: "800" },
   empty: { alignItems: "center", paddingVertical: 80, gap: 12 },
   emptyTitle: { fontSize: 20, fontWeight: "800", color: COLORS.text },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
-  modalOverlayWide: { justifyContent: "center", alignItems: "center" },
-  modal: { backgroundColor: "#fff", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: "80%" },
-  modalWide: { width: 520, borderRadius: 20 },
-  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
-  modalTitle: { fontSize: 20, fontWeight: "bold", color: COLORS.text },
-  modalClose: { fontSize: 18, color: "#888" },
-  addrCard: { backgroundColor: COLORS.cream, borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: COLORS.border },
-  addrCardHeader: { flexDirection: "row", justifyContent: "space-between", marginBottom: 6 },
-  addrLabel: { backgroundColor: COLORS.green, color: "#fff", paddingHorizontal: 10, paddingVertical: 3, borderRadius: 6, fontSize: 11, fontWeight: "600", overflow: "hidden" },
-  addrDelete: { fontSize: 16 },
-  addrName: { fontSize: 14, fontWeight: "600", color: COLORS.text },
-  addrText: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
-  addNewAddrBtn: { backgroundColor: COLORS.green, borderRadius: 12, padding: 14, alignItems: "center", marginTop: 8 },
-  addNewAddrBtnText: { color: "#fff", fontWeight: "bold" },
-  labelRow: { flexDirection: "row", gap: 8, marginBottom: 8 },
-  labelBtn: { flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: "center", backgroundColor: "#f0f0f0", borderWidth: 1, borderColor: "#eee" },
-  labelBtnActive: { backgroundColor: COLORS.green, borderColor: COLORS.green },
-  labelBtnText: { fontSize: 12, color: "#888", fontWeight: "600" },
-  labelBtnTextActive: { color: "#fff" },
-  modalBtns: { flexDirection: "row", gap: 12, marginTop: 8 },
-  modalBtn: { flex: 1, borderRadius: 12, padding: 14, alignItems: "center" },
 });

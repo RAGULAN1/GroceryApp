@@ -1,10 +1,38 @@
-import { createContext, useContext, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { parsePrice } from "./price";
 
 const CartContext = createContext(null);
 
+// The cart is saved on the device, so it survives a page refresh, closing the tab,
+// or going to the login page. Old carts (3+ days) are dropped (prices may have changed).
+const CART_KEY = "kadai_cart";
+const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+
 export function CartProvider({ children }) {
   const [cartItems, setCartItems] = useState([]);
+  const loaded = useRef(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(CART_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          if (Array.isArray(saved.items) && Date.now() - (saved.savedAt || 0) < MAX_AGE_MS) {
+            // Keep anything added while we were loading.
+            setCartItems((now) => (now.length ? now : saved.items));
+          }
+        }
+      } catch {}
+      loaded.current = true;
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!loaded.current) return;
+    AsyncStorage.setItem(CART_KEY, JSON.stringify({ items: cartItems, savedAt: Date.now() })).catch(() => {});
+  }, [cartItems]);
 
   const addToCart = (product, qty) => {
     setCartItems((prev) => {

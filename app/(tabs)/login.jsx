@@ -9,9 +9,17 @@ import { COLORS } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { showAlert } from "../../lib/alert";
 import { useLang } from "../../lib/i18n";
-import { formatPrice } from "../../lib/price";
+import { formatPrice, parsePrice } from "../../lib/price";
 import { changePassword } from "../../lib/phoneAuth";
 import { BASE_URL, FIREBASE_API_KEY, authFetch, getIdToken, hasValidSession } from "../../lib/session";
+
+// Order progress shown to the customer.
+const TRACK = [
+  { key: "Placed", label: "Placed", icon: "✓" },
+  { key: "Processing", label: "Packing", icon: "📦" },
+  { key: "Out for Delivery", label: "On the way", icon: "🚚" },
+  { key: "Delivered", label: "Delivered", icon: "🏠" },
+];
 
 const STATUS_COLORS = {
   Placed: ["#FFF3CD", "#856404"],
@@ -29,6 +37,8 @@ export default function AccountScreen() {
   const [loaded, setLoaded] = useState(false);
   const [orderGroup, setOrderGroup] = useState("all");
   const [orderSearch, setOrderSearch] = useState("");
+  const [openOrder, setOpenOrder] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [newPw, setNewPw] = useState("");
   const [pwMsg, setPwMsg] = useState("");
@@ -77,11 +87,57 @@ export default function AccountScreen() {
         selectedSlot: d.fields?.selectedSlot?.stringValue || "",
         address: d.fields?.address?.stringValue || "",
         createdAt: d.fields?.createdAt?.stringValue || "",
+        path: d.name,
+        deliveryFee: Number(d.fields?.deliveryFee?.integerValue || 0),
+        paymentMethod: d.fields?.paymentMethod?.stringValue || "",
+        items: (() => {
+          try { return JSON.parse(d.fields?.items?.stringValue || "[]"); } catch { return []; }
+        })(),
         itemCount: (() => {
           try { return JSON.parse(d.fields?.items?.stringValue || "[]").reduce((s, i) => s + (i.qty || 1), 0); } catch { return 0; }
         })(),
       })).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")));
     } catch {}
+  };
+
+  // While an order is on its way, check for status changes every minute.
+  const hasActive = orders.some((o) => ["Placed", "Processing", "Out for Delivery"].includes(o.status));
+  useEffect(() => {
+    if (!user?.uid || !hasActive) return undefined;
+    const id = setInterval(() => fetchOrders(user.uid), 60000);
+    return () => clearInterval(id);
+  }, [user?.uid, hasActive]);
+
+  const refreshOrders = async () => {
+    if (!user?.uid) return;
+    setRefreshing(true);
+    await fetchOrders(user.uid);
+    setRefreshing(false);
+  };
+
+  // Customers may cancel only while the order is still "Placed" (firestore.rules checks this too).
+  const cancelOrder = (order) => {
+    showAlert(t("Cancel this order?"), t("Order #{no} will be cancelled.", { no: order.id.slice(-6).toUpperCase() }), [
+      { text: t("Keep order"), style: "cancel" },
+      {
+        text: t("Cancel order"),
+        style: "destructive",
+        onPress: async () => {
+          try {
+            const res = await authFetch(`https://firestore.googleapis.com/v1/${order.path}?key=${FIREBASE_API_KEY}&updateMask.fieldPaths=status&updateMask.fieldPaths=cancelledBy&updateMask.fieldPaths=cancelledAt`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ fields: { status: { stringValue: "Cancelled" }, cancelledBy: { stringValue: "customer" }, cancelledAt: { stringValue: new Date().toISOString() } } }),
+            });
+            if (!res.ok) throw new Error(String(res.status));
+            await fetchOrders(user.uid);
+          } catch {
+            await fetchOrders(user.uid);
+            showAlert(t("Could not cancel"), t("The shop may have started packing this order. Please call us to cancel."));
+          }
+        },
+      },
+    ]);
   };
 
   const handleLogout = () => {
@@ -199,7 +255,14 @@ export default function AccountScreen() {
         </View>
 
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{t("My Orders")}</Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.title, { marginBottom: 0 }]}>{t("My Orders")}</Text>
+            {orders.length > 0 ? (
+              <Pressable onPress={refreshOrders} style={styles.refreshBtn} disabled={refreshing}>
+                <Text style={styles.refreshText}>{refreshing ? t("Checking…") : `🔄 ${t("Refresh")}`}</Text>
+              </Pressable>
+            ) : null}
+          </View>
           {orders.length > 0 ? (
             <View style={{ gap: 10, marginBottom: 14 }}>
               <ChipRow>
@@ -227,27 +290,77 @@ export default function AccountScreen() {
             shownOrders.map((order) => {
               const [bg, fg] = STATUS_COLORS[order.status] || STATUS_COLORS.Placed;
               return (
-                <View key={order.id} style={[styles.card, { marginBottom: 12 }]}>
+                <Pressable key={order.id} onPress={() => setOpenOrder(openOrder === order.id ? null : order.id)} style={[styles.card, { marginBottom: 12 }]}>
                   <View style={styles.orderHeader}>
                     <View>
                       <Text style={styles.orderId}>{t("Order #{no}", { no: order.id.slice(-6).toUpperCase() })}</Text>
                       {order.createdAt ? (
                         <Text style={styles.orderMeta}>
                           {new Date(order.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
-                          {order.itemCount ? ` · ${order.itemCount} items` : ""}
+                          {order.itemCount ? ` · ${t("{n} items", { n: order.itemCount })}` : ""}
                         </Text>
                       ) : null}
                     </View>
                     <Text style={[styles.status, { backgroundColor: bg, color: fg }]}>{t(order.status)}</Text>
                   </View>
+
+                  {order.status !== "Cancelled" ? (
+                    <View style={styles.track}>
+                      {TRACK.map((step, i) => {
+                        const at = TRACK.findIndex((x) => x.key === order.status);
+                        const done = i <= at;
+                        return (
+                          <View key={step.key} style={styles.trackStep}>
+                            <View style={styles.trackTop}>
+                              <View style={[styles.trackLine, { opacity: i === 0 ? 0 : 1 }, i <= at && styles.trackLineOn]} />
+                              <View style={[styles.trackDot, done && styles.trackDotOn]}>
+                                <Text style={{ fontSize: 12 }}>{done ? step.icon : ""}</Text>
+                              </View>
+                              <View style={[styles.trackLine, { opacity: i === TRACK.length - 1 ? 0 : 1 }, i < at && styles.trackLineOn]} />
+                            </View>
+                            <Text style={[styles.trackLabel, done && { color: COLORS.text, fontWeight: "800" }]} numberOfLines={2}>{t(step.label)}</Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+
                   <View style={styles.orderBody}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.orderMeta}>🕘 {order.selectedSlot}</Text>
-                      <Text style={styles.orderMeta} numberOfLines={1}>📍 {order.address}</Text>
+                      <Text style={styles.orderMeta} numberOfLines={openOrder === order.id ? 3 : 1}>📍 {order.address}</Text>
                     </View>
                     <Text style={styles.orderTotal}>{formatPrice(order.total)}</Text>
                   </View>
-                </View>
+
+                  {openOrder === order.id ? (
+                    <View style={styles.itemsBox}>
+                      {order.items.map((it, k) => (
+                        <View key={k}>
+                          <View style={styles.itemRow}>
+                            <Text style={styles.itemName} numberOfLines={2}>{it.qty} × {it.name}</Text>
+                            <Text style={styles.itemPrice}>{formatPrice(parsePrice(it.price) * (it.qty || 1))}</Text>
+                          </View>
+                          {Array.isArray(it.comboItems) ? (
+                            <Text style={styles.comboInner} numberOfLines={3}>{it.comboItems.map((c) => `${c.qty} × ${c.name}`).join(", ")}</Text>
+                          ) : null}
+                        </View>
+                      ))}
+                      <View style={styles.itemRow}>
+                        <Text style={styles.orderMeta}>{t("Delivery")}</Text>
+                        <Text style={styles.orderMeta}>{order.deliveryFee ? formatPrice(order.deliveryFee) : t("Free")}</Text>
+                      </View>
+                      {order.paymentMethod ? <Text style={styles.orderMeta}>💵 {t(order.paymentMethod)}</Text> : null}
+                      {order.status === "Placed" ? (
+                        <Pressable onPress={() => cancelOrder(order)} style={styles.cancelBtn}>
+                          <Text style={styles.cancelText}>{t("Cancel order")}</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Text style={styles.moreHint}>{t("Tap to see items")} ▾</Text>
+                  )}
+                </Pressable>
               );
             })
           )}
@@ -291,4 +404,23 @@ const styles = StyleSheet.create({
   pwMsg: { color: COLORS.danger, fontSize: 12 },
   pwBtn: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border },
   pwBtnText: { fontWeight: "800", color: COLORS.text },
+  titleRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 10 },
+  refreshBtn: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
+  refreshText: { fontSize: 13, fontWeight: "700", color: COLORS.text },
+  track: { flexDirection: "row", marginTop: 14 },
+  trackStep: { flex: 1, alignItems: "center" },
+  trackTop: { flexDirection: "row", alignItems: "center", alignSelf: "stretch" },
+  trackLine: { flex: 1, height: 3, backgroundColor: COLORS.border },
+  trackLineOn: { backgroundColor: "#2E7D4F" },
+  trackDot: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: COLORS.border, backgroundColor: COLORS.white, alignItems: "center", justifyContent: "center" },
+  trackDotOn: { borderColor: "#2E7D4F", backgroundColor: "#E3F2E8" },
+  trackLabel: { fontSize: 11, color: COLORS.muted, marginTop: 4, textAlign: "center" },
+  itemsBox: { marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: COLORS.border, gap: 6 },
+  itemRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
+  itemName: { flex: 1, fontSize: 14, color: COLORS.text },
+  itemPrice: { fontSize: 14, fontWeight: "700", color: COLORS.text },
+  comboInner: { fontSize: 12, color: COLORS.muted, marginLeft: 14 },
+  moreHint: { fontSize: 12, color: COLORS.terracotta, fontWeight: "700", marginTop: 8 },
+  cancelBtn: { marginTop: 8, alignSelf: "flex-start", borderWidth: 1.5, borderColor: COLORS.danger, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
+  cancelText: { color: COLORS.danger, fontWeight: "800" },
 });
