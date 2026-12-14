@@ -33,7 +33,14 @@ export default function CheckoutScreen() {
   const { cartItems, cartTotal, cartCount, clearCart } = useCart();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
+  // Address parts: house/flat no + street & area are required, landmark is optional.
+  const [house, setHouse] = useState("");
+  const [street, setStreet] = useState("");
+  const [landmark, setLandmark] = useState("");
+  const address = [house.trim(), street.trim()].filter(Boolean).join(", ") + (landmark.trim() ? ` (Landmark: ${landmark.trim()})` : "");
+  // Fields left empty when "Place order" was pressed - shown with a red border.
+  const [missing, setMissing] = useState({});
+  const [pinAsked, setPinAsked] = useState(false);
   const [pincode, setPincode] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("");
   const settings = useStoreSettings();
@@ -67,7 +74,11 @@ export default function CheckoutScreen() {
   const fillFrom = (addr) => {
     setName(addr.name || "");
     setPhone(addr.phone || "");
-    setAddress(addr.address || "");
+    // Older saved addresses have only one address line - it goes into "Street & area".
+    setHouse(addr.house || "");
+    setStreet(addr.house || addr.street ? addr.street || "" : addr.address || "");
+    setLandmark(addr.landmark || "");
+    setMissing({});
     setPincode(addr.pincode || "");
     setLabel(addr.label || "Home");
     setCoords(Number.isFinite(addr.lat) && Number.isFinite(addr.lng) ? { lat: addr.lat, lng: addr.lng } : null);
@@ -100,7 +111,9 @@ export default function CheckoutScreen() {
     const keepPhone = phone;
     setSelectedId("new");
     setEditingId(null);
-    setAddress("");
+    setHouse("");
+    setStreet("");
+    setLandmark("");
     setPincode("");
     setCoords(null);
     setLabel(savedAddresses.some((a) => a.label === "Home") ? "Work" : "Home");
@@ -130,7 +143,7 @@ export default function CheckoutScreen() {
   const onMapConfirm = ({ lat, lng, address: found, pincode: pin }) => {
     setShowMap(false);
     setCoords({ lat, lng });
-    if (found && !address.trim()) setAddress(found);
+    if (found && !street.trim()) setStreet(found);
     if (/^\d{6}$/.test(pin || "") && !pincode.trim()) setPincode(pin);
     showToast(t("Exact location saved ✓"));
   };
@@ -150,7 +163,7 @@ export default function CheckoutScreen() {
         if (geocode.length > 0) {
           const place = geocode[0];
           const fullAddress = [place.name, place.street, place.district, place.city].filter(Boolean).join(", ");
-          if (fullAddress) setAddress(fullAddress);
+          if (fullAddress && !street.trim()) setStreet(fullAddress);
           if (place.postalCode) setPincode(place.postalCode);
           showToast(t("Location filled in"));
           return;
@@ -165,17 +178,31 @@ export default function CheckoutScreen() {
   };
 
   const placeOrder = async () => {
-    if (!name || !phone || !address || !pincode || !selectedSlot) {
-      showAlert("Missing Fields", "Please fill in all fields and choose a delivery slot!");
-      return;
-    }
     const cleanPhone = phone.replace(/\D/g, "").slice(-10);
-    if (cleanPhone.length !== 10) {
-      showAlert("Check phone number", "Please enter a 10-digit mobile number.");
+    // Required: name, 10-digit mobile, house/flat no, street & area, 6-digit pincode, slot.
+    const need = {
+      name: !name.trim(),
+      phone: cleanPhone.length !== 10 || !/^[6-9]/.test(cleanPhone),
+      house: !house.trim(),
+      street: !street.trim(),
+      pincode: !/^\d{6}$/.test(pincode.trim()),
+      slot: !selectedSlot,
+    };
+    setMissing(need);
+    const labels = { name: t("Full name"), phone: t("Mobile number (10 digits)"), house: t("House / flat no."), street: t("Street & area"), pincode: t("Pincode (6 digits)"), slot: t("Delivery slot") };
+    const missingList = Object.keys(need).filter((k) => need[k]);
+    if (missingList.length) {
+      if (chosen && editingId !== chosen.id && (need.house || need.street || need.name || need.phone || need.pincode)) setEditingId(chosen.id);
+      showAlert(t("Please fill these"), missingList.map((k) => `• ${labels[k]}`).join("\n"));
       return;
     }
-    if (!/^\d{6}$/.test(pincode.trim())) {
-      showAlert("Check pincode", "Please enter a 6-digit pincode.");
+    // The map pin helps the delivery person a lot - ask once if it is missing.
+    if (!coords && !pinAsked) {
+      setPinAsked(true);
+      showAlert(t("Add your exact location?"), t("A map pin helps us reach your door quickly. Add it now?"), [
+        { text: t("Continue without pin"), style: "cancel" },
+        { text: t("🗺️ Add pin"), onPress: () => setShowMap(true) },
+      ]);
       return;
     }
     if (!deliversToPincode(settings, pincode)) {
@@ -215,6 +242,9 @@ export default function CheckoutScreen() {
           name: { stringValue: name },
           phone: { stringValue: cleanPhone },
           address: { stringValue: address },
+          house: { stringValue: house.trim() },
+          street: { stringValue: street.trim() },
+          ...(landmark.trim() ? { landmark: { stringValue: landmark.trim() } } : {}),
           pincode: { stringValue: pincode.trim() },
           paymentMethod: { stringValue: paymentMethod },
           selectedSlot: { stringValue: selectedSlot },
@@ -246,7 +276,10 @@ export default function CheckoutScreen() {
             label,
             name,
             phone: cleanPhone,
-            address: address.trim(),
+            address,
+            house: house.trim(),
+            street: street.trim(),
+            landmark: landmark.trim(),
             pincode: pincode.trim(),
             ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
           },
@@ -255,6 +288,16 @@ export default function CheckoutScreen() {
         const created = await res.json().catch(() => ({}));
         const orderId = String(created.name || "").split("/").pop();
         const itemCount = cartCount;
+        // Kept for the "order copy on WhatsApp" button on the next page.
+        await AsyncStorage.setItem(
+          "kadai_last_order",
+          JSON.stringify({
+            id: orderId, name, phone: cleanPhone, address, pincode: pincode.trim(), slot: selectedSlot,
+            payment: paymentMethods.find((m) => m.id === paymentMethod)?.label || paymentMethod,
+            total, deliveryFee: delivery, items: cartItems,
+            location: coords ? `${coords.lat.toFixed(6)},${coords.lng.toFixed(6)}` : "",
+          }),
+        ).catch(() => {});
         clearCart();
         router.replace({
           pathname: "/order-confirmed",
@@ -344,19 +387,35 @@ export default function CheckoutScreen() {
           <View style={[styles.fieldRow, isWide && { flexDirection: "row" }]}>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>{t("Full name *")}</Text>
-              <TextInput style={styles.input} placeholder="Enter your full name" placeholderTextColor="#aaa" value={name} onChangeText={setName} autoComplete="name" />
+              <TextInput style={[styles.input, missing.name && styles.inputBad]} placeholder="Enter your full name" placeholderTextColor="#aaa" value={name} onChangeText={(v) => { setName(v); setMissing((m) => ({ ...m, name: false })); }} autoComplete="name" />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>{t("Phone number *")}</Text>
-              <TextInput style={styles.input} placeholder="10-digit mobile number" placeholderTextColor="#aaa" value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={10} autoComplete="tel-national" />
+              <TextInput style={[styles.input, missing.phone && styles.inputBad]} placeholder="10-digit mobile number" placeholderTextColor="#aaa" value={phone} onChangeText={(v) => { setPhone(v.replace(/\D/g, "")); setMissing((m) => ({ ...m, phone: false })); }} keyboardType="phone-pad" maxLength={10} autoComplete="tel-national" />
             </View>
           </View>
 
-          <Text style={styles.label}>{t("Street address *")}</Text>
-          <TextInput style={[styles.input, { height: 80 }]} placeholder="Door no, Street, Landmark" placeholderTextColor="#aaa" value={address} onChangeText={setAddress} multiline textAlignVertical="top" />
+          <View style={[styles.fieldRow, isWide && { flexDirection: "row" }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>{t("House / flat no. *")}</Text>
+              <TextInput style={[styles.input, missing.house && styles.inputBad]} placeholder={t("e.g. 12B, 2nd floor")} placeholderTextColor="#aaa" value={house} onChangeText={(v) => { setHouse(v); setMissing((m) => ({ ...m, house: false })); }} />
+            </View>
+            <View style={{ flex: 2 }}>
+              <Text style={styles.label}>{t("Street & area *")}</Text>
+              <TextInput style={[styles.input, missing.street && styles.inputBad]} placeholder={t("e.g. Gandhi Street, Anna Nagar")} placeholderTextColor="#aaa" value={street} onChangeText={(v) => { setStreet(v); setMissing((m) => ({ ...m, street: false })); }} />
+            </View>
+          </View>
 
-          <Text style={styles.label}>{t("Pincode *")}</Text>
-          <TextInput style={[styles.input, isWide && { maxWidth: 220 }]} placeholder="6-digit pincode" placeholderTextColor="#aaa" value={pincode} onChangeText={setPincode} keyboardType="numeric" maxLength={6} />
+          <View style={[styles.fieldRow, isWide && { flexDirection: "row" }]}>
+            <View style={{ flex: 2 }}>
+              <Text style={styles.label}>{t("Landmark (optional)")}</Text>
+              <TextInput style={styles.input} placeholder={t("e.g. Near Murugan temple")} placeholderTextColor="#aaa" value={landmark} onChangeText={setLandmark} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>{t("Pincode *")}</Text>
+              <TextInput style={[styles.input, missing.pincode && styles.inputBad]} placeholder="6-digit pincode" placeholderTextColor="#aaa" value={pincode} onChangeText={(v) => { setPincode(v.replace(/\D/g, "")); setMissing((m) => ({ ...m, pincode: false })); }} keyboardType="numeric" maxLength={6} />
+            </View>
+          </View>
 
           {chosen && editingId === chosen.id ? (
             <TouchableOpacity style={styles.addAddrBtn} onPress={() => { setEditingId(null); }}>
@@ -412,7 +471,8 @@ export default function CheckoutScreen() {
 
   const slotSection = (
     <View style={styles.section}>
-      <Text style={[styles.sectionTitle, { marginBottom: 12 }]}><Text style={styles.step}>2 </Text> {t("Delivery slot")}</Text>
+      <Text style={[styles.sectionTitle, { marginBottom: 12 }]}><Text style={styles.step}>2 </Text> {t("Delivery slot")} <Text style={{ color: COLORS.danger }}>*</Text></Text>
+      {missing.slot && !selectedSlot ? <Text style={styles.badText}>{t("Please choose a delivery slot")}</Text> : null}
       <View style={styles.slotsGrid}>
         {slots.map((slot) => (
           <TouchableOpacity key={slot} style={[styles.slotBtn, selectedSlot === slot && styles.slotBtnActive]} onPress={() => setSelectedSlot(slot)}>
@@ -558,6 +618,8 @@ const styles = StyleSheet.create({
   pinTitle: { fontSize: 14, fontWeight: "800", color: COLORS.text },
   pinSub: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
   saveNote: { fontSize: 12, color: COLORS.muted, marginTop: 8, textAlign: "center" },
+  inputBad: { borderColor: COLORS.danger, borderWidth: 1.5, backgroundColor: "#FDF1F0" },
+  badText: { color: COLORS.danger, fontSize: 13, fontWeight: "700", marginBottom: 8 },
   slotsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   slotBtn: { flexGrow: 1, flexBasis: "45%", borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, padding: 14, alignItems: "center" },
   slotBtnActive: { borderColor: COLORS.green, backgroundColor: COLORS.greenSoft },

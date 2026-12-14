@@ -1,4 +1,6 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
@@ -6,6 +8,7 @@ import { COLORS } from "../constants/store";
 import { useLang } from "../lib/i18n";
 import { paymentMethodsOf, useStoreSettings } from "../lib/storeSettings";
 import { formatPrice } from "../lib/price";
+import { orderCopyText, whatsappLink } from "../lib/orderText";
 
 /** Shown after an order is placed: /order-confirmed?id=...&total=...&slot=...&payment=... */
 export default function OrderConfirmedScreen() {
@@ -16,6 +19,17 @@ export default function OrderConfirmedScreen() {
   const { t } = useLang();
   const shopWhatsapp = String(settings.whatsapp || "").replace(/\D/g, "");
   const paymentLabel = paymentMethodsOf({ cashOnDelivery: true, upiOnDelivery: true }).find((m) => m.id === payment)?.label || payment;
+
+  // Full order (saved by checkout) for the "order copy on WhatsApp" button.
+  const [lastOrder, setLastOrder] = useState(null);
+  useEffect(() => {
+    AsyncStorage.getItem("kadai_last_order")
+      .then((raw) => {
+        const o = raw ? JSON.parse(raw) : null;
+        if (o && (!id || o.id === id)) setLastOrder(o);
+      })
+      .catch(() => {});
+  }, [id]);
 
   const whatsappText = encodeURIComponent(
     `Hi ${settings.shopName}, I just placed order #${orderNo}${total ? ` (${formatPrice(total)})` : ""}${slot ? ` for the ${slot} slot` : ""}.`,
@@ -50,6 +64,15 @@ export default function OrderConfirmedScreen() {
           <Pressable style={[styles.btn, styles.btnOutline]} onPress={() => router.replace("/")}>
             <Text style={styles.btnOutlineText}>{t("Continue shopping")}</Text>
           </Pressable>
+          {lastOrder ? (
+            <Pressable
+              style={[styles.btn, styles.btnWhatsapp]}
+              onPress={() => Linking.openURL(whatsappLink(orderCopyText(lastOrder, settings.shopName)))}
+            >
+              <Text style={styles.btnPrimaryText}>💬 {t("Save order copy on WhatsApp")}</Text>
+            </Pressable>
+          ) : null}
+          {lastOrder ? <Text style={styles.waHint}>{t("Opens WhatsApp with your order - send it to yourself (\"Message yourself\") to keep a copy.")}</Text> : null}
           {shopWhatsapp ? (
             <Pressable
               style={[styles.btn, styles.btnWhatsapp]}
@@ -74,6 +97,7 @@ function Row({ label, value, bold }) {
 }
 
 const styles = StyleSheet.create({
+  waHint: { fontSize: 12, color: COLORS.muted, textAlign: "center", marginTop: -4 },
   wrap: { alignItems: "center", paddingVertical: 32, maxWidth: 520, width: "100%", alignSelf: "center" },
   tick: { width: 72, height: 72, borderRadius: 36, backgroundColor: COLORS.green, alignItems: "center", justifyContent: "center" },
   tickText: { color: "#fff", fontSize: 38, fontWeight: "800" },

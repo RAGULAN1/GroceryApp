@@ -28,6 +28,7 @@ import { STAFF_PERMS, accessOf, fetchMyStaffRecord } from "../lib/staff";
 import { mergeCatalog, parseAdminDoc, photoFor, refreshCatalog } from "../lib/catalog";
 import { pickPhotoWeb, removeProductPhoto, saveProductPhoto, useProductPhoto } from "../lib/customImages";
 import { CATEGORIES } from "../lib/products";
+import { orderCopyText, whatsappLink } from "../lib/orderText";
 import { Image } from "expo-image";
 
 // Product photo in the admin Product Details screen (uploaded photo, built-in photo, or the emoji).
@@ -854,6 +855,31 @@ export default function AdminScreen() {
                     {fields.phone?.stringValue ? (
                       <TouchableOpacity style={styles.orderLinkBtn} onPress={() => Linking.openURL(`tel:+91${fields.phone.stringValue}`)}>
                         <Text style={styles.orderLinkText}>📞 Call</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    {fields.phone?.stringValue ? (
+                      <TouchableOpacity
+                        style={[styles.orderLinkBtn, { borderColor: "#1FA855" }]}
+                        onPress={() => {
+                          let items = [];
+                          try { items = JSON.parse(fields.items?.stringValue || "[]"); } catch {}
+                          const text = orderCopyText({
+                            id: order.name.split("/").pop(),
+                            name: fields.name?.stringValue,
+                            phone: fields.phone?.stringValue,
+                            address: fields.address?.stringValue,
+                            pincode: fields.pincode?.stringValue,
+                            slot: fields.selectedSlot?.stringValue,
+                            payment: fields.paymentMethod?.stringValue,
+                            total: fields.total?.integerValue,
+                            deliveryFee: fields.deliveryFee?.integerValue,
+                            location: fields.location?.stringValue,
+                            items,
+                          });
+                          Linking.openURL(whatsappLink(`${text}\n\nStatus: ${status}`, fields.phone.stringValue));
+                        }}
+                      >
+                        <Text style={[styles.orderLinkText, { color: "#1FA855" }]}>💬 WhatsApp copy</Text>
                       </TouchableOpacity>
                     ) : null}
                     {fields.location?.stringValue ? (
