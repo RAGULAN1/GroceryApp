@@ -285,6 +285,7 @@ const TA = {
   "Order faster - opens from your home screen, free.": "விரைவாக ஆர்டர் செய்யுங்கள் - முகப்புத் திரையிலிருந்தே திறக்கலாம், இலவசம்.",
   "Tap the Share button ⬆️ below, then \"Add to Home Screen\".": "கீழே உள்ள Share ⬆️ பொத்தானைத் தட்டி, \"Add to Home Screen\" தேர்ந்தெடுக்கவும்.",
   "Install": "நிறுவு",
+  "Tap the ⋮ menu (top right) → \"Add to Home screen\" → choose \"Install\" (not \"Create shortcut\").": "மேலே வலதுபுறம் உள்ள ⋮ மெனுவைத் தட்டி → \"Add to Home screen\" → \"Install\" என்பதைத் தேர்ந்தெடுக்கவும் (\"Create shortcut\" வேண்டாம்).",
   "Not now": "இப்போது வேண்டாம்",
   "OK": "சரி",
   // Pack sizes

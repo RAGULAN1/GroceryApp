@@ -28,6 +28,7 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
 
 const isInstalled = () =>
   window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
+const isAndroid = () => /android/i.test(window.navigator.userAgent);
 const isIphone = () => /iphone|ipad|ipod/i.test(window.navigator.userAgent) && !/crios|fxios|edgios/i.test(window.navigator.userAgent);
 const recentlyDismissed = () => {
   try {
@@ -40,7 +41,7 @@ const recentlyDismissed = () => {
 export default function InstallAppBanner() {
   const { t } = useLang();
   const pathname = usePathname();
-  const [mode, setMode] = useState(null); // null | "prompt" | "ios"
+  const [mode, setMode] = useState(null); // null | "prompt" | "ios" | "android"
   const [wide, setWide] = useState(false);
 
   useEffect(() => {
@@ -53,9 +54,13 @@ export default function InstallAppBanner() {
       return () => clearTimeout(id);
     }
     window.addEventListener("kv-install-ready", ready);
+    // Android: Chrome offers its own Install button only after the visitor has used the site
+    // for a while. Until then show the menu steps (and switch to the button when it arrives).
+    const androidTimer = !savedPrompt && isAndroid() ? setTimeout(() => setMode((m) => m || "android"), 8000) : null;
     const installed = () => setMode(null);
     window.addEventListener("appinstalled", installed);
     return () => {
+      if (androidTimer) clearTimeout(androidTimer);
       window.removeEventListener("kv-install-ready", ready);
       window.removeEventListener("appinstalled", installed);
     };
@@ -86,7 +91,11 @@ export default function InstallAppBanner() {
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{t("Install the Kadai Veedhi app")}</Text>
           <Text style={styles.text}>
-            {mode === "ios" ? t("Tap the Share button ⬆️ below, then \"Add to Home Screen\".") : t("Order faster - opens from your home screen, free.")}
+            {mode === "ios"
+              ? t("Tap the Share button ⬆️ below, then \"Add to Home Screen\".")
+              : mode === "android"
+                ? t("Tap the ⋮ menu (top right) → \"Add to Home screen\" → choose \"Install\" (not \"Create shortcut\").")
+                : t("Order faster - opens from your home screen, free.")}
           </Text>
           <View style={styles.btnRow}>
             {mode === "prompt" ? (
@@ -95,7 +104,7 @@ export default function InstallAppBanner() {
               </Pressable>
             ) : null}
             <Pressable style={styles.laterBtn} onPress={close}>
-              <Text style={styles.laterText}>{mode === "ios" ? t("OK") : t("Not now")}</Text>
+              <Text style={styles.laterText}>{mode === "ios" || mode === "android" ? t("OK") : t("Not now")}</Text>
             </Pressable>
           </View>
         </View>
