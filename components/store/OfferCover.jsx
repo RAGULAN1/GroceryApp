@@ -55,7 +55,7 @@ export function StarBadge({ top, big, bottom, size = 92 }) {
  * then one slide per combo - with a big "Shop now" button and dots.
  * items: [{ combo, priced }]
  */
-export function OfferHero({ items, bannerLines, bestSave, isWide }) {
+export function OfferHero({ items, bannerLines, bestSave, isWide, onShop }) {
   const { t, pName } = useLang();
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -72,6 +72,7 @@ export function OfferHero({ items, bannerLines, bestSave, isWide }) {
 
   const go = (d) => setI((v) => (v + d + n) % n);
   const shop = () => {
+    if (onShop) return onShop(cur.key === "all" ? null : cur.combo); // e.g. Home page -> Offers page
     if (cur.key === "all") {
       if (items[0]) scrollToCombo(items[0].combo.id);
     } else scrollToCombo(cur.combo.id);

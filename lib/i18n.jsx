@@ -280,6 +280,13 @@ const TA = {
   "Please choose a delivery slot": "டெலிவரி நேரத்தைத் தேர்வு செய்யுங்கள்",
   "Save order copy on WhatsApp": "ஆர்டர் நகலை WhatsApp-இல் சேமி",
   "Opens WhatsApp with your order - send it to yourself (\"Message yourself\") to keep a copy.": "உங்கள் ஆர்டருடன் WhatsApp திறக்கும் - நகலை வைத்துக்கொள்ள உங்களுக்கே அனுப்புங்கள்.",
+  // Install app
+  "Install the Kadai Veedhi app": "கடை வீதி செயலியை நிறுவுங்கள்",
+  "Order faster - opens from your home screen, free.": "விரைவாக ஆர்டர் செய்யுங்கள் - முகப்புத் திரையிலிருந்தே திறக்கலாம், இலவசம்.",
+  "Tap the Share button ⬆️ below, then \"Add to Home Screen\".": "கீழே உள்ள Share ⬆️ பொத்தானைத் தட்டி, \"Add to Home Screen\" தேர்ந்தெடுக்கவும்.",
+  "Install": "நிறுவு",
+  "Not now": "இப்போது வேண்டாம்",
+  "OK": "சரி",
   // Pack sizes
   "Choose pack size": "அளவைத் தேர்ந்தெடுக்கவும்",
   "for {size}": "{size}-க்கு",

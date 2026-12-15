@@ -1,10 +1,20 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
+import InstallAppBanner from "../components/store/InstallAppBanner";
 import { AuthProvider } from "../lib/AuthContext";
 import { CartProvider } from "../lib/CartContext";
 import { LanguageProvider } from "../lib/i18n";
 import { ToastProvider } from "../lib/toast";
 
+// Load the icon fonts up front. When the website pages are built this puts the icons
+// into the HTML, so the page matches what the browser draws (no hydration warning)
+// and icons show at once instead of popping in.
+const ICON_FONTS = { ...Ionicons.font, ...MaterialIcons.font };
+
 export default function RootLayout() {
+  useFonts(ICON_FONTS); // the page is shown at once; icons fill in when the font is ready
   return (
     <LanguageProvider>
     <AuthProvider>
@@ -18,6 +28,7 @@ export default function RootLayout() {
               options={{ headerShown: false }}
             />
           </Stack>
+          <InstallAppBanner />
         </ToastProvider>
       </CartProvider>
     </AuthProvider>

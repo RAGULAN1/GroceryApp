@@ -6,7 +6,8 @@ import { ProductGrid, ProductRow } from "../../components/store/ProductGrid";
 import SectionHeader from "../../components/store/SectionHeader";
 import BrandBadge from "../../components/store/BrandBadge";
 import ComboCard from "../../components/store/ComboCard";
-import { useCombos } from "../../lib/combos";
+import { OfferHero } from "../../components/store/OfferCover";
+import { priceCombo, useCombos } from "../../lib/combos";
 import StorePage from "../../components/store/StorePage";
 import TrustStrip from "../../components/store/TrustStrip";
 import Seo from "../../components/store/Seo";
@@ -29,6 +30,14 @@ export default function HomeScreen() {
   const { t } = useLang();
   const recentIds = useRecentIds();
   const combos = useCombos({ activeOnly: true });
+  // Offer cover (same as the Offers page): combo prices need hidden products too.
+  const allProducts = useCatalog({ includeHidden: true });
+  const offerItems = combos.map((combo) => ({ combo, priced: priceCombo(combo, allProducts) }));
+  const bestSave = Math.max(0, ...offerItems.map((x) => x.priced.savePercent));
+  const seenLine = new Set();
+  const bannerLines = offerItems
+    .flatMap((x) => x.priced.lines)
+    .filter((l) => (seenLine.has(l.product.id) ? false : seenLine.add(l.product.id)));
   // All brands, A to Z
   const topBrands = Object.entries(
     products.reduce((acc, p) => {
@@ -134,6 +143,20 @@ export default function HomeScreen() {
         <TrustStrip items={trust} />
       </View>
 
+      {combos.length > 0 && (
+        <View style={styles.block}>
+          <SectionHeader title={t("🎁 Combo offers")} subtitle={t("Buy together and save")} actionLabel={t("View all")} onAction={() => router.push("/offers")} />
+          <OfferHero items={offerItems} bannerLines={bannerLines} bestSave={bestSave} isWide={isWide} onShop={() => router.push("/offers")} />
+          <View style={[{ gap: 16, marginTop: 16 }, isWide && { flexDirection: "row" }]}>
+            {combos.slice(0, isWide ? 2 : 1).map((c) => (
+              <View key={c.id} style={isWide ? { flex: 1 } : null}>
+                <ComboCard combo={c} compact />
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
+
       {recent.length > 0 && (
         <View style={styles.block}>
           <SectionHeader title={t("Recently viewed")} subtitle={t("Pick up where you left off")} />
@@ -146,18 +169,6 @@ export default function HomeScreen() {
         <CategoryRow categories={CATEGORIES} onSelect={(c) => goCategory(c.name)} />
       </View>
 
-      {combos.length > 0 && (
-        <View style={styles.block}>
-          <SectionHeader title={t("🎁 Combo offers")} subtitle={t("Buy together and save")} actionLabel={t("View all")} onAction={() => router.push("/offers")} />
-          <View style={[{ gap: 16 }, isWide && { flexDirection: "row" }]}>
-            {combos.slice(0, isWide ? 2 : 1).map((c) => (
-              <View key={c.id} style={isWide ? { flex: 1 } : null}>
-                <ComboCard combo={c} compact />
-              </View>
-            ))}
-          </View>
-        </View>
-      )}
 
       <View style={styles.block}>
         <SectionHeader
