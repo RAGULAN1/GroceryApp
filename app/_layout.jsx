@@ -2,6 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
+import AppRefresher from "../components/store/AppRefresher";
 import InstallAppBanner from "../components/store/InstallAppBanner";
 import { AuthProvider } from "../lib/AuthContext";
 import { CartProvider } from "../lib/CartContext";
@@ -29,6 +30,7 @@ export default function RootLayout() {
             />
           </Stack>
           <InstallAppBanner />
+          <AppRefresher />
         </ToastProvider>
       </CartProvider>
     </AuthProvider>

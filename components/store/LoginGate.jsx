@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { useLang } from "../../lib/i18n";
 import { hasCustomerSession } from "../../lib/session";
+import { RESUME_EVENT } from "./AppRefresher";
 
 // Pages anyone can open without logging in. Everything else asks the visitor to log in first.
 const OPEN_PATHS = ["/", "/about", "/contact", "/login-screen", "/login"];
@@ -14,15 +15,23 @@ export const isOpenPath = (p) => !p || OPEN_PATHS.includes(p) || p.startsWith("/
 export function useLoggedIn() {
   const pathname = usePathname();
   const [loggedIn, setLoggedIn] = useState(null);
+  const [resumed, setResumed] = useState(0);
+  // Check again when the customer comes back to the app / tab (see AppRefresher).
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return undefined;
+    const again = () => setResumed((n) => n + 1);
+    window.addEventListener(RESUME_EVENT, again);
+    return () => window.removeEventListener(RESUME_EVENT, again);
+  }, []);
   useEffect(() => {
     let alive = true;
-    hasCustomerSession()
+    hasCustomerSession({ force: resumed > 0 })
       .then((ok) => alive && setLoggedIn(ok))
       .catch(() => alive && setLoggedIn(false));
     return () => {
       alive = false;
     };
-  }, [pathname]);
+  }, [pathname, resumed]);
   return loggedIn;
 }
 
