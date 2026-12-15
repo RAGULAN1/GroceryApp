@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { Image } from "expo-image";
 import { usePathname, useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -37,11 +38,12 @@ function Logo({ onPress, compact }) {
   const { t } = useLang();
   return (
     <Pressable onPress={onPress} style={styles.logo} accessibilityRole="link" accessibilityLabel={`${STORE.name} home`}>
-      <View style={styles.logoMark}>
-        <Text style={styles.logoMarkText}>🛒</Text>
-      </View>
+      <Image source={require("../../assets/images/logo-mark.png")} style={[styles.logoMark, compact && { width: 40, height: 40 }]} contentFit="contain" />
       <View>
-        <Text style={[styles.logoText, compact && { fontSize: 18 }]}>{STORE.name}</Text>
+        {/* Name in the logo's colours: Kadai (green) Veedhi (orange) */}
+        <Text style={[styles.logoText, compact && { fontSize: 18 }]}>
+          Kadai <Text style={styles.logoTextOrange}>Veedhi</Text>
+        </Text>
         {!compact && <Text style={styles.logoSub}>{t("Quality groceries, delivered")}</Text>}
       </View>
     </Pressable>
@@ -204,16 +206,9 @@ const styles = StyleSheet.create({
   announceText: { color: "#F3EBDD", fontSize: 13, fontWeight: "600", textAlign: "center" },
 
   logo: { flexDirection: "row", alignItems: "center", gap: 10 },
-  logoMark: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: COLORS.green,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logoMarkText: { fontSize: 18 },
-  logoText: { fontSize: 20, fontWeight: "800", color: COLORS.green, letterSpacing: -0.3 },
+  logoMark: { width: 46, height: 46, borderRadius: 12, backgroundColor: "#FCFAEE" },
+  logoText: { fontSize: 20, fontWeight: "800", color: "#1B5E20", letterSpacing: -0.3 },
+  logoTextOrange: { color: "#F07A1A" },
   logoSub: { fontSize: 11, color: COLORS.muted, marginTop: -1 },
 
   mobile: {

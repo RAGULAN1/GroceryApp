@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { useLang } from "../../lib/i18n";
-import { hasValidSession } from "../../lib/session";
+import { hasCustomerSession } from "../../lib/session";
 
 // Pages anyone can open without logging in. Everything else asks the visitor to log in first.
 const OPEN_PATHS = ["/", "/about", "/contact", "/login-screen", "/login"];
@@ -16,7 +16,7 @@ export function useLoggedIn() {
   const [loggedIn, setLoggedIn] = useState(null);
   useEffect(() => {
     let alive = true;
-    hasValidSession()
+    hasCustomerSession()
       .then((ok) => alive && setLoggedIn(ok))
       .catch(() => alive && setLoggedIn(false));
     return () => {
@@ -36,7 +36,7 @@ export function useRequireLogin() {
   const router = useRouter();
   const pathname = usePathname();
   return async (action) => {
-    if (await hasValidSession().catch(() => false)) return action();
+    if (await hasCustomerSession().catch(() => false)) return action();
     const here = Platform.OS === "web" && typeof window !== "undefined" ? window.location.pathname + window.location.search : pathname;
     router.push({ pathname: "/login-screen", params: { returnTo: here, reason: "cart" } });
   };

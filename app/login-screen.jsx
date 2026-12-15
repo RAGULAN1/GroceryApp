@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import {
@@ -374,9 +375,7 @@ export default function LoginScreen() {
     <View style={[styles.formCard, isWide && styles.formCardWide]}>
       {!isWide && (
         <View style={styles.header}>
-          <View style={styles.logoMark}><Text style={{ fontSize: 30 }}>🛒</Text></View>
-          <Text style={styles.appName}>{STORE.name}</Text>
-          <Text style={styles.tagline}>{STORE.tagline}</Text>
+          <Image source={require("../assets/images/logo-full.png")} style={styles.logoFull} contentFit="contain" accessibilityLabel={STORE.name} />
         </View>
       )}
 
@@ -423,7 +422,7 @@ export default function LoginScreen() {
       <View style={styles.wide}>
         <View style={styles.brandPanel}>
           <View style={styles.logoRow}>
-            <View style={[styles.logoMark, { backgroundColor: "rgba(255,255,255,0.12)" }]}><Text style={{ fontSize: 26 }}>🛒</Text></View>
+            <Image source={require("../assets/images/logo-mark.png")} style={[styles.logoMark, { backgroundColor: "#FCFAEE", marginBottom: 0 }]} contentFit="contain" />
             <Text style={[styles.appName, { color: "#fff", fontSize: 24 }]}>{STORE.name}</Text>
           </View>
           <View>
@@ -461,6 +460,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingBottom: 40 },
   header: { alignItems: "center", marginBottom: 28 },
   logoMark: { width: 60, height: 60, borderRadius: 18, backgroundColor: COLORS.green, alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  logoFull: { width: 190, height: 190, borderRadius: 24, marginBottom: 4 },
   appName: { fontSize: 30, fontWeight: "800", color: COLORS.green, letterSpacing: -0.5 },
   tagline: { fontSize: 14, color: COLORS.muted, marginTop: 2 },
 

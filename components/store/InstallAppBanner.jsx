@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import { usePathname } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -81,9 +82,7 @@ export default function InstallAppBanner() {
   return (
     <View style={[styles.wrap, wide ? styles.wrapWide : styles.wrapPhone]} pointerEvents="box-none">
       <View style={[styles.card, wide && { maxWidth: 420 }]} accessibilityRole="alert">
-        <View style={styles.logo}>
-          <Text style={{ fontSize: 24 }}>🛒</Text>
-        </View>
+        <Image source={require("../../assets/images/logo-mark.png")} style={styles.logo} contentFit="contain" />
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{t("Install the Kadai Veedhi app")}</Text>
           <Text style={styles.text}>
@@ -121,7 +120,7 @@ const styles = StyleSheet.create({
     padding: 14,
     boxShadow: "0 10px 30px rgba(26,46,26,0.22)",
   },
-  logo: { width: 46, height: 46, borderRadius: 12, backgroundColor: COLORS.green, alignItems: "center", justifyContent: "center" },
+  logo: { width: 52, height: 52, borderRadius: 12, backgroundColor: "#FCFAEE" },
   title: { fontSize: 15, fontWeight: "800", color: COLORS.text },
   text: { fontSize: 13, color: COLORS.muted, marginTop: 2, lineHeight: 18 },
   btnRow: { flexDirection: "row", gap: 10, marginTop: 10 },
