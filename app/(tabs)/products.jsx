@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import LocationBar from "../../components/store/LocationPicker";
 import ProductBrowser from "../../components/store/ProductBrowser";
 import Seo from "../../components/store/Seo";
 import StorePage from "../../components/store/StorePage";
@@ -39,6 +40,8 @@ export default function ProductsScreen() {
             : `/products?category=${encodeURIComponent(selected)}${selectedType ? `&type=${encodeURIComponent(selectedType)}` : ""}`
         }
       />
+      {/* products of shops near the chosen area are listed too (Kadai Veedhi delivers them) */}
+      <LocationBar style={{ marginTop: 8, marginBottom: 4 }} />
       <ProductBrowser category={selected} onCategoryChange={setCategory} type={selectedType} onTypeChange={setType} />
     </StorePage>
   );

@@ -30,7 +30,7 @@ export function toCartItem(product) {
     emoji: product.emoji,
     image: product.image,
     ...(product.productId ? { productId: product.productId, variant: product.variant } : {}),
-    ...(product.shopId ? { shopId: product.shopId, shopName: product.shopName } : {}),
+    ...(product.shopId ? { shopId: product.shopId, shopName: product.shopName, via: product.via } : {}),
   };
 }
 
@@ -97,6 +97,11 @@ export default function ProductCard({ product, width }) {
         <Text style={styles.name} numberOfLines={2}>
           {pName(product)}
         </Text>
+        {product.shopId && product.via === "products" ? (
+          <Text style={styles.shopTag} numberOfLines={1}>
+            🏪 {product.shopName}
+          </Text>
+        ) : null}
         {pAltName(product) ? (
           <Text style={styles.altName} numberOfLines={1}>
             {pAltName(product)}
@@ -143,6 +148,7 @@ export default function ProductCard({ product, width }) {
 }
 
 const styles = StyleSheet.create({
+  shopTag: { color: "#004085", fontSize: 12, fontWeight: "600", marginTop: 2 },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 16,

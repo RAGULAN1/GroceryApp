@@ -23,6 +23,7 @@ import PriceEditor from "../components/admin/PriceEditor";
 import ComboManager from "../components/admin/ComboManager";
 import StaffManager from "../components/admin/StaffManager";
 import ShopsManager from "../components/admin/ShopsManager";
+import PickupsPanel from "../components/admin/PickupsPanel";
 import BackButton from "../components/store/BackButton";
 import { FChip, FRow, FSearch, FilterPanel } from "../components/admin/AdminFilters";
 import { STAFF_PERMS, accessOf, fetchMyStaffRecord } from "../lib/staff";
@@ -728,6 +729,8 @@ export default function AdminScreen() {
     { key: "combos", emoji: "🎁", label: "Combos" },
     { key: "customers", emoji: "👥", label: "Users" },
     { key: "report", emoji: "📈", label: "Report" },
+    // partner-shop orders Kadai Veedhi delivers (staff with the Orders tab see it too)
+    { key: "pickups", emoji: "🚚", label: "Pickups", perm: "orders" },
     { key: "shops", emoji: "🏪", label: "Shops", ownerOnly: true },
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
@@ -738,7 +741,7 @@ export default function AdminScreen() {
     ? []
     : isOwner
       ? allTabs
-      : allTabs.filter((t) => t.key === "account" || (!t.ownerOnly && (adminInfo.perms || []).includes(t.key)));
+      : allTabs.filter((t) => t.key === "account" || (!t.ownerOnly && (adminInfo.perms || []).includes(t.perm || t.key)));
   const canSee = (key) => tabs.some((t) => t.key === key);
 
   const renderDashboard = () => {
@@ -1804,9 +1807,14 @@ export default function AdminScreen() {
               <StaffManager />
             </ScrollView>
           )}
+          {canSee(activeTab) && activeTab === "pickups" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <PickupsPanel orders={orders} onRefresh={fetchOrders} canEdit={isOwner || canEdit} canEditPeople={isOwner} />
+            </ScrollView>
+          )}
           {canSee(activeTab) && activeTab === "shops" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <ShopsManager />
+              <ShopsManager orders={orders} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "store" && (

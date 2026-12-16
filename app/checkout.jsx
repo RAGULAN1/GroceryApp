@@ -16,7 +16,8 @@ import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import SelectBox from "../components/store/SelectBox";
-import { useOrderShop } from "../lib/orderShop";
+import { partsOf, useOrderShop } from "../lib/orderShop";
+import { isPartnerShop } from "../lib/shops";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
 import { deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pincodesOf, slotsOf } from "../lib/storeSettings";
@@ -243,7 +244,7 @@ export default function CheckoutScreen() {
       return;
     }
     if (orderShop.unavailable || orderShop.closed) {
-      showAlert(t("Shop not taking orders"), t("{shop} is not taking orders right now. Please try again later or order from another shop.", { shop: orderShop.shopName || t("This shop") }));
+      showAlert(t("Shop not taking orders"), t("{shop} is not taking orders right now. Please try again later or order from another shop.", { shop: (orderShop.notTakingNames.length ? orderShop.notTakingNames.join(", ") : orderShop.shopName) || t("This shop") }));
       return;
     }
     if (areaMode && !deliversToArea(settings, district, area)) {
@@ -283,8 +284,7 @@ export default function CheckoutScreen() {
     setLoading(true);
     try {
 
-      const orderData = {
-        fields: {
+      const common = {
           name: { stringValue: name },
           phone: { stringValue: cleanPhone },
           address: { stringValue: address },
@@ -296,33 +296,50 @@ export default function CheckoutScreen() {
           pincode: { stringValue: pincode.trim() },
           paymentMethod: { stringValue: paymentMethod },
           selectedSlot: { stringValue: selectedSlot },
-          total: { integerValue: total },
-          deliveryFee: { integerValue: delivery },
           ...(km != null ? { deliveryKm: { doubleValue: km }, deliveryKmSource: { stringValue: kmSource } } : {}),
           ...(coords ? { location: { stringValue: `${coords.lat.toFixed(6)},${coords.lng.toFixed(6)}` } } : {}),
           status: { stringValue: "Placed" },
           createdAt: { stringValue: new Date().toISOString() },
           userId: { stringValue: user.uid || "" },
-          items: { stringValue: JSON.stringify(cartItems) },
-          // marketplace: the partner shop that gets this order (none = Kadai Veedhi's own shop)
-          ...(orderShop.partner
-            ? {
-                shopId: { stringValue: orderShop.shopId },
-                shopName: { stringValue: orderShop.shopName },
-                deliveryBy: { stringValue: orderShop.shop?.defaultDelivery === "kadai" ? "kadai" : "self" },
-              }
-            : {}),
-        }
       };
+      // One order normally. A Kadai Veedhi cart with items from other shops is saved as one part per
+      // shop (each shop sees only its own items), linked by groupId; the delivery charge is on the first part.
+      const parts = orderShop.mixed ? partsOf(cartItems) : [{ shopId: orderShop.shopId, shopName: orderShop.shopName, items: cartItems }];
+      const groupId = parts.length > 1 ? `G${Date.now().toString(36).toUpperCase()}` : "";
+      const orderBodies = parts.map((part, i) => {
+        const subtotal = part.items.reduce((sum, it) => sum + parsePrice(it.price) * it.qty, 0);
+        const fee = i === 0 ? delivery : 0;
+        return {
+          fields: {
+            ...common,
+            total: { integerValue: parts.length > 1 ? Math.round(subtotal + fee) : total },
+            deliveryFee: { integerValue: fee },
+            items: { stringValue: JSON.stringify(part.items) },
+            ...(isPartnerShop(part.shopId)
+              ? {
+                  shopId: { stringValue: part.shopId },
+                  shopName: { stringValue: part.shopName },
+                  // the shop's own cart: the shop's usual choice; Kadai Veedhi's cart: always Kadai Veedhi
+                  deliveryBy: { stringValue: orderShop.partner ? (orderShop.shop?.defaultDelivery === "kadai" ? "kadai" : "self") : "kadai" },
+                  ...(orderShop.partner ? {} : { mode: { stringValue: "products" } }),
+                }
+              : {}),
+            ...(groupId ? { groupId: { stringValue: groupId }, groupSize: { integerValue: parts.length }, groupTotal: { integerValue: total } } : {}),
+          },
+        };
+      });
 
-      const res = await authFetch(
-        `${BASE_URL}/orders?key=${FIREBASE_API_KEY}`,
-        {
+      let res = null;
+      const createdIds = [];
+      for (const body of orderBodies) {
+        res = await authFetch(`${BASE_URL}/orders?key=${FIREBASE_API_KEY}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(orderData),
-        }
-      );
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) break;
+        createdIds.push(String((await res.json().catch(() => ({}))).name || "").split("/").pop());
+      }
 
       if (res.ok) {
         // Remember this address for next time (on this device and in the account).
@@ -343,8 +360,7 @@ export default function CheckoutScreen() {
           },
           savedAddresses,
         ).catch(() => {});
-        const created = await res.json().catch(() => ({}));
-        const orderId = String(created.name || "").split("/").pop();
+        const orderId = createdIds[0] || "";
         const itemCount = cartCount;
         // Kept for the "order copy on WhatsApp" button on the next page.
         await AsyncStorage.setItem(
@@ -359,10 +375,15 @@ export default function CheckoutScreen() {
         clearCart();
         router.replace({
           pathname: "/order-confirmed",
-          params: { id: orderId, total: String(total), slot: selectedSlot, payment: paymentMethod, items: String(itemCount), name },
+          params: { id: orderId, total: String(total), slot: selectedSlot, payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
         });
       } else {
-        showAlert("Error", "Failed to place order!");
+        showAlert(
+          "Error",
+          createdIds.length
+            ? `Only part of your order was placed (order #${createdIds[0].slice(-6).toUpperCase()}). Please contact us so we can complete it.`
+            : "Failed to place order!",
+        );
       }
     } catch (error) {
       showAlert("Error", "Failed: " + error.message);

@@ -45,3 +45,4 @@ app-example
 # Firebase deploy cache
 .firebase/
 firebase-debug.log
+firestore-debug.log

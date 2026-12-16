@@ -2,6 +2,7 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { LocationForm } from "./LocationPicker";
+import ShopModeChoice from "./ShopModeChoice";
 import { COLORS } from "../../constants/store";
 import { useLang } from "../../lib/i18n";
 import { kvDeliversTo, shopsFor, useMyLocation } from "../../lib/location";
@@ -88,6 +89,14 @@ export function NearbyShops({ limit }) {
       ) : null}
     </View>
   );
+}
+
+/** Home: choose the location first, then "By shop" or "Kadai Veedhi - all products". */
+export function StartShopping() {
+  const loc = useMyLocation();
+  if (loc === undefined) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 20 }} />;
+  if (!loc) return <LocationForm />;
+  return <ShopModeChoice title />;
 }
 
 const styles = StyleSheet.create({

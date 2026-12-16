@@ -4,8 +4,17 @@ import { showAlert } from "./alert";
 import { parsePrice } from "./price";
 import { KV_SHOP_ID, isPartnerShop } from "./shops";
 
-/** Shop of the items in the cart (Kadai Veedhi's own shop when the items have no shopId). */
-export const cartShopId = (items) => (isPartnerShop(items?.[0]?.shopId) ? items[0].shopId : KV_SHOP_ID);
+/** True for an item put in the cart on a partner shop's own page (not Kadai Veedhi's all-products list). */
+const fromShopPage = (item) => isPartnerShop(item?.shopId) && item.via !== "products";
+
+/**
+ * Two kinds of cart:
+ *  - a partner shop's cart (items added on /shop): one shop only, the shop chooses who delivers;
+ *  - Kadai Veedhi's cart (everything else): our products + any nearby shop's products, Kadai Veedhi delivers.
+ * Returns the shop id for the first kind, KV_SHOP_ID for the second.
+ */
+export const cartShopId = (items) => (fromShopPage(items?.[0]) ? items[0].shopId : KV_SHOP_ID);
+const shopOfNew = (product) => (fromShopPage(product) ? product.shopId : KV_SHOP_ID);
 
 const CartContext = createContext(null);
 
@@ -54,7 +63,7 @@ export function CartProvider({ children }) {
     // combo offers: the products inside, e.g. [{ name, qty }]
     ...(product.comboItems ? { comboItems: product.comboItems } : {}),
     // marketplace: which shop sells it (none = Kadai Veedhi's own shop)
-    ...(isPartnerShop(product.shopId) ? { shopId: product.shopId, shopName: product.shopName || "" } : {}),
+    ...(isPartnerShop(product.shopId) ? { shopId: product.shopId, shopName: product.shopName || "", via: product.via === "products" ? "products" : "shop" } : {}),
     qty,
   });
 
@@ -63,14 +72,14 @@ export function CartProvider({ children }) {
    * Returns false when the item was not added straight away.
    */
   const addToCart = (product, qty) => {
-    const newShop = isPartnerShop(product.shopId) ? product.shopId : KV_SHOP_ID;
+    const newShop = shopOfNew(product);
     const cartShop = cartItems.length ? cartShopId(cartItems) : newShop;
     if (cartShop !== newShop) {
-      const from = cartItems[0]?.shopName || "Kadai Veedhi";
-      const to = isPartnerShop(product.shopId) ? product.shopName || "this shop" : "Kadai Veedhi";
+      const from = cartShop === KV_SHOP_ID ? "Kadai Veedhi" : cartItems[0]?.shopName || "another shop";
+      const to = newShop === KV_SHOP_ID ? "Kadai Veedhi" : product.shopName || "this shop";
       showAlert(
         "Start a new cart?",
-        `Your cart has items from ${from}. One order can have items from one shop only.\n\nEmpty the cart and add this item from ${to}?`,
+        `Your cart is from ${from}. One order is either from one shop, or from Kadai Veedhi (all products).\n\nEmpty the cart and add this item from ${to}?`,
         [
           { text: "Keep my cart", style: "cancel" },
           { text: "Empty cart & add", onPress: () => setCartItems([makeItem(product, qty)]) },

@@ -11,7 +11,7 @@ import { priceCombo, useCombos } from "../../lib/combos";
 import StorePage from "../../components/store/StorePage";
 import TrustStrip from "../../components/store/TrustStrip";
 import LocationBar from "../../components/store/LocationPicker";
-import { NearbyShops } from "../../components/store/NearbyShops";
+import { StartShopping } from "../../components/store/NearbyShops";
 import Seo from "../../components/store/Seo";
 import { COLORS, SITE_DESCRIPTION, SITE_URL, STORE } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
@@ -141,10 +141,10 @@ export default function HomeScreen() {
       />
       {/* Choose location first, then the shops that deliver there (marketplace) */}
       <View style={[styles.block, { marginTop: 8 }]} nativeID="home-shops">
-        <SectionHeader title={t("🏪 Shops near you")} subtitle={t("Choose your area to see who delivers to you")} actionLabel={t("View all")} onAction={() => router.push("/shops")} />
+        <SectionHeader title={t("🛍️ Start shopping")} subtitle={t("Choose your area, then shop by shop or from Kadai Veedhi")} />
         <View style={{ gap: 10 }}>
           <LocationBar />
-          <NearbyShops limit={3} />
+          <StartShopping />
         </View>
       </View>
 

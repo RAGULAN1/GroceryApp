@@ -13,7 +13,7 @@ import { orderCopyText, whatsappLink } from "../lib/orderText";
 /** Shown after an order is placed: /order-confirmed?id=...&total=...&slot=...&payment=... */
 export default function OrderConfirmedScreen() {
   const router = useRouter();
-  const { id = "", total, slot, payment, items, name } = useLocalSearchParams();
+  const { id = "", total, slot, payment, items, name, parts } = useLocalSearchParams();
   const orderNo = String(id).slice(-6).toUpperCase();
   const settings = useStoreSettings();
   const { t } = useLang();
@@ -49,6 +49,7 @@ export default function OrderConfirmedScreen() {
 
         <View style={styles.card}>
           {orderNo ? <Row label={t("Order number")} value={`#${orderNo}`} bold /> : null}
+          {Number(parts) > 1 ? <Row label={t("Shops")} value={t("{n} shops - Kadai Veedhi delivers all together", { n: String(parts) })} /> : null}
           {items ? <Row label={t("Items")} value={String(items)} /> : null}
           {total ? <Row label={t("Total to pay")} value={formatPrice(total)} bold /> : null}
           {slot ? <Row label={t("Delivery slot")} value={String(slot)} /> : null}

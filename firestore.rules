@@ -66,7 +66,9 @@ service cloud.firestore {
                         && resource.data.get('shopId', '') == request.auth.uid
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt'])
                         && request.resource.data.status in ['Placed', 'Processing', 'Out for Delivery', 'Delivered', 'Cancelled']
-                        && request.resource.data.get('deliveryBy', 'self') in ['self', 'kadai'])
+                        && request.resource.data.get('deliveryBy', 'self') in ['self', 'kadai']
+                        // orders placed through Kadai Veedhi's all-products list are always delivered by Kadai Veedhi
+                        && (resource.data.get('mode', 'shop') != 'products' || request.resource.data.get('deliveryBy', 'kadai') == 'kadai'))
                     // the customer may cancel their own order while it is still "Placed"
                     || (signedIn()
                         && resource.data.userId == request.auth.uid

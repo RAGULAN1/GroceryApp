@@ -3,13 +3,14 @@ import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, Vie
 import { showAlert } from "../../lib/alert";
 import { DELIVERY_MODES, SHOP_STATUS, deleteShop, fetchAllShops, setShopStatus } from "../../lib/shops";
 import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
+import ShopSales from "./ShopSales";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 
 /** Admin -> 🏪 Shops (owner only): partner shops that applied on /sell - approve, reject, block. */
-export default function ShopsManager() {
+export default function ShopsManager({ orders = [] }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [show, setShow] = useState("pending");
@@ -162,6 +163,8 @@ export default function ShopsManager() {
           </View>
         );
       })}
+
+      <ShopSales orders={orders} shops={list} onShopChanged={(saved) => setList((l) => l.map((x) => (x.id === saved.id ? saved : x)))} />
     </View>
   );
 }

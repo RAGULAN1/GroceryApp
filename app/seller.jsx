@@ -201,7 +201,16 @@ function OrdersTab({ shop }) {
               </Text>
             </View>
 
-            {live ? (
+            {o.riderName ? (
+              <Text style={styles.line}>
+                🛵 Kadai Veedhi delivery person: {o.riderName} · {o.riderPhone}
+              </Text>
+            ) : null}
+            {o.mode === "products" ? (
+              <Text style={styles.hint}>
+                🚚 Ordered through Kadai Veedhi (all products){o.groupId ? " together with other shops" : ""} - Kadai Veedhi picks up and delivers. Please pack it.
+              </Text>
+            ) : live ? (
               <>
                 <Text style={styles.label}>Who delivers this order?</Text>
                 <View style={styles.chips}>

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { PRICES, SORTS, filterAndSort } from "../../lib/productFilters";
-import { useCatalog } from "../../lib/catalog";
+import { useMarketCatalog } from "../../lib/market";
 import { useLang } from "../../lib/i18n";
 import { CATEGORIES } from "../../lib/products";
 import { brandOf } from "../../lib/brands";
@@ -27,7 +27,8 @@ export default function ProductBrowser({ category, onCategoryChange, query = "",
   const [onOffer, setOnOffer] = useState(false);
   const ratings = useAllRatings();
   const selected = category || "All";
-  const products = useCatalog();
+  // Kadai Veedhi's products + products of shops near the customer's chosen area (lib/market.js)
+  const products = useMarketCatalog();
   const { t, catName, lang } = useLang();
 
   const base = useMemo(() => {

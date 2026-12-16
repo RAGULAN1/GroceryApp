@@ -7,7 +7,9 @@ import { useLang } from "../lib/i18n";
 
 export default function SearchScreen() {
   const params = useLocalSearchParams();
-  const [query, setQuery] = useState(typeof params.q === "string" ? params.q : "");
+  // Starts empty like the pre-built page (no ?q= there) - the effect below fills it in after loading,
+  // otherwise React reports a "hydration" mismatch.
+  const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState(query);
   const [category, setCategory] = useState("All");
   const timer = useRef(null);

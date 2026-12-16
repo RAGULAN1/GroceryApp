@@ -446,6 +446,20 @@ const TA = {
   "Out for Delivery": "டெலிவரிக்கு புறப்பட்டது",
   Delivered: "டெலிவரி ஆனது",
   Cancelled: "ரத்து செய்யப்பட்டது",
+  // Start shopping: by shop or Kadai Veedhi (all products)
+  "How do you want to shop?": "எப்படி வாங்க விரும்புகிறீர்கள்?",
+  "By shop": "கடை வாரியாக",
+  "Pick one shop near you and buy from it.": "அருகிலுள்ள ஒரு கடையைத் தேர்வு செய்து வாங்குங்கள்.",
+  "Delivered by the shop's delivery boy or Kadai Veedhi": "கடையின் டெலிவரி பையன் அல்லது கடை வீதி டெலிவரி செய்யும்",
+  "Kadai Veedhi - all products": "கடை வீதி - அனைத்துப் பொருட்களும்",
+  "Our products and products from all shops near you, in one place.": "எங்கள் பொருட்களும் அருகிலுள்ள எல்லாக் கடைகளின் பொருட்களும் ஒரே இடத்தில்.",
+  "Kadai Veedhi collects and delivers": "கடை வீதி சேகரித்து டெலிவரி செய்யும்",
+  "🛍️ Start shopping": "🛍️ வாங்கத் தொடங்குங்கள்",
+  "Choose your area, then shop by shop or from Kadai Veedhi": "உங்கள் பகுதியைத் தேர்வு செய்து, கடை வாரியாக அல்லது கடை வீதியில் வாங்குங்கள்",
+  "Items from different shops - Kadai Veedhi collects them and delivers everything together.":
+    "வெவ்வேறு கடைகளின் பொருட்கள் - கடை வீதி அனைத்தையும் சேகரித்து ஒன்றாக டெலிவரி செய்யும்.",
+  "{n} shops - Kadai Veedhi delivers all together": "{n} கடைகள் - கடை வீதி அனைத்தையும் ஒன்றாக டெலிவரி செய்யும்",
+  Shops: "கடைகள்",
   // Sell on Kadai Veedhi (/sell)
   "Sell on Kadai Veedhi": "கடை வீதியில் விற்பனை செய்யுங்கள்",
   "For grocery shop owners": "மளிகைக் கடை உரிமையாளர்களுக்கு",

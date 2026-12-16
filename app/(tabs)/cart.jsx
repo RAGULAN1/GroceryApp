@@ -94,8 +94,13 @@ export default function CartScreen() {
           <Text style={styles.shopBarLink}>{t("Add more")} ›</Text>
         </Pressable>
       ) : null}
+      {orderShop.mixed ? (
+        <Text nativeID="cart-mixed" style={styles.shopMixed}>🚚 {t("Items from different shops - Kadai Veedhi collects them and delivers everything together.")}</Text>
+      ) : null}
       {orderShop.unavailable || orderShop.closed ? (
-        <Text style={styles.shopWarn}>⚠️ {t("{shop} is not taking orders right now. Please try again later or order from another shop.", { shop: orderShop.shopName || t("This shop") })}</Text>
+        <Text style={styles.shopWarn}>
+          ⚠️ {t("{shop} is not taking orders right now. Please try again later or order from another shop.", { shop: (orderShop.notTakingNames.length ? orderShop.notTakingNames.join(", ") : orderShop.shopName) || t("This shop") })}
+        </Text>
       ) : null}
 
       <View style={[styles.layout, isWide && styles.layoutWide]}>
@@ -126,6 +131,7 @@ export default function CartScreen() {
                   <Text style={styles.itemUnit}>
                     {item.unit} · {t("{price} each", { price: formatPrice(price) })}
                   </Text>
+                  {orderShop.mixed && item.shopId ? <Text style={styles.itemShop}>🏪 {item.shopName}</Text> : null}
                   <View style={styles.itemPriceRow}>
                     <Text style={styles.itemPrice}>{formatPrice(price * item.qty)}</Text>
                     {mrp > price && <Text style={styles.itemMrp}>{formatPrice(mrp * item.qty)}</Text>}
@@ -159,6 +165,8 @@ const styles = StyleSheet.create({
   shopBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#F6FAF3", borderWidth: 1, borderColor: COLORS.green, borderRadius: 10, padding: 10, marginTop: 8 },
   shopBarText: { color: COLORS.text },
   shopBarLink: { color: COLORS.terracotta, fontWeight: "800" },
+  shopMixed: { backgroundColor: "#E8F1E4", color: COLORS.green, padding: 10, borderRadius: 10, marginTop: 8, fontWeight: "600" },
+  itemShop: { color: "#004085", fontSize: 12, marginTop: 2 },
   shopWarn: { backgroundColor: "#FFF3CD", color: "#856404", padding: 10, borderRadius: 10, marginTop: 8 },
   title: { fontSize: 28, fontWeight: "800", color: COLORS.text },
   sub: { fontSize: 14, color: COLORS.muted, marginBottom: 16 },
