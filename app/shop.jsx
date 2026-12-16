@@ -7,7 +7,7 @@ import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import { useLang } from "../lib/i18n";
 import { useMyLocation } from "../lib/location";
-import { DELIVERY_MODES, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
+import { DELIVERY_MODES, isShopOpen, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
 
 /** /shop?id=<shopId> - one partner shop and its products. */
 export default function ShopScreen() {
@@ -57,7 +57,7 @@ export default function ShopScreen() {
       </View>
     );
   else {
-    const closed = shop.open === false;
+    const closed = !isShopOpen(shop);
     const notHere = loc && !shopDeliversTo(shop, loc.district, loc.area);
     const fee = Number(shop.deliveryFee === "" || shop.deliveryFee == null ? 30 : shop.deliveryFee);
     body = (

@@ -24,6 +24,8 @@ import ComboManager from "../components/admin/ComboManager";
 import StaffManager from "../components/admin/StaffManager";
 import ShopsManager from "../components/admin/ShopsManager";
 import PickupsPanel from "../components/admin/PickupsPanel";
+import NotifyPanel from "../components/admin/NotifyPanel";
+import { pushOrderStatus } from "../lib/push";
 import BackButton from "../components/store/BackButton";
 import { FChip, FRow, FSearch, FilterPanel } from "../components/admin/AdminFilters";
 import { STAFF_PERMS, accessOf, fetchMyStaffRecord } from "../lib/staff";
@@ -313,7 +315,7 @@ export default function AdminScreen() {
           body: JSON.stringify({ fields: { status: { stringValue: newStatus } } }),
         }
       );
-      if (res.ok) { showAlert("Updated!", `Status: ${newStatus}`); fetchOrders(); }
+      if (res.ok) { pushOrderStatus(orderPath); showAlert("Updated!", `Status: ${newStatus}`); fetchOrders(); }
     } catch { showAlert("Error", "Failed!"); }
   };
 
@@ -1796,6 +1798,7 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "prices" && <PriceEditor products={allProducts} onSaved={fetchAdminProducts} readOnly={!canEdit} />}
           {canSee(activeTab) && activeTab === "combos" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {isOwner ? <NotifyPanel /> : null}
               <ComboManager products={allProducts} canEdit={canEdit} canDelete={canDelete} />
             </ScrollView>
           )}

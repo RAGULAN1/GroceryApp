@@ -1,3 +1,4 @@
+import PushOptIn from "../../components/store/PushOptIn";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -275,6 +276,7 @@ export default function AccountScreen() {
               {orders.length > 3 ? <SearchBox value={orderSearch} onChange={setOrderSearch} placeholder={t("Search by order number, e.g. 4F2A9C")} /> : null}
             </View>
           ) : null}
+          {orders.length > 0 ? <PushOptIn style={{ marginBottom: 12 }} /> : null}
           {orders.length > 0 && shownOrders.length === 0 ? (
             <Text style={[styles.emptySub, { textAlign: "center", paddingVertical: 24 }]}>{t("No orders match this filter.")}</Text>
           ) : null}

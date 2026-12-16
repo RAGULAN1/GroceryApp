@@ -460,6 +460,12 @@ const TA = {
     "வெவ்வேறு கடைகளின் பொருட்கள் - கடை வீதி அனைத்தையும் சேகரித்து ஒன்றாக டெலிவரி செய்யும்.",
   "{n} shops - Kadai Veedhi delivers all together": "{n} கடைகள் - கடை வீதி அனைத்தையும் ஒன்றாக டெலிவரி செய்யும்",
   Shops: "கடைகள்",
+  // Notifications (customers)
+  "Get a notification when your order is packed, on the way and delivered - and our best offers.":
+    "உங்கள் ஆர்டர் பேக் ஆகும்போது, புறப்படும்போது, டெலிவரி ஆகும்போது அறிவிப்பு பெறுங்கள் - எங்கள் சிறந்த சலுகைகளும்.",
+  "Notifications are on - we will tell you when your order is packed, on the way and delivered, and send you offers.":
+    "அறிவிப்புகள் இயக்கத்தில் உள்ளன - உங்கள் ஆர்டர் நிலை மற்றும் சலுகைகளைத் தெரிவிப்போம்.",
+  "Turn on notifications": "அறிவிப்புகளை இயக்கவும்",
   // Sell on Kadai Veedhi (/sell)
   "Sell on Kadai Veedhi": "கடை வீதியில் விற்பனை செய்யுங்கள்",
   "For grocery shop owners": "மளிகைக் கடை உரிமையாளர்களுக்கு",

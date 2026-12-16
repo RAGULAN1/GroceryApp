@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
+import { pushOrderStatus } from "../../lib/push";
 import { FIREBASE_API_KEY, authFetch } from "../../lib/session";
 import { fetchAllShops } from "../../lib/shops";
 import { saveStoreSettings, useStoreSettings } from "../../lib/storeSettings";
@@ -60,6 +61,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error?.message || `Error ${res.status}`);
       setLocal((l) => ({ ...l, [o.name]: { ...(l[o.name] || {}), ...body } }));
+      if (fields.status) pushOrderStatus(o.name); // tell the customer
     } catch (e) {
       showAlert("Could not update", e.message);
     } finally {

@@ -2,6 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import PushOptIn from "../components/store/PushOptIn";
+import { useHydrated } from "../hooks/use-store-layout";
 import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
@@ -13,7 +15,11 @@ import { orderCopyText, whatsappLink } from "../lib/orderText";
 /** Shown after an order is placed: /order-confirmed?id=...&total=...&slot=...&payment=... */
 export default function OrderConfirmedScreen() {
   const router = useRouter();
-  const { id = "", total, slot, payment, items, name, parts } = useLocalSearchParams();
+  const params = useLocalSearchParams();
+  // The pre-built page has no ?id=... - use the address only after loading, so React does not
+  // report a "hydration" mismatch.
+  const hydrated = useHydrated();
+  const { id = "", total, slot, payment, items, name, parts } = hydrated ? params : {};
   const orderNo = String(id).slice(-6).toUpperCase();
   const settings = useStoreSettings();
   const { t } = useLang();
@@ -56,6 +62,7 @@ export default function OrderConfirmedScreen() {
           {paymentLabel ? <Row label={t("Payment")} value={t(String(paymentLabel))} /> : null}
         </View>
 
+        <PushOptIn style={{ marginTop: 14, width: "100%" }} />
         <Text style={styles.note}>{t("You can follow your order status anytime under My Orders.")}</Text>
 
         <View style={styles.buttons}>

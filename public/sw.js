@@ -35,3 +35,24 @@ self.addEventListener("notificationclick", (e) => {
     }),
   );
 });
+
+// Notifications from our push sender (push-worker/) - they arrive even when the app is closed.
+self.addEventListener("push", (e) => {
+  let m = {};
+  try {
+    m = e.data ? e.data.json() : {};
+  } catch (err) {
+    m = { title: "Kadai Veedhi", body: e.data ? e.data.text() : "" };
+  }
+  e.waitUntil(
+    self.registration.showNotification(m.title || "Kadai Veedhi", {
+      body: m.body || "",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: m.tag || "kv",
+      renotify: true,
+      vibrate: [300, 150, 300, 150, 300],
+      data: { url: m.url || "/" },
+    }),
+  );
+});

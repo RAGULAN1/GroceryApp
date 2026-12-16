@@ -46,3 +46,5 @@ app-example
 .firebase/
 firebase-debug.log
 firestore-debug.log
+push-worker/.dev.vars
+push-worker/.wrangler/

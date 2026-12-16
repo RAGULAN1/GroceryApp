@@ -17,6 +17,7 @@ import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import SelectBox from "../components/store/SelectBox";
 import { partsOf, useOrderShop } from "../lib/orderShop";
+import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
@@ -361,6 +362,8 @@ export default function CheckoutScreen() {
           savedAddresses,
         ).catch(() => {});
         const orderId = createdIds[0] || "";
+        // phone notifications to the shop(s), the owner and the customer (free push sender; never blocks)
+        pushOrderPlaced(createdIds);
         const itemCount = cartCount;
         // Kept for the "order copy on WhatsApp" button on the next page.
         await AsyncStorage.setItem(

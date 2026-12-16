@@ -59,7 +59,10 @@ service cloud.firestore {
                     && (!('shopId' in request.resource.data)
                         || (exists(/databases/$(database)/documents/shops/$(request.resource.data.shopId))
                             && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.status == 'approved'
-                            && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.get('open', true) != false));
+                            && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.get('open', true) != false
+                            // closes by itself at its closing time (openUntilMs, set when the shop taps "Open shop")
+                            && (get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.get('openUntilMs', 0) == 0
+                                || request.time.toMillis() < get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.get('openUntilMs', 0))));
       allow update: if isAdmin() || staffCan('orders', 'edit')
                     // the partner shop moves its own order along and chooses who delivers
                     || (signedIn()
@@ -181,7 +184,7 @@ service cloud.firestore {
     function shopOwnerFields() {
       return ['shopName', 'ownerName', 'mobile', 'email', 'address', 'district', 'area', 'pincode',
               'fssai', 'gstin', 'about', 'defaultDelivery', 'deliveryAreas', 'open', 'updatedAt',
-              'deliveryFee', 'freeDeliveryAbove', 'minOrder', 'deliveryTime'];
+              'deliveryFee', 'freeDeliveryAbove', 'minOrder', 'deliveryTime', 'openUntilMs', 'closeAt'];
     }
     match /shops/{shopId} {
       allow read: if resource.data.status == 'approved'

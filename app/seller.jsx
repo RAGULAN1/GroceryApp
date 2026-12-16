@@ -13,7 +13,8 @@ import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { photoFor, useCatalog } from "../lib/catalog";
 import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
-import { alertsBlocked, alertsOn, alertsSupported, enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
+import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
+import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { formatPrice, parsePrice } from "../lib/price";
 import { CATEGORIES } from "../lib/products";
 import {
@@ -25,6 +26,11 @@ import {
   fetchShopOrders,
   saveListing,
   saveListingPhoto,
+  CLOSE_TIMES,
+  DEFAULT_CLOSE_AT,
+  isShopOpen,
+  openUntilFor,
+  timeLabel,
   shopAreas,
   updateMyShop,
   updateShopOrder,
@@ -86,11 +92,8 @@ export default function SellerScreen() {
             <Text style={styles.headTitle}>{shop.shopName}</Text>
             <Text style={styles.headSmall}>📍 {[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
           </View>
-          <View style={[styles.openPill, { backgroundColor: shop.open === false ? "#F8D7DA" : "#D4EDDA" }]}>
-            <Text style={{ fontWeight: "800", color: shop.open === false ? "#721C24" : "#155724" }}>{shop.open === false ? "🔒 Closed" : "🟢 Open"}</Text>
-          </View>
         </View>
-        <AlertBar />
+        <OpenCloseBar shop={shop} onSaved={setShop} />
         <View style={styles.tabs}>
           {TABS.map(([k, l]) => (
             <Pressable key={k} nativeID={`seller-tab-${k}`} onPress={() => setTab(k)} style={[styles.tab, tab === k && styles.tabOn]}>
@@ -146,7 +149,8 @@ function useShopOrderFeed(shopId) {
         if (fresh.length) {
           ring();
           const o = fresh[0];
-          notify(
+          if (!pushOnFor("shop"))
+            notify(
             fresh.length > 1 ? `🆕 ${fresh.length} new orders` : `🆕 New order #${o.id.slice(-6).toUpperCase()}`,
             fresh.length > 1 ? "Open Kadai Veedhi to see them." : `${o.name} · ₹${o.total} · ${o.items.length} ${o.items.length === 1 ? "item" : "items"} · ${o.selectedSlot}`,
           );
@@ -178,32 +182,87 @@ function useShopOrderFeed(shopId) {
   return { orders, setOrders, error, load };
 }
 
-/** "🔔 Order alerts" switch: asks permission for notifications and tests the sound. */
-function AlertBar() {
-  const [on, setOn] = useState(false);
-  const [blocked, setBlocked] = useState(false);
+/**
+ * Big "Open shop" / "Close shop" button. Opening also turns on new-order notifications on this phone
+ * (they arrive even when the app is closed). The shop closes by itself at its closing time (default 8 PM).
+ */
+function OpenCloseBar({ shop, onSaved }) {
+  const [busy, setBusy] = useState(false);
+  const [pushOn, setPushOn] = useState(false);
+  const [note, setNote] = useState("");
+  const [, tick] = useState(0);
+  const open = isShopOpen(shop);
   useEffect(() => {
-    setOn(alertsOn());
-    setBlocked(alertsBlocked());
+    setPushOn(pushOnFor("shop"));
+    const t = setInterval(() => tick((n) => n + 1), 60000); // shows "Closed" by itself at closing time
+    return () => clearInterval(t);
   }, []);
-  if (!alertsSupported()) return null;
-  const turnOn = async () => {
-    const ok = await enableAlerts();
-    setOn(ok);
-    setBlocked(alertsBlocked());
-    ring();
-    if (ok) notify("🔔 Order alerts are on", "You will hear a ring and see a notification for each new order.");
+
+  const turnOnAlerts = async () => {
+    try {
+      await enableAlerts(); // unlocks the ring sound for when the app is open
+      await enablePush("shop");
+      setPushOn(true);
+      setNote("");
+    } catch (e) {
+      setNote(e.message);
+    }
   };
+  const openShop = async () => {
+    setBusy(true);
+    try {
+      onSaved(await updateMyShop({ open: true, openUntilMs: openUntilFor(shop.closeAt || DEFAULT_CLOSE_AT) }));
+      await turnOnAlerts();
+    } catch (e) {
+      showAlert("Could not open the shop", e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const closeShop = () =>
+    showAlert("Close the shop now?", "Customers cannot order until you tap Open shop again.", [
+      { text: "No", style: "cancel" },
+      {
+        text: "Close",
+        onPress: async () => {
+          setBusy(true);
+          try {
+            onSaved(await updateMyShop({ open: false, openUntilMs: 0 }));
+          } catch (e) {
+            showAlert("Could not close the shop", e.message);
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    ]);
+
   return (
-    <View style={[styles.alertBar, on && { backgroundColor: "#E8F1E4", borderColor: "#7FB27F" }]} nativeID="alert-bar">
-      <Text style={styles.alertText}>
-        {on
-          ? "🔔 Order alerts are ON. Keep this page or the Kadai Veedhi app open (it can be in the background) - each new order rings and shows a notification."
-          : blocked
-            ? "🔕 Notifications are blocked for this site. Allow them in the browser settings (🔒 next to the address), then tap Turn on."
-            : "🔕 Turn on order alerts so your phone rings when a new order comes."}
-      </Text>
-      <Btn solid={!on} nativeID="alerts-on" label={on ? "🔊 Test sound" : "🔔 Turn on alerts"} onPress={turnOn} />
+    <View style={[styles.openBar, open ? styles.openBarOn : styles.openBarOff]} nativeID="open-bar">
+      <View style={{ flex: 1, minWidth: 220, gap: 3 }}>
+        <Text style={styles.openTitle}>{open ? "🟢 Shop is OPEN" : "🔴 Shop is CLOSED"}</Text>
+        <Text style={styles.openText}>
+          {open
+            ? `Taking orders until ${new Date(Number(shop.openUntilMs) || openUntilFor(shop.closeAt)).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })} - it closes by itself, or tap Close shop.`
+            : `Tap Open shop to start taking orders today. It closes by itself at ${timeLabel(shop.closeAt)}.`}
+        </Text>
+        {open ? (
+          <Text style={styles.openText}>
+            {pushOn ? "🔔 New-order notifications are ON on this phone - even when the app is closed." : "🔕 Notifications are not on for this phone."}
+          </Text>
+        ) : null}
+        {note ? <Text style={[styles.openText, { color: COLORS.danger }]}>{note}</Text> : null}
+      </View>
+      <View style={{ gap: 8 }}>
+        {open ? (
+          <>
+            {!pushOn ? <Btn solid nativeID="alerts-on" label="🔔 Turn on notifications" onPress={turnOnAlerts} /> : <Btn nativeID="alerts-test" label="🔊 Test sound" onPress={ring} />}
+            <Btn danger busy={busy} nativeID="close-shop" label="🔴 Close shop" onPress={closeShop} />
+          </>
+        ) : (
+          <Btn solid busy={busy} nativeID="open-shop" label="🟢 Open shop" onPress={openShop} />
+        )}
+      </View>
     </View>
   );
 }
@@ -220,6 +279,7 @@ function OrdersTab({ shop, feed }) {
       setBusy(o.id);
       try {
         await updateShopOrder(o.path, changes);
+        if (changes.status) pushOrderStatus(o.id);
         setOrders((list) => list.map((x) => (x.id === o.id ? { ...x, ...changes } : x)));
       } catch (e) {
         showAlert("Could not update", e.message);
@@ -554,7 +614,7 @@ function ShopTab({ shop, onSaved }) {
   const { isWide } = useStoreLayout();
   const router = useRouter();
   const [f, setF] = useState(() => ({
-    open: shop.open !== false,
+    closeAt: shop.closeAt || DEFAULT_CLOSE_AT,
     defaultDelivery: shop.defaultDelivery || "self",
     deliveryFee: shop.deliveryFee ?? "30",
     freeDeliveryAbove: shop.freeDeliveryAbove ?? "",
@@ -588,12 +648,16 @@ function ShopTab({ shop, onSaved }) {
 
   return (
     <View style={{ gap: 14 }}>
-      <View style={[styles.card, styles.rowBetween]}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.h2}>{f.open ? "🟢 Shop is open" : "🔒 Shop is closed"}</Text>
-          <Text style={styles.hint}>When closed, customers can see your shop but cannot order.</Text>
+      <View style={[styles.card, { gap: 8 }]}>
+        <Text style={styles.h2}>🕗 Closing time</Text>
+        <Text style={styles.hint}>After you tap Open shop, the shop closes by itself at this time every day.</Text>
+        <View style={styles.chips}>
+          {CLOSE_TIMES.map((tm) => (
+            <Pressable key={tm} nativeID={`close-${tm}`} onPress={() => set("closeAt")(tm)} style={[styles.chip, f.closeAt === tm && styles.chipOn]}>
+              <Text style={[styles.chipText, f.closeAt === tm && { color: "#fff" }]}>{timeLabel(tm)}</Text>
+            </Pressable>
+          ))}
         </View>
-        <Switch nativeID="shop-open" value={f.open} onValueChange={(v) => { set("open")(v); save({ open: v }); }} trackColor={{ true: "#7FB27F" }} thumbColor={f.open ? COLORS.green : "#ccc"} />
       </View>
 
       <View style={[styles.card, { gap: 10 }]}>
@@ -694,6 +758,11 @@ const styles = StyleSheet.create({
   priceLabel: { color: COLORS.muted, fontSize: 13 },
   priceInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, width: 80, fontSize: 15, color: COLORS.text },
   added: { color: "#155724", fontWeight: "800" },
+  openBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, borderRadius: 14, borderWidth: 2, padding: 14 },
+  openBarOn: { backgroundColor: "#E8F5E9", borderColor: "#4CAF50" },
+  openBarOff: { backgroundColor: "#FDECEA", borderColor: "#E57373" },
+  openTitle: { fontSize: 18, fontWeight: "800", color: COLORS.text },
+  openText: { color: COLORS.text, lineHeight: 19 },
   alertBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, backgroundColor: "#FFF3CD", borderWidth: 1, borderColor: "#F0D78C", borderRadius: 12, padding: 12 },
   alertText: { flex: 1, minWidth: 220, color: COLORS.text, lineHeight: 19 },
   photoLink: { color: COLORS.terracotta, fontWeight: "700", fontSize: 12 },
