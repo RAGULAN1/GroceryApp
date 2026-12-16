@@ -33,6 +33,9 @@ import { mergeCatalog, parseAdminDoc, photoFor, refreshCatalog } from "../lib/ca
 import { pickPhotoWeb, removeProductPhoto, saveProductPhoto, useProductPhoto } from "../lib/customImages";
 import { CATEGORIES } from "../lib/products";
 import { orderCopyText, whatsappLink } from "../lib/orderText";
+import { orderBill, printBill, shopHeader } from "../lib/billPrint";
+import { useStoreSettings } from "../lib/storeSettings";
+import { SITE_URL } from "../constants/store";
 import { Image } from "expo-image";
 
 // Product photo in the admin Product Details screen (uploaded photo, built-in photo, or the emoji).
@@ -55,6 +58,7 @@ const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/dat
 export default function AdminScreen() {
   const router = useRouter();
   const [orders, setOrders] = useState([]);
+  const storeSettings = useStoreSettings(); // shop details for bills
   const [adminProducts, setAdminProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [productRatings, setProductRatings] = useState([]);
@@ -943,6 +947,20 @@ export default function AdminScreen() {
                         <Text style={[styles.orderLinkText, { color: "#1FA855" }]}>💬 WhatsApp copy</Text>
                       </TouchableOpacity>
                     ) : null}
+                    <TouchableOpacity
+                      nativeID={`admin-bill-${order.name.split("/").pop()}`}
+                      style={[styles.orderLinkBtn, { borderColor: "#1A2E1A" }]}
+                      onPress={() => {
+                        let items = [];
+                        try { items = JSON.parse(fields.items?.stringValue || "[]"); } catch {}
+                        const val = (k) => fields[k]?.stringValue ?? fields[k]?.integerValue ?? "";
+                        // partner shop's order: its name on the bill; Kadai Veedhi's own: the store details
+                        const header = val("shopId") ? { name: val("shopName"), link: `${SITE_URL}/shop?id=${val("shopId")}` } : shopHeader(null, storeSettings);
+                        printBill(orderBill({ id: order.name.split("/").pop(), name: val("name"), phone: val("phone"), address: val("address"), items, total: val("total"), deliveryFee: val("deliveryFee"), paymentMethod: val("paymentMethod"), createdAt: val("createdAt"), status: val("status"), selectedSlot: val("selectedSlot") }, header));
+                      }}
+                    >
+                      <Text style={[styles.orderLinkText, { color: "#1A2E1A" }]}>🧾 Bill</Text>
+                    </TouchableOpacity>
                     {fields.location?.stringValue ? (
                       <TouchableOpacity
                         style={[styles.orderLinkBtn, { borderColor: "#1A73E8" }]}

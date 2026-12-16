@@ -207,7 +207,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
             <View style={styles.wrapRow}>
               {busy === o.name ? <ActivityIndicator color={GREEN} /> : null}
               {riderPhone ? (
-                <Pressable style={styles.btn} onPress={() => Linking.openURL(`https://wa.me/91${riderPhone}?text=${encodeURIComponent(msg)}`)}>
+                <Pressable style={styles.btn} onPress={() => Linking.openURL(`https://api.whatsapp.com/send?phone=91${riderPhone}&text=${encodeURIComponent(msg)}`)}>
                   <Text style={styles.btnText}>💬 Send to delivery person</Text>
                 </Pressable>
               ) : null}

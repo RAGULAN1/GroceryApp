@@ -56,7 +56,7 @@ export default function ContactScreen() {
                   label="WhatsApp"
                   value={`+${wa}`}
                   action={t("Chat")}
-                  onPress={() => Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent(`Hi ${s.shopName}, `)}`)}
+                  onPress={() => Linking.openURL(`https://api.whatsapp.com/send?phone=${wa}&text=${encodeURIComponent(`Hi ${s.shopName}, `)}`)}
                 />
               ) : null}
               {s.email ? <Item icon="✉️" label={t("Email")} value={s.email} action={t("Email")} onPress={() => Linking.openURL(`mailto:${s.email}`)} /> : null}

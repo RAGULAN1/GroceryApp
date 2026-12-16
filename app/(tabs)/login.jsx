@@ -1,3 +1,5 @@
+import { orderBill, printBill, shopHeader } from "../../lib/billPrint";
+import { useStoreSettings } from "../../lib/storeSettings";
 import PushOptIn from "../../components/store/PushOptIn";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -6,7 +8,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Chip, ChipRow, SearchBox } from "../../components/store/FilterChips";
 import Seo from "../../components/store/Seo";
 import StorePage from "../../components/store/StorePage";
-import { COLORS } from "../../constants/store";
+import { COLORS, SITE_URL } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { showAlert } from "../../lib/alert";
 import { useLang } from "../../lib/i18n";
@@ -31,6 +33,7 @@ const STATUS_COLORS = {
 };
 
 export default function AccountScreen() {
+  const storeSettings = useStoreSettings(); // shop details for bills
   const router = useRouter();
   const { isWide } = useStoreLayout();
   const [user, setUser] = useState(null);
@@ -92,6 +95,8 @@ export default function AccountScreen() {
         deliveryFee: Number(d.fields?.deliveryFee?.integerValue || 0),
         paymentMethod: d.fields?.paymentMethod?.stringValue || "",
         shopName: d.fields?.shopName?.stringValue || "",
+        shopId: d.fields?.shopId?.stringValue || "",
+        phone: d.fields?.phone?.stringValue || "",
         items: (() => {
           try { return JSON.parse(d.fields?.items?.stringValue || "[]"); } catch { return []; }
         })(),
@@ -355,6 +360,15 @@ export default function AccountScreen() {
                         <Text style={styles.orderMeta}>{order.deliveryFee ? formatPrice(order.deliveryFee) : t("Free")}</Text>
                       </View>
                       {order.paymentMethod ? <Text style={styles.orderMeta}>💵 {t(order.paymentMethod)}</Text> : null}
+                      <Pressable
+                        nativeID={`my-bill-${order.id}`}
+                        onPress={() =>
+                          printBill(orderBill(order, order.shopId ? { name: order.shopName, link: `${SITE_URL}/shop?id=${order.shopId}` } : shopHeader(null, storeSettings)))
+                        }
+                        style={styles.billBtn}
+                      >
+                        <Text style={styles.billText}>🧾 {t("Bill / Save PDF")}</Text>
+                      </Pressable>
                       {order.status === "Placed" ? (
                         <Pressable onPress={() => cancelOrder(order)} style={styles.cancelBtn}>
                           <Text style={styles.cancelText}>{t("Cancel order")}</Text>
@@ -375,6 +389,8 @@ export default function AccountScreen() {
 }
 
 const styles = StyleSheet.create({
+  billBtn: { alignSelf: "flex-start", borderWidth: 1, borderColor: COLORS.green, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8, marginTop: 8 },
+  billText: { color: COLORS.green, fontWeight: "700" },
   layout: { gap: 20 },
   layoutWide: { flexDirection: "row", alignItems: "flex-start", gap: 28 },
   card: { backgroundColor: COLORS.white, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border, padding: 18 },

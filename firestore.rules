@@ -204,6 +204,24 @@ service cloud.firestore {
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopOwnerFields()));
       allow delete: if isAdmin();
 
+      // Counter bills (walk-in customers) - private to the shop: only the approved shop itself reads / writes.
+      // A bill is never deleted; it can only be cancelled (status "void").
+      function isApprovedOwner() {
+        return signedIn()
+          && request.auth.uid == shopId
+          && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved';
+      }
+      match /bills/{billId} {
+        allow read, create: if isApprovedOwner();
+        allow update: if isApprovedOwner()
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidedAt'])
+                      && request.resource.data.status == 'void';
+      }
+      // Bill number counter (shops/<shopId>/meta/counter)
+      match /meta/{docId} {
+        allow read, write: if isApprovedOwner();
+      }
+
       // A partner shop's own product photos ({ data: "data:image/jpeg;base64,..." }), same owners as products.
       match /images/{imageId} {
         allow read: if true;

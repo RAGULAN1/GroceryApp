@@ -3,6 +3,9 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
+import BillingTab from "../components/seller/BillingTab";
+import SalesTab from "../components/seller/SalesTab";
+import { orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { RESUME_EVENT } from "../components/store/AppRefresher";
 import { useLoggedIn } from "../components/store/LoginGate";
 import SelectBox from "../components/store/SelectBox";
@@ -38,6 +41,8 @@ import {
 
 const TABS = [
   ["orders", "📦 Orders"],
+  ["billing", "🧾 Billing"],
+  ["sales", "📊 Sales"],
   ["products", "🛍️ My products"],
   ["shop", "⚙️ Shop settings"],
 ];
@@ -105,6 +110,8 @@ export default function SellerScreen() {
           ))}
         </View>
         {tab === "orders" && <OrdersTab shop={shop} feed={feed} />}
+        {tab === "billing" && <BillingTab shop={shop} />}
+        {tab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
         {tab === "products" && <ProductsTab shop={shop} />}
         {tab === "shop" && <ShopTab shop={shop} onSaved={setShop} />}
       </>
@@ -365,8 +372,9 @@ function OrdersTab({ shop, feed }) {
             ) : null}
 
             <View style={styles.chips}>
+              <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop)))} />
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
-              {phone ? <Btn label="💬 WhatsApp" onPress={() => Linking.openURL(`https://wa.me/91${phone}?text=${encodeURIComponent(`Hi ${o.name}, about your ${shop.shopName} order #${o.id.slice(-6).toUpperCase()}: `)}`)} /> : null}
+              {phone ? <Btn label="💬 WhatsApp" onPress={() => Linking.openURL(`https://api.whatsapp.com/send?phone=91${phone}&text=${encodeURIComponent(`Hi ${o.name}, about your ${shop.shopName} order #${o.id.slice(-6).toUpperCase()}: `)}`)} /> : null}
               {o.location ? <Btn label="🗺️ Map" onPress={() => Linking.openURL(`https://www.openstreetmap.org/?mlat=${o.location.split(",")[0]}&mlon=${o.location.split(",")[1]}#map=17/${o.location.replace(",", "/")}`)} /> : null}
               {o.status === "Placed" ? <Btn solid busy={busy === o.id} label="✅ Accept & pack" onPress={() => change(o, { status: "Processing" })} /> : null}
               {o.status === "Processing" ? (

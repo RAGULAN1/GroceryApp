@@ -171,7 +171,7 @@ function ShopStatus({ shop, wa, onEdit }) {
         {wa ? (
           <Pressable
             style={styles.btnLight}
-            onPress={() => Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent(`Hi Kadai Veedhi, about my shop "${shop.shopName}": `)}`)}
+            onPress={() => Linking.openURL(`https://api.whatsapp.com/send?phone=${wa}&text=${encodeURIComponent(`Hi Kadai Veedhi, about my shop "${shop.shopName}": `)}`)}
           >
             <Text style={styles.btnLightText}>💬 {t("WhatsApp us")}</Text>
           </Pressable>

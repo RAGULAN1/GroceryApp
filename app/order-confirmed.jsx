@@ -84,7 +84,7 @@ export default function OrderConfirmedScreen() {
           {shopWhatsapp ? (
             <Pressable
               style={[styles.btn, styles.btnWhatsapp]}
-              onPress={() => Linking.openURL(`https://wa.me/${shopWhatsapp}?text=${whatsappText}`)}
+              onPress={() => Linking.openURL(`https://api.whatsapp.com/send?phone=${shopWhatsapp}&text=${whatsappText}`)}
             >
               <Text style={styles.btnPrimaryText}>{t("Message us on WhatsApp")}</Text>
             </Pressable>
