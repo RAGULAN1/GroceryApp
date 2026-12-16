@@ -21,3 +21,17 @@ self.addEventListener("fetch", (e) => {
   if (e.request.mode !== "navigate") return; // pictures, data, scripts: normal browser handling
   e.respondWith(fetch(e.request).catch(() => caches.match("/__offline")));
 });
+
+// Tapping a new-order notification opens (or brings back) the seller dashboard.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || "/seller";
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.includes(url) && "focus" in c) return c.focus();
+      }
+      return self.clients.openWindow(url);
+    }),
+  );
+});

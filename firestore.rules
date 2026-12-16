@@ -201,6 +201,18 @@ service cloud.firestore {
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopOwnerFields()));
       allow delete: if isAdmin();
 
+      // A partner shop's own product photos ({ data: "data:image/jpeg;base64,..." }), same owners as products.
+      match /images/{imageId} {
+        allow read: if true;
+        allow delete: if isAdmin() || (signedIn() && request.auth.uid == shopId);
+        allow create, update: if (isAdmin()
+                                  || (signedIn()
+                                      && request.auth.uid == shopId
+                                      && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved'))
+                              && request.resource.data.data is string
+                              && request.resource.data.data.size() < 950000;
+      }
+
       // A partner shop's products. Anyone can see them; only that approved shop (or the admin) changes them.
       match /products/{listingId} {
         allow read: if true;

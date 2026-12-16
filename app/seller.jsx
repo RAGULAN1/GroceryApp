@@ -1,8 +1,9 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
+import { RESUME_EVENT } from "../components/store/AppRefresher";
 import { useLoggedIn } from "../components/store/LoginGate";
 import SelectBox from "../components/store/SelectBox";
 import Seo from "../components/store/Seo";
@@ -11,6 +12,8 @@ import { COLORS } from "../constants/store";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { photoFor, useCatalog } from "../lib/catalog";
+import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
+import { alertsBlocked, alertsOn, alertsSupported, enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { formatPrice, parsePrice } from "../lib/price";
 import { CATEGORIES } from "../lib/products";
 import {
@@ -21,6 +24,7 @@ import {
   fetchMyShop,
   fetchShopOrders,
   saveListing,
+  saveListingPhoto,
   shopAreas,
   updateMyShop,
   updateShopOrder,
@@ -39,6 +43,8 @@ export default function SellerScreen() {
   const [shop, setShop] = useState(undefined);
   const [tab, setTab] = useState("orders");
   const [error, setError] = useState("");
+  const feed = useShopOrderFeed(shop?.status === "approved" ? shop.id : null);
+  const newCount = (feed.orders || []).filter((o) => o.status === "Placed").length;
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -84,14 +90,18 @@ export default function SellerScreen() {
             <Text style={{ fontWeight: "800", color: shop.open === false ? "#721C24" : "#155724" }}>{shop.open === false ? "🔒 Closed" : "🟢 Open"}</Text>
           </View>
         </View>
+        <AlertBar />
         <View style={styles.tabs}>
           {TABS.map(([k, l]) => (
             <Pressable key={k} nativeID={`seller-tab-${k}`} onPress={() => setTab(k)} style={[styles.tab, tab === k && styles.tabOn]}>
-              <Text style={[styles.tabText, tab === k && { color: "#fff" }]}>{l}</Text>
+              <Text style={[styles.tabText, tab === k && { color: "#fff" }]}>
+                {l}
+                {k === "orders" && newCount ? ` (${newCount} new)` : ""}
+              </Text>
             </Pressable>
           ))}
         </View>
-        {tab === "orders" && <OrdersTab shop={shop} />}
+        {tab === "orders" && <OrdersTab shop={shop} feed={feed} />}
         {tab === "products" && <ProductsTab shop={shop} />}
         {tab === "shop" && <ShopTab shop={shop} onSaved={setShop} />}
       </>
@@ -117,26 +127,91 @@ const FILTERS = [
 ];
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 
-function OrdersTab({ shop }) {
+/**
+ * Orders of the shop, checked every 30 seconds while the dashboard is open (any tab).
+ * A new order rings, vibrates and shows a phone notification (lib/orderAlerts.js).
+ */
+function useShopOrderFeed(shopId) {
   const [orders, setOrders] = useState(null);
   const [error, setError] = useState("");
-  const [show, setShow] = useState("Placed");
-  const [busy, setBusy] = useState("");
+  const seen = useRef(null); // ids already known (null until the first load)
 
   const load = useCallback(async () => {
+    if (!shopId) return;
     try {
       setError("");
-      setOrders(await fetchShopOrders(shop.id));
+      const list = await fetchShopOrders(shopId);
+      if (seen.current) {
+        const fresh = list.filter((o) => o.status === "Placed" && !seen.current.has(o.id));
+        if (fresh.length) {
+          ring();
+          const o = fresh[0];
+          notify(
+            fresh.length > 1 ? `🆕 ${fresh.length} new orders` : `🆕 New order #${o.id.slice(-6).toUpperCase()}`,
+            fresh.length > 1 ? "Open Kadai Veedhi to see them." : `${o.name} · ₹${o.total} · ${o.items.length} ${o.items.length === 1 ? "item" : "items"} · ${o.selectedSlot}`,
+          );
+        }
+      }
+      seen.current = new Set(list.map((o) => o.id));
+      setTitleCount(list.filter((o) => o.status === "Placed").length);
+      setOrders(list);
     } catch (e) {
       setError(e.message);
       setOrders((o) => o || []);
     }
-  }, [shop.id]);
+  }, [shopId]);
+
   useEffect(() => {
+    if (!shopId) return undefined;
     load();
-    const timer = setInterval(load, 60000); // new orders every minute
-    return () => clearInterval(timer);
-  }, [load]);
+    const timer = setInterval(load, 30000);
+    // check at once when the seller comes back to the app (see AppRefresher)
+    const again = () => load();
+    if (typeof window !== "undefined") window.addEventListener(RESUME_EVENT, again);
+    return () => {
+      clearInterval(timer);
+      if (typeof window !== "undefined") window.removeEventListener(RESUME_EVENT, again);
+      setTitleCount(0);
+    };
+  }, [shopId, load]);
+
+  return { orders, setOrders, error, load };
+}
+
+/** "🔔 Order alerts" switch: asks permission for notifications and tests the sound. */
+function AlertBar() {
+  const [on, setOn] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    setOn(alertsOn());
+    setBlocked(alertsBlocked());
+  }, []);
+  if (!alertsSupported()) return null;
+  const turnOn = async () => {
+    const ok = await enableAlerts();
+    setOn(ok);
+    setBlocked(alertsBlocked());
+    ring();
+    if (ok) notify("🔔 Order alerts are on", "You will hear a ring and see a notification for each new order.");
+  };
+  return (
+    <View style={[styles.alertBar, on && { backgroundColor: "#E8F1E4", borderColor: "#7FB27F" }]} nativeID="alert-bar">
+      <Text style={styles.alertText}>
+        {on
+          ? "🔔 Order alerts are ON. Keep this page or the Kadai Veedhi app open (it can be in the background) - each new order rings and shows a notification."
+          : blocked
+            ? "🔕 Notifications are blocked for this site. Allow them in the browser settings (🔒 next to the address), then tap Turn on."
+            : "🔕 Turn on order alerts so your phone rings when a new order comes."}
+      </Text>
+      <Btn solid={!on} nativeID="alerts-on" label={on ? "🔊 Test sound" : "🔔 Turn on alerts"} onPress={turnOn} />
+    </View>
+  );
+}
+
+function OrdersTab({ shop, feed }) {
+  const { orders, setOrders, error, load } = feed;
+  const [show, setShow] = useState("Placed");
+  const [busy, setBusy] = useState("");
 
   if (orders === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 30 }} />;
 
@@ -327,7 +402,7 @@ function ProductsTab({ shop }) {
         <>
           {list.length === 0 ? <Text style={styles.muted}>No products yet. Tap &quot;＋ Add from our list&quot; to add products with photos in one tap.</Text> : null}
           {mine.map((x) => (
-            <ListingRow key={x.id} item={x} busy={busy === x.id} onSave={save} onRemove={() => remove(x)} />
+            <ListingRow key={x.id} shopId={shop.id} item={x} busy={busy === x.id} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
           ))}
         </>
       ) : null}
@@ -341,15 +416,58 @@ function ProductsTab({ shop }) {
   );
 }
 
-function ListingRow({ item, busy, onSave, onRemove }) {
+function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
   const [price, setPrice] = useState(String(item.price || ""));
   const [mrp, setMrp] = useState(String(item.mrp || ""));
+  const [photoBusy, setPhotoBusy] = useState(false);
   const changed = price !== String(item.price || "") || mrp !== String(item.mrp || "");
-  const photo = item.productId ? photoFor({ id: item.productId }) : null;
+  // the shop's own photo if uploaded, else our catalogue photo, else the emoji
+  const photo = useProductPhoto({
+    id: item.productId || item.id,
+    productId: item.productId,
+    ...(item.imageV ? { photoPath: `shops/${shopId}/images`, photoId: item.id, imageV: item.imageV } : {}),
+  });
+  const hasOurPhoto = !!(item.productId && photoFor({ id: item.productId }));
   const bad = !(parsePrice(price) > 0);
+
+  const upload = async () => {
+    try {
+      const data = await pickPhotoWeb();
+      if (!data) return;
+      setPhotoBusy(true);
+      onPhoto(await saveListingPhoto(shopId, item, data));
+    } catch (e) {
+      showAlert("Could not add the photo", e.message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+  const useOurs = async () => {
+    setPhotoBusy(true);
+    try {
+      onPhoto(await saveListingPhoto(shopId, item, null));
+    } catch (e) {
+      showAlert("Could not change the photo", e.message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
   return (
     <View style={[styles.card, styles.prodRow, item.active === false && { opacity: 0.6 }]} nativeID={`listing-${item.id}`}>
-      <View style={styles.thumb}>{photo ? <Image source={photo} style={{ width: 52, height: 52, borderRadius: 8 }} /> : <Text style={{ fontSize: 28 }}>{item.emoji || "🛒"}</Text>}</View>
+      <View style={{ alignItems: "center", gap: 4 }}>
+        <View style={styles.thumb}>
+          {photoBusy ? <ActivityIndicator color={COLORS.green} /> : photo ? <Image source={photo} style={{ width: 52, height: 52, borderRadius: 8 }} /> : <Text style={{ fontSize: 28 }}>{item.emoji || "🛒"}</Text>}
+        </View>
+        <Pressable nativeID={`photo-${item.id}`} onPress={upload} disabled={photoBusy}>
+          <Text style={styles.photoLink}>📷 {item.imageV ? "Change" : "My photo"}</Text>
+        </Pressable>
+        {item.imageV ? (
+          <Pressable nativeID={`photo-reset-${item.id}`} onPress={useOurs} disabled={photoBusy}>
+            <Text style={styles.photoLink}>{hasOurPhoto ? "Use our photo" : "Remove"}</Text>
+          </Pressable>
+        ) : null}
+      </View>
       <View style={{ flex: 1, gap: 6, minWidth: 180 }}>
         <Text style={styles.prodName}>{item.name}</Text>
         <Text style={styles.muted2}>
@@ -576,6 +694,9 @@ const styles = StyleSheet.create({
   priceLabel: { color: COLORS.muted, fontSize: 13 },
   priceInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, width: 80, fontSize: 15, color: COLORS.text },
   added: { color: "#155724", fontWeight: "800" },
+  alertBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, backgroundColor: "#FFF3CD", borderWidth: 1, borderColor: "#F0D78C", borderRadius: 12, padding: 12 },
+  alertText: { flex: 1, minWidth: 220, color: COLORS.text, lineHeight: 19 },
+  photoLink: { color: COLORS.terracotta, fontWeight: "700", fontSize: 12 },
   toggle: { flexDirection: "row", alignItems: "center", gap: 6 },
   toggleText: { color: COLORS.text, fontSize: 13 },
   btn: { borderWidth: 1, borderColor: COLORS.green, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center", minWidth: 70 },
