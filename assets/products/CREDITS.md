@@ -118,11 +118,13 @@ resized/cropped to 600x600. Brand names and logos belong to their owners.
 | bv9.jpg | Tea Powder | Wikimedia Commons | CC BY-SA 3.0 | Patrick Kolencherry | https://commons.wikimedia.org/wiki/File:Ceylon_black_tea_leaves.jpg |
 | bv10.jpg | Horlicks | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8901030976063 |
 | ig1.jpg | India Gate Classic Basmati Rice | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/0690225303903 |
-| sk2.jpg | Sakthi Turmeric Powder | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8906002080014 |
-| sk3.jpg | Sakthi Coriander Powder | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8906002080243 |
-| sk4.jpg | Sakthi Sambar Powder | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8906002080311 |
 | ac5.jpg | Aachi Rasam Powder | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8906021122542 |
 | ac7.jpg | Aachi Garam Masala | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8906021121156 |
 | ac14.jpg | Aachi Lemon Pickle | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8906021129961 |
 | tn72.jpg | Aachi Garlic Pickle | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8904209300645 |
 | ac12.jpg | Aachi Idli Chilli Powder | Open Food Facts | CC BY-SA 3.0 | world.openfoodfacts.org contributors | https://world.openfoodfacts.org/product/8906021121729 |
+
+## Photos supplied by the shop owner
+
+Sakthi Masala product photos (`sk1`-`sk52` where present, and `cp10`) were supplied by the
+Kadai Veedhi owner (Sakthi Masala product images), cropped to 600x600 around the pack.
