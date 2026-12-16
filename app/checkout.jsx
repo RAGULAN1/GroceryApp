@@ -15,6 +15,8 @@ import MapPicker from "../components/store/MapPicker";
 import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
+import SelectBox from "../components/store/SelectBox";
+import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
 import { deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pincodesOf, slotsOf, useStoreSettings } from "../lib/storeSettings";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
@@ -37,13 +39,20 @@ export default function CheckoutScreen() {
   const [house, setHouse] = useState("");
   const [street, setStreet] = useState("");
   const [landmark, setLandmark] = useState("");
-  const address = [house.trim(), street.trim()].filter(Boolean).join(", ") + (landmark.trim() ? ` (Landmark: ${landmark.trim()})` : "");
+  // District -> Area (only when the shop has set delivery areas in Admin -> Store).
+  const [district, setDistrict] = useState("");
+  const [area, setArea] = useState("");
+  const address = [house.trim(), street.trim(), area, district].filter(Boolean).join(", ") + (landmark.trim() ? ` (Landmark: ${landmark.trim()})` : "");
   // Fields left empty when "Place order" was pressed - shown with a red border.
   const [missing, setMissing] = useState({});
   const [pinAsked, setPinAsked] = useState(false);
   const [pincode, setPincode] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("");
   const settings = useStoreSettings();
+  const areaMode = usesDeliveryAreas(settings);
+  const areaList = deliveryAreasOf(settings);
+  const districtNames = areaList.map((d) => d.district);
+  const areaNames = areaList.find((d) => d.district === district)?.areas || [];
   const { t, pName } = useLang();
   const slots = slotsOf(settings);
   const paymentMethods = paymentMethodsOf(settings);
@@ -78,6 +87,8 @@ export default function CheckoutScreen() {
     setHouse(addr.house || "");
     setStreet(addr.house || addr.street ? addr.street || "" : addr.address || "");
     setLandmark(addr.landmark || "");
+    setDistrict(addr.district || "");
+    setArea(addr.area || "");
     setMissing({});
     setPincode(addr.pincode || "");
     setLabel(addr.label || "Home");
@@ -114,6 +125,8 @@ export default function CheckoutScreen() {
     setHouse("");
     setStreet("");
     setLandmark("");
+    setDistrict("");
+    setArea("");
     setPincode("");
     setCoords(null);
     setLabel(savedAddresses.some((a) => a.label === "Home") ? "Work" : "Home");
@@ -141,6 +154,11 @@ export default function CheckoutScreen() {
 
   // From the map: exact point + (if the boxes are empty) the address OpenStreetMap found.
   const onMapConfirm = ({ lat, lng, address: found, pincode: pin }) => {
+    const match = findAreaInText(settings, found);
+    if (match && !area) {
+      setDistrict(match.district);
+      setArea(match.area);
+    }
     setShowMap(false);
     setCoords({ lat, lng });
     if (found && !street.trim()) setStreet(found);
@@ -185,14 +203,15 @@ export default function CheckoutScreen() {
       phone: cleanPhone.length !== 10 || !/^[6-9]/.test(cleanPhone),
       house: !house.trim(),
       street: !street.trim(),
+      ...(areaMode ? { district: !district, area: !area } : {}),
       pincode: !/^\d{6}$/.test(pincode.trim()),
       slot: !selectedSlot,
     };
     setMissing(need);
-    const labels = { name: t("Full name"), phone: t("Mobile number (10 digits)"), house: t("House / flat no."), street: t("Street & area"), pincode: t("Pincode (6 digits)"), slot: t("Delivery slot") };
+    const labels = { name: t("Full name"), phone: t("Mobile number (10 digits)"), house: t("House / flat no."), street: t("Street & area"), district: t("District"), area: t("Area"), pincode: t("Pincode (6 digits)"), slot: t("Delivery slot") };
     const missingList = Object.keys(need).filter((k) => need[k]);
     if (missingList.length) {
-      if (chosen && editingId !== chosen.id && (need.house || need.street || need.name || need.phone || need.pincode)) setEditingId(chosen.id);
+      if (chosen && editingId !== chosen.id && (need.house || need.street || need.name || need.phone || need.pincode || need.district || need.area)) setEditingId(chosen.id);
       showAlert(t("Please fill these"), missingList.map((k) => `• ${labels[k]}`).join("\n"));
       return;
     }
@@ -205,7 +224,12 @@ export default function CheckoutScreen() {
       ]);
       return;
     }
-    if (!deliversToPincode(settings, pincode)) {
+    if (areaMode && !deliversToArea(settings, district, area)) {
+      setMissing((m) => ({ ...m, area: true }));
+      showAlert(t("Please choose your area again"), t("We don't deliver to this area now. Please pick an area from the list."));
+      return;
+    }
+    if (!areaMode && !deliversToPincode(settings, pincode)) {
       showAlert("Sorry, we don't deliver there yet", `We currently deliver to pincodes: ${pincodesOf(settings).join(", ")}.`);
       return;
     }
@@ -245,6 +269,8 @@ export default function CheckoutScreen() {
           house: { stringValue: house.trim() },
           street: { stringValue: street.trim() },
           ...(landmark.trim() ? { landmark: { stringValue: landmark.trim() } } : {}),
+          ...(district ? { district: { stringValue: district } } : {}),
+          ...(area ? { area: { stringValue: area } } : {}),
           pincode: { stringValue: pincode.trim() },
           paymentMethod: { stringValue: paymentMethod },
           selectedSlot: { stringValue: selectedSlot },
@@ -280,6 +306,8 @@ export default function CheckoutScreen() {
             house: house.trim(),
             street: street.trim(),
             landmark: landmark.trim(),
+            district,
+            area,
             pincode: pincode.trim(),
             ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
           },
@@ -401,10 +429,52 @@ export default function CheckoutScreen() {
               <TextInput style={[styles.input, missing.house && styles.inputBad]} placeholder={t("e.g. 12B, 2nd floor")} placeholderTextColor="#aaa" value={house} onChangeText={(v) => { setHouse(v); setMissing((m) => ({ ...m, house: false })); }} />
             </View>
             <View style={{ flex: 2 }}>
-              <Text style={styles.label}>{t("Street & area *")}</Text>
+              <Text style={styles.label}>{t(areaMode ? "Street / colony *" : "Street & area *")}</Text>
               <TextInput style={[styles.input, missing.street && styles.inputBad]} placeholder={t("e.g. Gandhi Street, Anna Nagar")} placeholderTextColor="#aaa" value={street} onChangeText={(v) => { setStreet(v); setMissing((m) => ({ ...m, street: false })); }} />
             </View>
           </View>
+
+          {areaMode ? (
+            <View style={[styles.fieldRow, isWide && { flexDirection: "row" }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>{t("District *")}</Text>
+                <SelectBox
+                  nativeID="pick-district"
+                  title={t("Choose your district")}
+                  placeholder={t("Select district")}
+                  value={district}
+                  options={districtNames}
+                  bad={missing.district}
+                  onChange={(d) => {
+                    setDistrict(d);
+                    if (d !== district) setArea("");
+                    setMissing((m) => ({ ...m, district: false }));
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>{t("Area *")}</Text>
+                <SelectBox
+                  nativeID="pick-area"
+                  title={t("Choose your area")}
+                  placeholder={district ? t("Select area") : t("Choose district first")}
+                  value={area}
+                  options={areaNames}
+                  disabled={!district}
+                  bad={missing.area}
+                  onChange={(a) => {
+                    setArea(a);
+                    setMissing((m) => ({ ...m, area: false }));
+                  }}
+                />
+              </View>
+            </View>
+          ) : null}
+          {areaMode ? (
+            <Text style={styles.areaHint}>
+              {t("We deliver to: {list}", { list: areaList.map((d) => `${d.district} (${d.areas.length})`).join(", ") })}
+            </Text>
+          ) : null}
 
           <View style={[styles.fieldRow, isWide && { flexDirection: "row" }]}>
             <View style={{ flex: 2 }}>
@@ -590,6 +660,7 @@ const styles = StyleSheet.create({
   savedAddrArrow: { fontSize: 20, color: COLORS.muted },
   fieldRow: { gap: 12 },
   label: { fontSize: 13, fontWeight: "700", color: "#444", marginBottom: 6, marginTop: 8 },
+  areaHint: { fontSize: 12, color: COLORS.muted, marginTop: 6, marginBottom: 2 },
   input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 12, marginBottom: 8, fontSize: 14, color: "#222", backgroundColor: COLORS.cream },
   addressLabelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 8, marginBottom: 6 },
   locationBtn: { backgroundColor: COLORS.green, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },

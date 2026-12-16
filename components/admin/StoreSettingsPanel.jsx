@@ -2,8 +2,10 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
+import DeliveryAreasEditor from "./DeliveryAreasEditor";
 import DistanceDeliveryEditor from "./DistanceDeliveryEditor";
 import { POLICY_PAGES } from "../../lib/policyTemplates";
+import { usesDeliveryAreas } from "../../lib/deliveryAreas";
 import { DEFAULT_SETTINGS, fetchStoreSettings, pincodesOf, saveStoreSettings } from "../../lib/storeSettings";
 
 const GREEN = "#1A2E1A";
@@ -176,9 +178,16 @@ export default function StoreSettingsPanel() {
         />
         <Field label="Minimum order amount (₹)" hint="0 = no minimum" value={form.minOrder} onChange={set("minOrder")} keyboardType="numeric" />
         <DistanceDeliveryEditor form={form} set={set} />
+        <DeliveryAreasEditor form={form} set={set} />
         <Field
-          label="Pincodes you deliver to"
-          hint={pins.length ? `${pins.length} pincode(s) - customers outside these can't order` : "Empty = accept every pincode"}
+          label="Pincodes you deliver to (old way - optional)"
+          hint={
+            usesDeliveryAreas(form)
+              ? "Not used now - the delivery areas above decide where you deliver."
+              : pins.length
+                ? `${pins.length} pincode(s) - customers outside these can't order`
+                : "Empty = accept every pincode (add delivery areas above instead)"
+          }
           value={form.servicePincodes}
           onChange={set("servicePincodes")}
           multiline

@@ -7,9 +7,11 @@ import { useLang } from "../../lib/i18n";
 import { hasCustomerSession } from "../../lib/session";
 import { RESUME_EVENT } from "./AppRefresher";
 
-// Pages anyone can open without logging in. Everything else asks the visitor to log in first.
-const OPEN_PATHS = ["/", "/about", "/contact", "/login-screen", "/login"];
-export const isOpenPath = (p) => !p || OPEN_PATHS.includes(p) || p.startsWith("/policies");
+// Anyone can browse the shop (products, prices, offers) - so Google can list the pages too.
+// Logging in is needed only to buy: "Add to cart" asks for it (useRequireLogin), and these
+// pages show the login box to visitors who are not logged in.
+const MEMBER_PATHS = ["/checkout", "/order-confirmed"];
+export const isOpenPath = (p) => !MEMBER_PATHS.some((m) => p === m || p?.startsWith(`${m}/`));
 
 /** null while checking, then true / false. Re-checks when the page changes. */
 export function useLoggedIn() {
@@ -65,7 +67,7 @@ export function LoginWall() {
           <Ionicons name="lock-closed" size={30} color={COLORS.terracotta} />
         </View>
         <Text style={styles.title}>{t("Please log in to continue")}</Text>
-        <Text style={styles.text}>{t("Log in or create a free account to see our products, prices, combos and offers.")}</Text>
+        <Text style={styles.text}>{t("Log in or create a free account to place your order.")}</Text>
         <View style={styles.perks}>
           {[
             ["🛒", t("Save your cart")],
