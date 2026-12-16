@@ -12,7 +12,7 @@ PROJECT_ID = "kadai-veedhi"
 ADMIN_EMAIL = "kadaiveedhi.admin@gmail.com"
 ALLOWED_ORIGINS = "https://kadaiveedhistore.com,https://www.kadaiveedhistore.com,https://kadai-veedhi.web.app,https://kadai-veedhi.firebaseapp.com"
 
-# KV_ID is filled in after: npx wrangler kv namespace create SUBS
+# KV namespace for browser subscriptions (created with: npx wrangler kv namespace create SUBS)
 [[kv_namespaces]]
 binding = "SUBS"
-id = "KV_ID"
+id = "f3adc1c81c7d49dfaf7d30b76ea47fe3"
