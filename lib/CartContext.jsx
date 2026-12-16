@@ -1,6 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { showAlert } from "./alert";
 import { parsePrice } from "./price";
+import { KV_SHOP_ID, isPartnerShop } from "./shops";
+
+/** Shop of the items in the cart (Kadai Veedhi's own shop when the items have no shopId). */
+export const cartShopId = (items) => (isPartnerShop(items?.[0]?.shopId) ? items[0].shopId : KV_SHOP_ID);
 
 const CartContext = createContext(null);
 
@@ -34,34 +39,53 @@ export function CartProvider({ children }) {
     AsyncStorage.setItem(CART_KEY, JSON.stringify({ items: cartItems, savedAt: Date.now() })).catch(() => {});
   }, [cartItems]);
 
+  const makeItem = (product, qty) => ({
+    id: product.id || "",
+    name: product.name || "",
+    nameTa: product.nameTa || "",
+    price: product.price || "0",
+    mrp: product.mrp || "",
+    unit: product.unit || "",
+    category: product.category || "",
+    emoji: product.emoji || "",
+    imageUrl: product.imageUrl || product.image || "",
+    // pack size picked by the customer (lib/variants.js); for a partner shop's item: the catalogue photo id
+    ...(product.productId ? { productId: product.productId, variant: product.variant || "" } : {}),
+    // combo offers: the products inside, e.g. [{ name, qty }]
+    ...(product.comboItems ? { comboItems: product.comboItems } : {}),
+    // marketplace: which shop sells it (none = Kadai Veedhi's own shop)
+    ...(isPartnerShop(product.shopId) ? { shopId: product.shopId, shopName: product.shopName || "" } : {}),
+    qty,
+  });
+
+  /**
+   * One shop per order: adding an item from another shop asks to empty the cart first.
+   * Returns false when the item was not added straight away.
+   */
   const addToCart = (product, qty) => {
+    const newShop = isPartnerShop(product.shopId) ? product.shopId : KV_SHOP_ID;
+    const cartShop = cartItems.length ? cartShopId(cartItems) : newShop;
+    if (cartShop !== newShop) {
+      const from = cartItems[0]?.shopName || "Kadai Veedhi";
+      const to = isPartnerShop(product.shopId) ? product.shopName || "this shop" : "Kadai Veedhi";
+      showAlert(
+        "Start a new cart?",
+        `Your cart has items from ${from}. One order can have items from one shop only.\n\nEmpty the cart and add this item from ${to}?`,
+        [
+          { text: "Keep my cart", style: "cancel" },
+          { text: "Empty cart & add", onPress: () => setCartItems([makeItem(product, qty)]) },
+        ],
+      );
+      return false;
+    }
     setCartItems((prev) => {
       const existing = prev.find((item) => item.id === product.id);
       if (existing) {
-        return prev.map((item) =>
-          item.id === product.id ? { ...item, qty: item.qty + qty } : item,
-        );
+        return prev.map((item) => (item.id === product.id ? { ...item, qty: item.qty + qty } : item));
       }
-      return [
-        ...prev,
-        {
-          id: product.id || "",
-          name: product.name || "",
-          nameTa: product.nameTa || "",
-          price: product.price || "0",
-          mrp: product.mrp || "",
-          unit: product.unit || "",
-          category: product.category || "",
-          emoji: product.emoji || "",
-          imageUrl: product.imageUrl || product.image || "",
-          // pack size picked by the customer (lib/variants.js)
-          ...(product.productId ? { productId: product.productId, variant: product.variant || "" } : {}),
-          // combo offers: the products inside, e.g. [{ name, qty }]
-          ...(product.comboItems ? { comboItems: product.comboItems } : {}),
-          qty,
-        },
-      ];
+      return [...prev, makeItem(product, qty)];
     });
+    return true;
   };
 
   const updateQty = (id, change) => {

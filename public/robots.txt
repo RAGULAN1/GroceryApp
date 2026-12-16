@@ -8,5 +8,7 @@ Disallow: /login
 Disallow: /login-screen
 Disallow: /search
 Disallow: /order-confirmed
+Disallow: /seller
+Disallow: /shop?
 
 Sitemap: https://kadaiveedhistore.com/sitemap.xml

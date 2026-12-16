@@ -1,0 +1,130 @@
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ProductGrid } from "../components/store/ProductGrid";
+import Seo from "../components/store/Seo";
+import StorePage from "../components/store/StorePage";
+import { COLORS } from "../constants/store";
+import { useLang } from "../lib/i18n";
+import { useMyLocation } from "../lib/location";
+import { DELIVERY_MODES, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
+
+/** /shop?id=<shopId> - one partner shop and its products. */
+export default function ShopScreen() {
+  const { id } = useLocalSearchParams();
+  const router = useRouter();
+  const { t, catName } = useLang();
+  const loc = useMyLocation();
+  const [shop, setShop] = useState(undefined); // undefined = loading, null = not found
+  const [items, setItems] = useState([]);
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("");
+
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    (async () => {
+      const s = await fetchShop(String(id)).catch(() => null);
+      if (!alive) return;
+      setShop(s);
+      if (s) {
+        const list = await fetchListings(s.id).catch(() => []);
+        if (alive) setItems(list.filter((l) => l.active !== false).map((l) => listingToProduct(l, s)));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  const cats = useMemo(() => [...new Set(items.map((p) => p.category))].sort(), [items]);
+  const shown = items.filter(
+    (p) =>
+      (!cat || p.category === cat) &&
+      (!q.trim() || `${p.name} ${p.nameTa}`.toLowerCase().includes(q.trim().toLowerCase())),
+  );
+
+  let body;
+  if (shop === undefined) body = <ActivityIndicator color={COLORS.green} style={{ marginVertical: 40 }} />;
+  else if (!shop)
+    body = (
+      <View style={styles.card}>
+        <Text style={styles.h2}>{t("Shop not found")}</Text>
+        <Text style={styles.muted}>{t("This shop is not available now.")}</Text>
+        <Pressable style={styles.btn} onPress={() => router.replace("/shops")}>
+          <Text style={styles.btnText}>{t("See shops near you")}</Text>
+        </Pressable>
+      </View>
+    );
+  else {
+    const closed = shop.open === false;
+    const notHere = loc && !shopDeliversTo(shop, loc.district, loc.area);
+    const fee = Number(shop.deliveryFee === "" || shop.deliveryFee == null ? 30 : shop.deliveryFee);
+    body = (
+      <>
+        <View style={styles.head}>
+          <Text style={styles.title}>{shop.shopName}</Text>
+          <Text style={styles.headLine}>📍 {[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
+          <Text style={styles.headLine}>
+            {shop.deliveryTime ? `⏱ ${shop.deliveryTime}  ·  ` : ""}
+            {fee > 0 ? `₹${fee} ${t("delivery")}` : t("Free delivery")}
+            {Number(shop.freeDeliveryAbove) > 0 ? `  ·  ${t("Free above ₹{n}", { n: Number(shop.freeDeliveryAbove) })}` : ""}
+            {Number(shop.minOrder) > 0 ? `  ·  ${t("Min order")} ₹${Number(shop.minOrder)}` : ""}
+          </Text>
+          <Text style={styles.headLine}>{shop.defaultDelivery === "kadai" ? `🚚 ${t("Delivered by Kadai Veedhi")}` : `🛵 ${t(DELIVERY_MODES.self.short)}`}</Text>
+          {shop.about ? <Text style={styles.about}>{shop.about}</Text> : null}
+        </View>
+        {closed ? <Text style={styles.warn}>🔒 {t("This shop is closed now. You can look, but orders are not taken.")}</Text> : null}
+        {notHere ? (
+          <Text style={styles.warn}>
+            ⚠️ {t("This shop does not deliver to {area}. It delivers to: {list}", { area: loc.area, list: shopAreas(shop).map((d) => d.areas.join(", ")).join("; ") })}
+          </Text>
+        ) : null}
+        <TextInput value={q} onChangeText={setQ} placeholder={t("Search in this shop")} placeholderTextColor="#9AA096" style={styles.search} />
+        {cats.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {["", ...cats].map((c) => (
+              <Pressable key={c || "all"} onPress={() => setCat(c)} style={[styles.chip, cat === c && styles.chipOn]}>
+                <Text style={[styles.chipText, cat === c && { color: "#fff" }]}>{c ? catName(c) : t("All")}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+        {items.length === 0 ? (
+          <Text style={styles.muted}>{t("This shop has not added products yet.")}</Text>
+        ) : shown.length === 0 ? (
+          <Text style={styles.muted}>{t("No products match.")}</Text>
+        ) : (
+          <View pointerEvents={closed ? "none" : "auto"} style={closed && { opacity: 0.5 }}>
+            <ProductGrid products={shown} />
+          </View>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <StorePage backFallback="/shops">
+      <Seo title={shop?.shopName || "Shop"} path="/shop" noindex />
+      <View style={styles.wrap}>{body}</View>
+    </StorePage>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { paddingVertical: 12, gap: 12 },
+  head: { backgroundColor: COLORS.green, borderRadius: 16, padding: 18, gap: 3 },
+  title: { color: "#fff", fontSize: 24, fontWeight: "800" },
+  headLine: { color: "#E3EBDD", fontSize: 14 },
+  about: { color: "#F7C98B", marginTop: 6 },
+  warn: { backgroundColor: "#FFF3CD", color: "#856404", padding: 12, borderRadius: 10, fontWeight: "600" },
+  search: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: COLORS.white, fontSize: 15 },
+  chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: COLORS.white },
+  chipOn: { backgroundColor: COLORS.green, borderColor: COLORS.green },
+  chipText: { color: COLORS.text, fontWeight: "600" },
+  card: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 18, alignItems: "center" },
+  h2: { fontSize: 18, fontWeight: "800", color: COLORS.text },
+  muted: { color: COLORS.muted, textAlign: "center", marginVertical: 10 },
+  btn: { backgroundColor: COLORS.terracotta, borderRadius: 10, paddingVertical: 11, paddingHorizontal: 18, marginTop: 12 },
+  btnText: { color: "#fff", fontWeight: "800" },
+});

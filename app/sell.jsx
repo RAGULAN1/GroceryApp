@@ -130,10 +130,11 @@ export default function SellScreen() {
 
 function ShopStatus({ shop, wa, onEdit }) {
   const { t } = useLang();
+  const router = useRouter();
   const st = SHOP_STATUS[shop.status] || SHOP_STATUS.pending;
   const next = {
     pending: "Thank you! We will call you on your mobile number to check your shop. After approval you can add your products.",
-    approved: "Your shop is approved. Next you can add products and receive orders - the seller dashboard is opening soon.",
+    approved: "Your shop is approved. Open the seller dashboard to add products, set delivery areas and receive orders.",
     rejected: "Sorry, we could not approve your shop right now. Please contact us if you have questions.",
     blocked: "Your shop is blocked. Please contact us.",
   }[shop.status];
@@ -157,6 +158,11 @@ function ShopStatus({ shop, wa, onEdit }) {
         </View>
       ) : null}
       <View style={styles.row}>
+        {shop.status === "approved" ? (
+          <Pressable nativeID="open-seller" style={[styles.btn, { marginTop: 10 }]} onPress={() => router.push("/seller")}>
+            <Text style={styles.btnText}>🏪 {t("Open seller dashboard")}</Text>
+          </Pressable>
+        ) : null}
         {shop.status !== "blocked" ? (
           <Pressable style={styles.btnLight} onPress={onEdit}>
             <Text style={styles.btnLightText}>✏️ {t("Edit details")}</Text>

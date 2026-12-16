@@ -71,7 +71,7 @@ export default function ComboCard({ combo, compact }) {
 
   const add = () => {
     const suffix = changed ? " (customised)" : "";
-    addToCart(
+    const added = addToCart(
       {
         id: cartId,
         name: `Combo: ${combo.name}${suffix}`,
@@ -86,6 +86,7 @@ export default function ComboCard({ combo, compact }) {
       1,
     );
     setEditing(false);
+    if (added === false) return; // cart has another shop's items - asked first
     showToast(t("{name} added to cart", { name }), { actionLabel: t("View cart"), onAction: () => router.push("/cart") });
   };
 

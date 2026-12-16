@@ -16,8 +16,10 @@ import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import SelectBox from "../components/store/SelectBox";
+import { useOrderShop } from "../lib/orderShop";
+import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
-import { deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pincodesOf, slotsOf, useStoreSettings } from "../lib/storeSettings";
+import { deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pincodesOf, slotsOf } from "../lib/storeSettings";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { useCart } from "../lib/CartContext";
@@ -48,11 +50,23 @@ export default function CheckoutScreen() {
   const [pinAsked, setPinAsked] = useState(false);
   const [pincode, setPincode] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("");
-  const settings = useStoreSettings();
+  // Kadai Veedhi's own cart uses settings/store; a partner shop's cart uses that shop's delivery rules.
+  const orderShop = useOrderShop();
+  const settings = orderShop.settings;
+  const myLoc = useMyLocation();
   const areaMode = usesDeliveryAreas(settings);
   const areaList = deliveryAreasOf(settings);
   const districtNames = areaList.map((d) => d.district);
   const areaNames = areaList.find((d) => d.district === district)?.areas || [];
+  // Fill District / Area from the location chosen on the Shops page (if this shop delivers there).
+  useEffect(() => {
+    if (!myLoc || district || area) return;
+    if (areaList.some((d) => d.district === myLoc.district && d.areas.includes(myLoc.area))) {
+      setDistrict(myLoc.district);
+      setArea(myLoc.area);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myLoc, areaList.length]);
   const { t, pName } = useLang();
   const slots = slotsOf(settings);
   const paymentMethods = paymentMethodsOf(settings);
@@ -224,6 +238,14 @@ export default function CheckoutScreen() {
       ]);
       return;
     }
+    if (orderShop.loading) {
+      showAlert(t("One moment"), t("Loading the shop's details. Please try again."));
+      return;
+    }
+    if (orderShop.unavailable || orderShop.closed) {
+      showAlert(t("Shop not taking orders"), t("{shop} is not taking orders right now. Please try again later or order from another shop.", { shop: orderShop.shopName || t("This shop") }));
+      return;
+    }
     if (areaMode && !deliversToArea(settings, district, area)) {
       setMissing((m) => ({ ...m, area: true }));
       showAlert(t("Please choose your area again"), t("We don't deliver to this area now. Please pick an area from the list."));
@@ -282,6 +304,14 @@ export default function CheckoutScreen() {
           createdAt: { stringValue: new Date().toISOString() },
           userId: { stringValue: user.uid || "" },
           items: { stringValue: JSON.stringify(cartItems) },
+          // marketplace: the partner shop that gets this order (none = Kadai Veedhi's own shop)
+          ...(orderShop.partner
+            ? {
+                shopId: { stringValue: orderShop.shopId },
+                shopName: { stringValue: orderShop.shopName },
+                deliveryBy: { stringValue: orderShop.shop?.defaultDelivery === "kadai" ? "kadai" : "self" },
+              }
+            : {}),
         }
       };
 
@@ -576,6 +606,7 @@ export default function CheckoutScreen() {
   const summarySection = (
     <View style={[styles.section, isWide && styles.summaryWide]}>
       <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>{t("Order summary")} · {t(cartCount > 1 ? "{n} items" : "{n} item", { n: cartCount })}</Text>
+      {orderShop.partner ? <Text style={{ color: COLORS.muted, marginTop: -8, marginBottom: 10 }}>🏪 {t("From")} {orderShop.shopName}</Text> : null}
       {cartItems.map((item) => (
         <View key={item.id} style={styles.summaryItem}>
           <Text style={styles.itemEmoji}>{item.emoji || "🛒"}</Text>

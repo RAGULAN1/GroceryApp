@@ -1,0 +1,576 @@
+import { Image } from "expo-image";
+import { useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
+import { useLoggedIn } from "../components/store/LoginGate";
+import SelectBox from "../components/store/SelectBox";
+import Seo from "../components/store/Seo";
+import StorePage from "../components/store/StorePage";
+import { COLORS } from "../constants/store";
+import { useStoreLayout } from "../hooks/use-store-layout";
+import { showAlert } from "../lib/alert";
+import { photoFor, useCatalog } from "../lib/catalog";
+import { formatPrice, parsePrice } from "../lib/price";
+import { CATEGORIES } from "../lib/products";
+import {
+  DELIVERY_MODES,
+  SHOP_STATUS,
+  deleteListing,
+  fetchListings,
+  fetchMyShop,
+  fetchShopOrders,
+  saveListing,
+  shopAreas,
+  updateMyShop,
+  updateShopOrder,
+} from "../lib/shops";
+
+const TABS = [
+  ["orders", "📦 Orders"],
+  ["products", "🛍️ My products"],
+  ["shop", "⚙️ Shop settings"],
+];
+
+/** /seller - dashboard for an approved partner shop: orders, products, shop settings. */
+export default function SellerScreen() {
+  const router = useRouter();
+  const loggedIn = useLoggedIn();
+  const [shop, setShop] = useState(undefined);
+  const [tab, setTab] = useState("orders");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!loggedIn) return;
+    fetchMyShop()
+      .then(setShop)
+      .catch((e) => {
+        setError(e.message);
+        setShop(null);
+      });
+  }, [loggedIn]);
+
+  let body;
+  if (loggedIn === null || (loggedIn && shop === undefined)) body = <ActivityIndicator color={COLORS.green} style={{ marginVertical: 40 }} />;
+  else if (!loggedIn)
+    body = (
+      <Box title="Seller login" text="Log in with the account you used to apply for your shop.">
+        <Btn solid label="Log in" onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: "/seller" } })} />
+      </Box>
+    );
+  else if (!shop)
+    body = (
+      <Box title="No shop on this account" text={error || "This login has not applied to sell yet."}>
+        <Btn solid label="Apply to sell" onPress={() => router.push("/sell")} />
+      </Box>
+    );
+  else if (shop.status !== "approved") {
+    const st = SHOP_STATUS[shop.status] || SHOP_STATUS.pending;
+    body = (
+      <Box title={shop.shopName} text={`${st.emoji} ${st.label}. The dashboard opens after Kadai Veedhi approves your shop.`}>
+        <Btn label="See application" onPress={() => router.push("/sell")} />
+      </Box>
+    );
+  } else
+    body = (
+      <>
+        <View style={styles.head}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.headSmall}>Seller dashboard</Text>
+            <Text style={styles.headTitle}>{shop.shopName}</Text>
+            <Text style={styles.headSmall}>📍 {[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
+          </View>
+          <View style={[styles.openPill, { backgroundColor: shop.open === false ? "#F8D7DA" : "#D4EDDA" }]}>
+            <Text style={{ fontWeight: "800", color: shop.open === false ? "#721C24" : "#155724" }}>{shop.open === false ? "🔒 Closed" : "🟢 Open"}</Text>
+          </View>
+        </View>
+        <View style={styles.tabs}>
+          {TABS.map(([k, l]) => (
+            <Pressable key={k} nativeID={`seller-tab-${k}`} onPress={() => setTab(k)} style={[styles.tab, tab === k && styles.tabOn]}>
+              <Text style={[styles.tabText, tab === k && { color: "#fff" }]}>{l}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {tab === "orders" && <OrdersTab shop={shop} />}
+        {tab === "products" && <ProductsTab shop={shop} />}
+        {tab === "shop" && <ShopTab shop={shop} onSaved={setShop} />}
+      </>
+    );
+
+  return (
+    <StorePage showFooter={false}>
+      <Seo title="Seller dashboard" path="/seller" noindex />
+      <View style={styles.wrap}>{body}</View>
+    </StorePage>
+  );
+}
+
+// ---------------- Orders ----------------
+
+const FILTERS = [
+  ["Placed", "🆕 New"],
+  ["Processing", "📦 Packing"],
+  ["Out for Delivery", "🚚 On the way"],
+  ["Delivered", "✅ Delivered"],
+  ["Cancelled", "❌ Cancelled"],
+  ["all", "All"],
+];
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+
+function OrdersTab({ shop }) {
+  const [orders, setOrders] = useState(null);
+  const [error, setError] = useState("");
+  const [show, setShow] = useState("Placed");
+  const [busy, setBusy] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setError("");
+      setOrders(await fetchShopOrders(shop.id));
+    } catch (e) {
+      setError(e.message);
+      setOrders((o) => o || []);
+    }
+  }, [shop.id]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 60000); // new orders every minute
+    return () => clearInterval(timer);
+  }, [load]);
+
+  if (orders === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 30 }} />;
+
+  const change = async (o, changes, confirmText) => {
+    const run = async () => {
+      setBusy(o.id);
+      try {
+        await updateShopOrder(o.path, changes);
+        setOrders((list) => list.map((x) => (x.id === o.id ? { ...x, ...changes } : x)));
+      } catch (e) {
+        showAlert("Could not update", e.message);
+      } finally {
+        setBusy("");
+      }
+    };
+    if (confirmText) showAlert(confirmText, "", [{ text: "No", style: "cancel" }, { text: "Yes", onPress: run }]);
+    else run();
+  };
+
+  const count = (k) => orders.filter((o) => o.status === k).length;
+  const shown = orders.filter((o) => show === "all" || o.status === show);
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={styles.rowBetween}>
+        <Text style={styles.h2}>Orders</Text>
+        <Btn label="↻ Refresh" onPress={load} />
+      </View>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <View style={styles.chips}>
+        {FILTERS.map(([k, l]) => (
+          <Pressable key={k} onPress={() => setShow(k)} style={[styles.chip, show === k && styles.chipOn]}>
+            <Text style={[styles.chipText, show === k && { color: "#fff" }]}>
+              {l} ({k === "all" ? orders.length : count(k)})
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      {shown.length === 0 ? <Text style={styles.muted}>{orders.length ? "No orders here." : "No orders yet. Add your products so customers can order."}</Text> : null}
+      {shown.map((o) => {
+        const phone = String(o.phone || "").replace(/\D/g, "").slice(-10);
+        const live = o.status !== "Delivered" && o.status !== "Cancelled";
+        const pickup = o.deliveryBy === "kadai";
+        return (
+          <View key={o.id} style={styles.card} nativeID={`order-${o.id}`}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.orderNo}>#{o.id.slice(-6).toUpperCase()}</Text>
+              <Text style={styles.muted2}>{when(o.createdAt)}</Text>
+            </View>
+            <Text style={styles.status}>{FILTERS.find(([k]) => k === o.status)?.[1] || o.status}{o.cancelledBy === "customer" ? " (by customer)" : ""}</Text>
+            <Text style={styles.line}>👤 {o.name}   📞 {o.phone}</Text>
+            <Text style={styles.line}>📍 {o.address}</Text>
+            <Text style={styles.line}>🕒 {o.selectedSlot}   💰 {o.paymentMethod}</Text>
+            <View style={styles.items}>
+              {o.items.map((it) => (
+                <Text key={it.id} style={styles.itemLine}>
+                  {it.qty} × {it.name} {it.unit ? `(${it.unit})` : ""} — {formatPrice(parsePrice(it.price) * it.qty)}
+                </Text>
+              ))}
+              <Text style={styles.total}>
+                Total {formatPrice(o.total)} {o.deliveryFee ? `(incl. ${formatPrice(o.deliveryFee)} delivery)` : ""}
+              </Text>
+            </View>
+
+            {live ? (
+              <>
+                <Text style={styles.label}>Who delivers this order?</Text>
+                <View style={styles.chips}>
+                  {Object.entries(DELIVERY_MODES).map(([k, m]) => (
+                    <Pressable
+                      key={k}
+                      nativeID={`deliver-${o.id}-${k}`}
+                      onPress={() => o.deliveryBy !== k && change(o, { deliveryBy: k })}
+                      style={[styles.chip, o.deliveryBy === k && styles.chipOn]}
+                    >
+                      <Text style={[styles.chipText, o.deliveryBy === k && { color: "#fff" }]}>{k === "self" ? "🛵 " : "🚚 "}{m.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {pickup ? <Text style={styles.hint}>Kadai Veedhi will send a delivery person to collect this order from your shop.</Text> : null}
+              </>
+            ) : null}
+
+            <View style={styles.chips}>
+              {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
+              {phone ? <Btn label="💬 WhatsApp" onPress={() => Linking.openURL(`https://wa.me/91${phone}?text=${encodeURIComponent(`Hi ${o.name}, about your ${shop.shopName} order #${o.id.slice(-6).toUpperCase()}: `)}`)} /> : null}
+              {o.location ? <Btn label="🗺️ Map" onPress={() => Linking.openURL(`https://www.openstreetmap.org/?mlat=${o.location.split(",")[0]}&mlon=${o.location.split(",")[1]}#map=17/${o.location.replace(",", "/")}`)} /> : null}
+              {o.status === "Placed" ? <Btn solid busy={busy === o.id} label="✅ Accept & pack" onPress={() => change(o, { status: "Processing" })} /> : null}
+              {o.status === "Processing" ? (
+                <Btn solid busy={busy === o.id} label={pickup ? "🚚 Picked up by Kadai Veedhi" : "🛵 Sent for delivery"} onPress={() => change(o, { status: "Out for Delivery" })} />
+              ) : null}
+              {o.status === "Out for Delivery" ? <Btn solid busy={busy === o.id} label="✅ Delivered" onPress={() => change(o, { status: "Delivered" })} /> : null}
+              {o.status === "Placed" || o.status === "Processing" ? (
+                <Btn danger label="✕ Cancel" onPress={() => change(o, { status: "Cancelled" }, "Cancel this order? Please call the customer first.")} />
+              ) : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+// ---------------- Products ----------------
+
+function ProductsTab({ shop }) {
+  const catalog = useCatalog();
+  const [list, setList] = useState(null);
+  const [error, setError] = useState("");
+  const [mode, setMode] = useState("mine"); // mine | pick | own
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setList(await fetchListings(shop.id, { signedIn: true }));
+    } catch (e) {
+      setError(e.message);
+      setList([]);
+    }
+  }, [shop.id]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const save = async (item) => {
+    setBusy(item.id || item.productId || "new");
+    try {
+      const saved = await saveListing(shop.id, item);
+      setList((l) => [...l.filter((x) => x.id !== saved.id), saved].sort((a, b) => String(a.name).localeCompare(String(b.name))));
+      return saved;
+    } catch (e) {
+      showAlert("Could not save", e.message);
+      return null;
+    } finally {
+      setBusy("");
+    }
+  };
+  const remove = (item) =>
+    showAlert(`Remove ${item.name}?`, "Customers will not see it any more.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        onPress: async () => {
+          try {
+            await deleteListing(shop.id, item.id);
+            setList((l) => l.filter((x) => x.id !== item.id));
+          } catch (e) {
+            showAlert("Could not remove", e.message);
+          }
+        },
+      },
+    ]);
+
+  if (list === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 30 }} />;
+  const sq = q.trim().toLowerCase();
+  const mine = list.filter((x) => !sq || String(x.name).toLowerCase().includes(sq));
+  const added = new Set(list.map((x) => x.productId).filter(Boolean));
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={styles.chips}>
+        {[
+          ["mine", `🛍️ My products (${list.length})`],
+          ["pick", "＋ Add from our list"],
+          ["own", "＋ Add my own item"],
+        ].map(([k, l]) => (
+          <Pressable key={k} nativeID={`prod-${k}`} onPress={() => setMode(k)} style={[styles.chip, mode === k && styles.chipOn]}>
+            <Text style={[styles.chipText, mode === k && { color: "#fff" }]}>{l}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {mode !== "own" ? (
+        <TextInput value={q} onChangeText={setQ} placeholder={mode === "pick" ? "Search our list, e.g. toor dal, sakthi" : "Search my products"} placeholderTextColor="#9AA096" style={styles.input} />
+      ) : null}
+
+      {mode === "mine" ? (
+        <>
+          {list.length === 0 ? <Text style={styles.muted}>No products yet. Tap &quot;＋ Add from our list&quot; to add products with photos in one tap.</Text> : null}
+          {mine.map((x) => (
+            <ListingRow key={x.id} item={x} busy={busy === x.id} onSave={save} onRemove={() => remove(x)} />
+          ))}
+        </>
+      ) : null}
+
+      {mode === "pick" ? (
+        <PickFromCatalog catalog={catalog} q={sq} added={added} busy={busy} onAdd={(p) => save({ productId: p.id, name: p.name, nameTa: p.nameTa, unit: p.unit, category: p.category, emoji: p.emoji, price: String(parsePrice(p.price)), mrp: p.mrp ? String(parsePrice(p.mrp)) : "", inStock: true, active: true })} />
+      ) : null}
+
+      {mode === "own" ? <OwnItemForm busy={busy === "new"} onSave={async (item) => (await save(item)) && setMode("mine")} /> : null}
+    </View>
+  );
+}
+
+function ListingRow({ item, busy, onSave, onRemove }) {
+  const [price, setPrice] = useState(String(item.price || ""));
+  const [mrp, setMrp] = useState(String(item.mrp || ""));
+  const changed = price !== String(item.price || "") || mrp !== String(item.mrp || "");
+  const photo = item.productId ? photoFor({ id: item.productId }) : null;
+  const bad = !(parsePrice(price) > 0);
+  return (
+    <View style={[styles.card, styles.prodRow, item.active === false && { opacity: 0.6 }]} nativeID={`listing-${item.id}`}>
+      <View style={styles.thumb}>{photo ? <Image source={photo} style={{ width: 52, height: 52, borderRadius: 8 }} /> : <Text style={{ fontSize: 28 }}>{item.emoji || "🛒"}</Text>}</View>
+      <View style={{ flex: 1, gap: 6, minWidth: 180 }}>
+        <Text style={styles.prodName}>{item.name}</Text>
+        <Text style={styles.muted2}>
+          {item.unit} · {item.category}
+        </Text>
+        <View style={styles.chips}>
+          <View style={styles.priceBox}>
+            <Text style={styles.priceLabel}>Price ₹</Text>
+            <TextInput value={price} onChangeText={(v) => setPrice(v.replace(/[^\d.]/g, ""))} keyboardType="numeric" style={[styles.priceInput, bad && { borderColor: COLORS.danger }]} />
+          </View>
+          <View style={styles.priceBox}>
+            <Text style={styles.priceLabel}>MRP ₹</Text>
+            <TextInput value={mrp} onChangeText={(v) => setMrp(v.replace(/[^\d.]/g, ""))} keyboardType="numeric" placeholder="-" style={styles.priceInput} />
+          </View>
+          {changed ? <Btn solid busy={busy} label="💾 Save" onPress={() => !bad && onSave({ ...item, price, mrp })} /> : null}
+        </View>
+        <View style={styles.chips}>
+          <Toggle label={item.inStock === false ? "Out of stock" : "In stock"} value={item.inStock !== false} onChange={(v) => onSave({ ...item, price: item.price, inStock: v })} />
+          <Toggle label={item.active === false ? "Hidden" : "Shown"} value={item.active !== false} onChange={(v) => onSave({ ...item, active: v })} />
+          <Btn danger label="🗑 Remove" onPress={onRemove} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function PickFromCatalog({ catalog, q, added, busy, onAdd }) {
+  const results = useMemo(() => {
+    const list = q ? catalog.filter((p) => `${p.name} ${p.nameTa || ""} ${p.category}`.toLowerCase().includes(q)) : catalog;
+    return list.slice(0, 40);
+  }, [catalog, q]);
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={styles.hint}>Tap Add - it is added with our price. Then change the price to yours in &quot;My products&quot;.</Text>
+      {results.map((p) => {
+        const photo = photoFor(p);
+        const has = added.has(p.id);
+        return (
+          <View key={p.id} style={[styles.card, styles.prodRow]}>
+            <View style={styles.thumb}>{photo ? <Image source={photo} style={{ width: 52, height: 52, borderRadius: 8 }} /> : <Text style={{ fontSize: 28 }}>{p.emoji || "🛒"}</Text>}</View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.prodName}>{p.name}</Text>
+              <Text style={styles.muted2}>
+                {p.unit} · {formatPrice(p.price)}
+              </Text>
+            </View>
+            {has ? <Text style={styles.added}>✓ Added</Text> : <Btn solid busy={busy === p.id} label="＋ Add" nativeID={`pick-${p.id}`} onPress={() => onAdd(p)} />}
+          </View>
+        );
+      })}
+      {results.length === 0 ? <Text style={styles.muted}>Not in our list. Use &quot;＋ Add my own item&quot;.</Text> : null}
+    </View>
+  );
+}
+
+function OwnItemForm({ busy, onSave }) {
+  const [f, setF] = useState({ name: "", unit: "", price: "", mrp: "", category: "", emoji: "🛒" });
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  const submit = () => {
+    if (f.name.trim().length < 2) return showAlert("Name needed", "Type the product name.");
+    if (!(parsePrice(f.price) > 0)) return showAlert("Price needed", "Type the price in rupees.");
+    if (!f.category) return showAlert("Category needed", "Choose a category.");
+    onSave({ ...f, productId: "", inStock: true, active: true });
+  };
+  return (
+    <View style={[styles.card, { gap: 8 }]}>
+      <Text style={styles.h2}>Add my own item</Text>
+      <TextInput nativeID="own-name" value={f.name} onChangeText={set("name")} placeholder="Product name *  e.g. Home-made Murukku" placeholderTextColor="#9AA096" style={styles.input} maxLength={80} />
+      <TextInput value={f.unit} onChangeText={set("unit")} placeholder="Pack size  e.g. 250 g" placeholderTextColor="#9AA096" style={styles.input} maxLength={30} />
+      <View style={styles.chips}>
+        <TextInput nativeID="own-price" value={f.price} onChangeText={(v) => set("price")(v.replace(/[^\d.]/g, ""))} placeholder="Price ₹ *" keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
+        <TextInput value={f.mrp} onChangeText={(v) => set("mrp")(v.replace(/[^\d.]/g, ""))} placeholder="MRP ₹" keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
+        <TextInput value={f.emoji} onChangeText={set("emoji")} placeholder="Emoji" placeholderTextColor="#9AA096" style={[styles.input, { width: 70 }]} maxLength={4} />
+      </View>
+      <SelectBox nativeID="own-category" title="Category" value={f.category} options={CATEGORIES.map((c) => c.name)} onChange={set("category")} placeholder="Category *" />
+      <Btn solid busy={busy} label="Save item" nativeID="own-save" onPress={submit} />
+    </View>
+  );
+}
+
+// ---------------- Shop settings ----------------
+
+function ShopTab({ shop, onSaved }) {
+  const { isWide } = useStoreLayout();
+  const router = useRouter();
+  const [f, setF] = useState(() => ({
+    open: shop.open !== false,
+    defaultDelivery: shop.defaultDelivery || "self",
+    deliveryFee: shop.deliveryFee ?? "30",
+    freeDeliveryAbove: shop.freeDeliveryAbove ?? "",
+    minOrder: shop.minOrder ?? "",
+    deliveryTime: shop.deliveryTime || "",
+    deliveryAreas: shopAreas(shop).length ? JSON.stringify(shopAreas(shop)) : "[]",
+  }));
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+
+  const save = async (changes = f) => {
+    setBusy(true);
+    try {
+      const saved = await updateMyShop(changes);
+      onSaved(saved);
+      showAlert("Saved", "Your shop settings are saved.");
+    } catch (e) {
+      showAlert("Could not save", e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const num = (k, label, hint) => (
+    <View style={[{ gap: 4 }, isWide && { flex: 1 }]}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput value={String(f[k] ?? "")} onChangeText={(v) => set(k)(v.replace(/\D/g, ""))} keyboardType="number-pad" style={styles.input} placeholder="0" placeholderTextColor="#9AA096" />
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+    </View>
+  );
+
+  return (
+    <View style={{ gap: 14 }}>
+      <View style={[styles.card, styles.rowBetween]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.h2}>{f.open ? "🟢 Shop is open" : "🔒 Shop is closed"}</Text>
+          <Text style={styles.hint}>When closed, customers can see your shop but cannot order.</Text>
+        </View>
+        <Switch nativeID="shop-open" value={f.open} onValueChange={(v) => { set("open")(v); save({ open: v }); }} trackColor={{ true: "#7FB27F" }} thumbColor={f.open ? COLORS.green : "#ccc"} />
+      </View>
+
+      <View style={[styles.card, { gap: 10 }]}>
+        <Text style={styles.h2}>Delivery</Text>
+        <Text style={styles.label}>Usually, who delivers?</Text>
+        <View style={styles.chips}>
+          {Object.entries(DELIVERY_MODES).map(([k, m]) => (
+            <Pressable key={k} onPress={() => set("defaultDelivery")(k)} style={[styles.chip, f.defaultDelivery === k && styles.chipOn]}>
+              <Text style={[styles.chipText, f.defaultDelivery === k && { color: "#fff" }]}>{k === "self" ? "🛵 " : "🚚 "}{m.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={[{ gap: 10 }, isWide && { flexDirection: "row" }]}>
+          {num("deliveryFee", "Delivery charge ₹", "0 = free delivery")}
+          {num("freeDeliveryAbove", "Free delivery above ₹", "Empty = never free")}
+          {num("minOrder", "Minimum order ₹", "Empty = no minimum")}
+        </View>
+        <Text style={styles.label}>Delivery time</Text>
+        <TextInput value={f.deliveryTime} onChangeText={set("deliveryTime")} placeholder="e.g. Same day / 2 hours" placeholderTextColor="#9AA096" style={styles.input} maxLength={40} />
+      </View>
+
+      <View style={[styles.card, { gap: 6 }]}>
+        <Text style={styles.h2}>📍 Areas you deliver to</Text>
+        <Text style={styles.hint}>Customers in these areas see your shop. If you choose none, only your own area ({shop.area}) is used.</Text>
+        <DeliveryAreasEditor form={f} set={set} />
+      </View>
+
+      <View style={styles.chips}>
+        <Btn solid busy={busy} nativeID="shop-save" label="💾 Save settings" onPress={() => save()} />
+        <Btn label="✏️ Edit shop name / address" onPress={() => router.push("/sell")} />
+      </View>
+    </View>
+  );
+}
+
+// ---------------- small parts ----------------
+
+function Box({ title, text, children }) {
+  return (
+    <View style={[styles.card, { alignItems: "center", gap: 8, paddingVertical: 26 }]}>
+      <Text style={styles.h2}>{title}</Text>
+      <Text style={[styles.muted, { marginVertical: 0 }]}>{text}</Text>
+      <View style={styles.chips}>{children}</View>
+    </View>
+  );
+}
+
+function Btn({ label, onPress, solid, danger, busy, nativeID }) {
+  return (
+    <Pressable nativeID={nativeID} onPress={onPress} disabled={busy} style={[styles.btn, solid && styles.btnSolid, danger && styles.btnDanger, busy && { opacity: 0.6 }]}>
+      {busy ? <ActivityIndicator size="small" color={solid ? "#fff" : COLORS.green} /> : <Text style={[styles.btnText, solid && { color: "#fff" }, danger && { color: COLORS.danger }]}>{label}</Text>}
+    </Pressable>
+  );
+}
+
+function Toggle({ label, value, onChange }) {
+  return (
+    <View style={styles.toggle}>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: "#7FB27F" }} thumbColor={value ? COLORS.green : "#ccc"} />
+      <Text style={styles.toggleText}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { paddingVertical: 12, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
+  head: { backgroundColor: COLORS.green, borderRadius: 16, padding: 16, flexDirection: "row", alignItems: "center", gap: 10 },
+  headSmall: { color: "#CFE0C8", fontSize: 13 },
+  headTitle: { color: "#fff", fontSize: 22, fontWeight: "800" },
+  openPill: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  tabs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tab: { borderWidth: 1, borderColor: COLORS.green, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: COLORS.white },
+  tabOn: { backgroundColor: COLORS.green },
+  tabText: { color: COLORS.green, fontWeight: "800" },
+  h2: { fontSize: 18, fontWeight: "800", color: COLORS.text },
+  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  card: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 14, gap: 4 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
+  chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: COLORS.white },
+  chipOn: { backgroundColor: COLORS.green, borderColor: COLORS.green },
+  chipText: { color: COLORS.text, fontWeight: "600" },
+  muted: { color: COLORS.muted, textAlign: "center", marginVertical: 14 },
+  muted2: { color: COLORS.muted, fontSize: 13 },
+  error: { color: COLORS.danger },
+  hint: { color: COLORS.muted, fontSize: 12 },
+  label: { fontWeight: "700", color: COLORS.text, marginTop: 4 },
+  orderNo: { fontWeight: "800", fontSize: 16, color: COLORS.text },
+  status: { fontWeight: "800", color: COLORS.terracotta },
+  line: { color: COLORS.text, lineHeight: 20 },
+  items: { backgroundColor: COLORS.cream, borderRadius: 10, padding: 10, marginTop: 6, gap: 2 },
+  itemLine: { color: COLORS.text },
+  total: { fontWeight: "800", color: COLORS.text, marginTop: 4 },
+  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 15, backgroundColor: "#FFFDF8", color: COLORS.text },
+  prodRow: { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" },
+  thumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: COLORS.greenSoft, alignItems: "center", justifyContent: "center" },
+  prodName: { fontWeight: "800", color: COLORS.text, fontSize: 15 },
+  priceBox: { flexDirection: "row", alignItems: "center", gap: 4 },
+  priceLabel: { color: COLORS.muted, fontSize: 13 },
+  priceInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, width: 80, fontSize: 15, color: COLORS.text },
+  added: { color: "#155724", fontWeight: "800" },
+  toggle: { flexDirection: "row", alignItems: "center", gap: 6 },
+  toggleText: { color: COLORS.text, fontSize: 13 },
+  btn: { borderWidth: 1, borderColor: COLORS.green, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center", minWidth: 70 },
+  btnSolid: { backgroundColor: COLORS.terracotta, borderColor: COLORS.terracotta },
+  btnDanger: { borderColor: COLORS.danger },
+  btnText: { color: COLORS.green, fontWeight: "700" },
+});

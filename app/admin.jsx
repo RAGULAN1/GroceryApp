@@ -901,6 +901,11 @@ export default function AdminScreen() {
                   </View>
                   <Text style={styles.customerName}>{fields.name?.stringValue}</Text>
                   <Text style={styles.customerPhone}>{fields.phone?.stringValue}</Text>
+                  {fields.shopId?.stringValue ? (
+                    <Text style={{ color: "#004085", fontWeight: "700", marginTop: 2 }}>
+                      🏪 {fields.shopName?.stringValue || "Partner shop"} · {fields.deliveryBy?.stringValue === "kadai" ? "🚚 Kadai Veedhi to pick up" : "🛵 Shop delivers"}
+                    </Text>
+                  ) : null}
                   <Text style={styles.customerAddress}>{fields.address?.stringValue}{fields.pincode?.stringValue ? ` - ${fields.pincode.stringValue}` : ""}</Text>
                   <View style={styles.orderLinks}>
                     {fields.phone?.stringValue ? (

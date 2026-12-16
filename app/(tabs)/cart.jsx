@@ -5,7 +5,8 @@ import QtyStepper from "../../components/store/QtyStepper";
 import Seo from "../../components/store/Seo";
 import StorePage from "../../components/store/StorePage";
 import { COLORS } from "../../constants/store";
-import { deliveryQuote, deliveryRuleText, useStoreSettings } from "../../lib/storeSettings";
+import { deliveryQuote, deliveryRuleText } from "../../lib/storeSettings";
+import { useOrderShop } from "../../lib/orderShop";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { useCart } from "../../lib/CartContext";
 import { formatPrice, parsePrice } from "../../lib/price";
@@ -17,7 +18,9 @@ export default function CartScreen() {
   const { cartItems, updateQty, cartTotal, cartCount } = useCart();
   const router = useRouter();
   const { isWide } = useStoreLayout();
-  const settings = useStoreSettings();
+  // delivery rules of the shop the cart is from (Kadai Veedhi or a partner shop)
+  const orderShop = useOrderShop();
+  const settings = orderShop.settings;
   const { t, pName } = useLang();
   // Distance pricing is worked out at checkout (needs the address); flat fee is known now.
   const quote = deliveryQuote(settings, cartTotal, null);
@@ -83,6 +86,17 @@ export default function CartScreen() {
       <Text style={styles.sub}>
         {t(cartCount > 1 ? "{n} items" : "{n} item", { n: cartCount })}
       </Text>
+      {orderShop.partner ? (
+        <Pressable nativeID="cart-shop" onPress={() => router.push({ pathname: "/shop", params: { id: orderShop.shopId } })} style={styles.shopBar}>
+          <Text style={styles.shopBarText}>
+            🏪 {t("From")} <Text style={{ fontWeight: "800" }}>{orderShop.shopName}</Text>
+          </Text>
+          <Text style={styles.shopBarLink}>{t("Add more")} ›</Text>
+        </Pressable>
+      ) : null}
+      {orderShop.unavailable || orderShop.closed ? (
+        <Text style={styles.shopWarn}>⚠️ {t("{shop} is not taking orders right now. Please try again later or order from another shop.", { shop: orderShop.shopName || t("This shop") })}</Text>
+      ) : null}
 
       <View style={[styles.layout, isWide && styles.layoutWide]}>
         <View style={[styles.card, { padding: 0 }, isWide && { flex: 1 }]}>
@@ -92,7 +106,11 @@ export default function CartScreen() {
             return (
               <View key={item.id} style={[styles.item, i > 0 && styles.itemBorder]}>
                 <Pressable
-                  onPress={() => router.push({ pathname: "/product-detail", params: { id: item.productId || String(item.id).split("__")[0] } })}
+                  onPress={() =>
+                    item.shopId
+                      ? router.push({ pathname: "/shop", params: { id: item.shopId } })
+                      : router.push({ pathname: "/product-detail", params: { id: item.productId || String(item.id).split("__")[0] } })
+                  }
                   style={[styles.thumb, { backgroundColor: getCategory(item.category)?.color || COLORS.greenSoft }]}
                 >
                   {photoFor(item) ? (
@@ -138,6 +156,10 @@ function Row({ label, value, bold, highlight }) {
 }
 
 const styles = StyleSheet.create({
+  shopBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#F6FAF3", borderWidth: 1, borderColor: COLORS.green, borderRadius: 10, padding: 10, marginTop: 8 },
+  shopBarText: { color: COLORS.text },
+  shopBarLink: { color: COLORS.terracotta, fontWeight: "800" },
+  shopWarn: { backgroundColor: "#FFF3CD", color: "#856404", padding: 10, borderRadius: 10, marginTop: 8 },
   title: { fontSize: 28, fontWeight: "800", color: COLORS.text },
   sub: { fontSize: 14, color: COLORS.muted, marginBottom: 16 },
   layout: { gap: 16 },

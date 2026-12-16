@@ -105,7 +105,7 @@ export default function ProductDetailView({ product }) {
 
   const handleAdd = (goToCart) => requireLogin(() => addNow(goToCart));
   const addNow = (goToCart) => {
-    addToCart(toCartItem(picked), qty);
+    if (addToCart(toCartItem(picked), qty) === false) return; // cart has another shop's items - asked first
     if (goToCart) {
       router.push("/cart");
       return;

@@ -30,6 +30,7 @@ export function toCartItem(product) {
     emoji: product.emoji,
     image: product.image,
     ...(product.productId ? { productId: product.productId, variant: product.variant } : {}),
+    ...(product.shopId ? { shopId: product.shopId, shopName: product.shopName } : {}),
   };
 }
 
@@ -57,7 +58,7 @@ export default function ProductCard({ product, width }) {
   const requireLogin = useRequireLogin();
   const add = () => requireLogin(addNow);
   const addNow = () => {
-    addToCart(toCartItem(picked), 1);
+    if (addToCart(toCartItem(picked), 1) === false) return; // asked to start a new cart (other shop)
     showToast(t("{name} added to cart", { name: pName(picked) }), {
       actionLabel: t("View cart"),
       onAction: () => router.push("/cart"),
@@ -66,7 +67,7 @@ export default function ProductCard({ product, width }) {
 
   return (
     <Pressable
-      onPress={() => router.push(productPath(product))}
+      onPress={() => (product.shopId ? null : router.push(productPath(product)))}
       style={({ hovered }) => [styles.card, width ? { width } : null, hovered && styles.cardHover]}
     >
       <View style={[styles.imageWrap, { backgroundColor: tint }]}>

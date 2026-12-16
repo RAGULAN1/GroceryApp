@@ -13,6 +13,7 @@ import { useStoreSettings } from "../../lib/storeSettings";
 
 const NAV = [
   { label: "Home", href: "/", match: (p) => p === "/" },
+  { label: "🏪 Shops", href: "/shops", match: (p) => p === "/shops" || p === "/shop" },
   { label: "Shop All", href: "/products", match: (p) => p.startsWith("/products") || p.startsWith("/product-detail") },
   { label: "🎁 Offers", href: "/offers", match: (p) => p.startsWith("/offers") },
   { label: "Brands", href: "/brands", match: (p) => p.startsWith("/brand") },
@@ -87,7 +88,9 @@ export default function SiteHeader({ searchValue, onSearchChange, autoFocusSearc
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const { isWide } = useStoreLayout();
+  const { isWide, width } = useStoreLayout();
+  // smaller computer screens: shorter menu so the search box and cart still fit
+  const roomy = width >= 1240;
   const [localQuery, setLocalQuery] = useState("");
   const { t } = useLang();
 
@@ -141,8 +144,8 @@ export default function SiteHeader({ searchValue, onSearchChange, autoFocusSearc
       <View style={styles.wideInner}>
         <Logo onPress={() => router.push("/")} />
 
-        <View style={styles.nav}>
-          {NAV.map((item) => {
+        <View style={[styles.nav, !roomy && { gap: 14 }]}>
+          {NAV.filter((item) => roomy || item.href !== "/login").map((item) => {
             const active = item.match(pathname);
             return (
               <Pressable key={item.href} onPress={() => router.push(item.href)} accessibilityRole="link">
@@ -154,7 +157,7 @@ export default function SiteHeader({ searchValue, onSearchChange, autoFocusSearc
           })}
         </View>
 
-        <View style={[styles.searchBox, { flex: 1, maxWidth: 420 }]}>
+        <View style={[styles.searchBox, { flex: 1, minWidth: 0, maxWidth: 420 }]}>
           <Ionicons name="search" size={18} color={COLORS.muted} />
           <TextInput
             style={styles.searchInput}
@@ -177,7 +180,7 @@ export default function SiteHeader({ searchValue, onSearchChange, autoFocusSearc
           {({ hovered }) => (
             <>
               <Ionicons name="person-circle-outline" size={26} color={COLORS.green} />
-              <Text style={[styles.navText, hovered && styles.navTextActive]}>{t("Account")}</Text>
+              {roomy ? <Text style={[styles.navText, hovered && styles.navTextActive]}>{t("Account")}</Text> : null}
             </>
           )}
         </Pressable>
@@ -242,7 +245,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 14,
   },
-  nav: { flexDirection: "row", gap: 22 },
+  nav: { flexDirection: "row", gap: 18, flexShrink: 0 },
   navText: { fontSize: 15, fontWeight: "600", color: COLORS.muted },
   navTextActive: { color: COLORS.green },
 
@@ -257,7 +260,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     height: 44,
   },
-  searchInput: { flex: 1, fontSize: 15, color: COLORS.text, height: "100%", outlineStyle: "none" },
+  searchInput: { flex: 1, minWidth: 0, width: "100%", fontSize: 15, color: COLORS.text, height: "100%", outlineStyle: "none" },
 
   accountBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto" },
 

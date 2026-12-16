@@ -90,6 +90,7 @@ export default function AccountScreen() {
         path: d.name,
         deliveryFee: Number(d.fields?.deliveryFee?.integerValue || 0),
         paymentMethod: d.fields?.paymentMethod?.stringValue || "",
+        shopName: d.fields?.shopName?.stringValue || "",
         items: (() => {
           try { return JSON.parse(d.fields?.items?.stringValue || "[]"); } catch { return []; }
         })(),
@@ -294,6 +295,7 @@ export default function AccountScreen() {
                   <View style={styles.orderHeader}>
                     <View>
                       <Text style={styles.orderId}>{t("Order #{no}", { no: order.id.slice(-6).toUpperCase() })}</Text>
+                      {order.shopName ? <Text style={styles.orderMeta}>🏪 {order.shopName}</Text> : null}
                       {order.createdAt ? (
                         <Text style={styles.orderMeta}>
                           {new Date(order.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
