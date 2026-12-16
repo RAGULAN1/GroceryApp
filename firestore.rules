@@ -159,6 +159,33 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Partner shops (marketplace). Document id = the shop owner's login uid (one shop per login).
+    // Anyone can see approved shops; the owner sees their own (any status); the admin sees all.
+    // A logged-in customer may apply once (status "pending"); only the admin approves / blocks.
+    // The shop owner may later change their own details, but never the status.
+    function shopOwnerFields() {
+      return ['shopName', 'ownerName', 'mobile', 'email', 'address', 'district', 'area', 'pincode',
+              'fssai', 'gstin', 'about', 'defaultDelivery', 'deliveryAreas', 'open', 'updatedAt'];
+    }
+    match /shops/{shopId} {
+      allow read: if resource.data.status == 'approved'
+                  || isAdmin()
+                  || (signedIn() && request.auth.uid == shopId);
+      allow create: if signedIn()
+                    && request.auth.uid == shopId
+                    && request.resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.status == 'pending'
+                    && request.resource.data.keys().hasOnly(shopOwnerFields().concat(['ownerUid', 'status', 'createdAt']))
+                    && request.resource.data.shopName is string
+                    && request.resource.data.shopName.size() > 1
+                    && request.resource.data.shopName.size() <= 80;
+      allow update: if isAdmin()
+                    || (signedIn()
+                        && request.auth.uid == shopId
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopOwnerFields()));
+      allow delete: if isAdmin();
+    }
+
     // Everything else is closed.
     match /{document=**} {
       allow read, write: if false;

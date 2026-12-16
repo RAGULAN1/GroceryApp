@@ -27,6 +27,7 @@ const urls = [
   { loc: "/brands", priority: "0.7", freq: "weekly" },
   { loc: "/about", priority: "0.5", freq: "monthly" },
   { loc: "/contact", priority: "0.6", freq: "monthly" },
+  { loc: "/sell", priority: "0.5", freq: "monthly" },
   ...["delivery", "refund", "privacy", "terms"].map((k) => ({ loc: `/policies/${k}`, priority: "0.3", freq: "monthly" })),
   ...categories.map((c) => ({ loc: `/products?category=${encodeURIComponent(c)}`, priority: "0.7", freq: "weekly" })),
   ...productNames.map((n) => ({ loc: `/product/${slugify(n)}`, priority: "0.8", freq: "weekly" })),

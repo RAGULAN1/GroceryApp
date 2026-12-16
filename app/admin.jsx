@@ -22,6 +22,7 @@ import StoreSettingsPanel from "../components/admin/StoreSettingsPanel";
 import PriceEditor from "../components/admin/PriceEditor";
 import ComboManager from "../components/admin/ComboManager";
 import StaffManager from "../components/admin/StaffManager";
+import ShopsManager from "../components/admin/ShopsManager";
 import BackButton from "../components/store/BackButton";
 import { FChip, FRow, FSearch, FilterPanel } from "../components/admin/AdminFilters";
 import { STAFF_PERMS, accessOf, fetchMyStaffRecord } from "../lib/staff";
@@ -727,6 +728,7 @@ export default function AdminScreen() {
     { key: "combos", emoji: "🎁", label: "Combos" },
     { key: "customers", emoji: "👥", label: "Users" },
     { key: "report", emoji: "📈", label: "Report" },
+    { key: "shops", emoji: "🏪", label: "Shops", ownerOnly: true },
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
     { key: "account", emoji: isOwner || !adminInfo ? "👑" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
@@ -1795,6 +1797,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "staff" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <StaffManager />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "shops" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <ShopsManager />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "store" && (

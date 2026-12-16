@@ -446,6 +446,42 @@ const TA = {
   "Out for Delivery": "டெலிவரிக்கு புறப்பட்டது",
   Delivered: "டெலிவரி ஆனது",
   Cancelled: "ரத்து செய்யப்பட்டது",
+  // Sell on Kadai Veedhi (/sell)
+  "Sell on Kadai Veedhi": "கடை வீதியில் விற்பனை செய்யுங்கள்",
+  "For grocery shop owners": "மளிகைக் கடை உரிமையாளர்களுக்கு",
+  "Get orders from customers near you. No website or app of your own needed.":
+    "உங்கள் அருகிலுள்ள வாடிக்கையாளர்களிடமிருந்து ஆர்டர்கள் பெறுங்கள். சொந்த இணையதளம் அல்லது ஆப் தேவையில்லை.",
+  Apply: "விண்ணப்பிக்கவும்",
+  "Fill this short form with your shop details.": "உங்கள் கடை விவரங்களுடன் இந்த சிறிய படிவத்தை நிரப்புங்கள்.",
+  "We check": "நாங்கள் சரிபார்க்கிறோம்",
+  "We call you, visit or verify your shop and approve it.": "நாங்கள் உங்களை அழைத்து, கடையைச் சரிபார்த்து ஒப்புதல் தருவோம்.",
+  "List products": "பொருட்களைச் சேர்க்கவும்",
+  "Pick from our ready list with photos, set your price and stock, or add your own.":
+    "படங்களுடன் உள்ள எங்கள் பட்டியலில் இருந்து தேர்வு செய்து, உங்கள் விலை மற்றும் இருப்பை அமைக்கவும், அல்லது உங்கள் சொந்தப் பொருட்களைச் சேர்க்கவும்.",
+  "Get orders": "ஆர்டர்கள் பெறுங்கள்",
+  "Customers near you order. You pack - your delivery boy delivers, or we pick it up.":
+    "அருகிலுள்ள வாடிக்கையாளர்கள் ஆர்டர் செய்வார்கள். நீங்கள் பேக் செய்யுங்கள் - உங்கள் டெலிவரி பையன் கொண்டு செல்லலாம், அல்லது நாங்கள் எடுத்துச் செல்வோம்.",
+  "Start with a free account": "இலவச கணக்குடன் தொடங்குங்கள்",
+  "Log in or sign up with the shop owner's mobile number or email. You will use the same login to manage your shop.":
+    "கடை உரிமையாளரின் மொபைல் எண் அல்லது மின்னஞ்சலுடன் உள்நுழையவும் அல்லது பதிவு செய்யவும். அதே உள்நுழைவில் உங்கள் கடையை நிர்வகிக்கலாம்.",
+  "Log in / Sign up to apply": "விண்ணப்பிக்க உள்நுழையவும் / பதிவு செய்யவும்",
+  "Apply to sell": "விற்பனைக்கு விண்ணப்பிக்கவும்",
+  "Edit your shop details": "உங்கள் கடை விவரங்களைத் திருத்தவும்",
+  "Boxes with * are needed.": "* உள்ள பெட்டிகள் கட்டாயம்.",
+  "Who delivers your orders? *": "உங்கள் ஆர்டர்களை யார் டெலிவரி செய்வார்கள்? *",
+  "This is the usual choice. You can change it for any order.": "இது வழக்கமான தேர்வு. எந்த ஆர்டருக்கும் மாற்றலாம்.",
+  "Our own delivery boy delivers": "எங்கள் சொந்த டெலிவரி பையன் கொண்டு செல்வார்",
+  "Kadai Veedhi picks up and delivers": "கடை வீதி எடுத்துச் சென்று டெலிவரி செய்யும்",
+  "Send application": "விண்ணப்பத்தை அனுப்பவும்",
+  "Waiting for approval": "ஒப்புதலுக்காகக் காத்திருக்கிறது",
+  Live: "நேரலையில் உள்ளது",
+  "Not approved": "ஒப்புதல் இல்லை",
+  Blocked: "தடை செய்யப்பட்டது",
+  "Edit details": "விவரங்களைத் திருத்தவும்",
+  "WhatsApp us": "வாட்ஸ்அப் செய்யுங்கள்",
+  "Message from Kadai Veedhi": "கடை வீதியிடமிருந்து செய்தி",
+  "Thank you! We will call you on your mobile number to check your shop. After approval you can add your products.":
+    "நன்றி! உங்கள் கடையைச் சரிபார்க்க உங்கள் மொபைல் எண்ணில் அழைப்போம். ஒப்புதலுக்குப் பிறகு உங்கள் பொருட்களைச் சேர்க்கலாம்.",
 };
 
 const LangContext = createContext({

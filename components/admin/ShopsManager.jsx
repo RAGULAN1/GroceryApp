@@ -1,0 +1,198 @@
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { showAlert } from "../../lib/alert";
+import { DELIVERY_MODES, SHOP_STATUS, deleteShop, fetchAllShops, setShopStatus } from "../../lib/shops";
+import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
+
+const GREEN = "#1A2E1A";
+const ACCENT = "#C4622D";
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+
+/** Admin -> 🏪 Shops (owner only): partner shops that applied on /sell - approve, reject, block. */
+export default function ShopsManager() {
+  const [list, setList] = useState(null);
+  const [error, setError] = useState("");
+  const [show, setShow] = useState("pending");
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState("");
+  const [notes, setNotes] = useState({});
+
+  const load = useCallback(async () => {
+    try {
+      setError("");
+      const all = await fetchAllShops();
+      setList(all);
+      // open on "Waiting" only when something is waiting
+      setShow((cur) => (cur === "pending" && !all.some((x) => x.status === "pending") ? "all" : cur));
+    } catch (e) {
+      setError(e.message);
+      setList([]);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const change = async (shop, status) => {
+    const note = (notes[shop.id] ?? shop.adminNote ?? "").trim();
+    setBusy(shop.id + status);
+    try {
+      const saved = await setShopStatus(shop.id, status, note);
+      setList((l) => l.map((x) => (x.id === shop.id ? saved : x)));
+    } catch (e) {
+      showAlert("Could not change", e.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const remove = (shop) =>
+    showAlert("Delete this application?", `"${shop.shopName}" will be removed. The owner can apply again.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await deleteShop(shop.id);
+            setList((l) => l.filter((x) => x.id !== shop.id));
+          } catch (e) {
+            showAlert("Could not delete", e.message);
+          }
+        },
+      },
+    ]);
+
+  if (list === null) return <ActivityIndicator color={GREEN} style={{ marginTop: 30 }} />;
+
+  const count = (k) => list.filter((x) => x.status === k).length;
+  const sq = q.trim().toLowerCase();
+  const shown = list.filter(
+    (x) =>
+      (show === "all" || x.status === show) &&
+      (!sq || [x.shopName, x.ownerName, x.mobile, x.area, x.district, x.email].some((v) => String(v || "").toLowerCase().includes(sq))),
+  );
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={styles.head}>
+        <Text style={styles.title}>🏪 Partner shops</Text>
+        <Pressable onPress={load} style={styles.refresh}>
+          <Text style={styles.refreshText}>↻ Refresh</Text>
+        </Pressable>
+      </View>
+      <Text style={styles.help}>
+        Shops apply on kadaiveedhistore.com/sell. Call the owner, check the shop and the FSSAI number, then Approve. Only approved shops are shown to customers. A
+        note you type is shown to the shop owner.
+      </Text>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      <FilterPanel>
+        <FSearch value={q} onChange={setQ} placeholder="Search shop, owner, mobile, area" />
+        <FRow label="Show:">
+          {[
+            ["pending", `⏳ Waiting (${count("pending")})`],
+            ["approved", `✅ Live (${count("approved")})`],
+            ["rejected", `✋ Not approved (${count("rejected")})`],
+            ["blocked", `⛔ Blocked (${count("blocked")})`],
+            ["all", `All (${list.length})`],
+          ].map(([k, l]) => (
+            <FChip key={k} label={l} active={show === k} onPress={() => setShow(k)} />
+          ))}
+        </FRow>
+      </FilterPanel>
+
+      {shown.length === 0 ? <Text style={styles.empty}>{list.length ? "No shops here." : "No shop has applied yet. Share the link kadaiveedhistore.com/sell with shop owners."}</Text> : null}
+
+      {shown.map((x) => {
+        const st = SHOP_STATUS[x.status] || SHOP_STATUS.pending;
+        const phone = String(x.mobile || "").replace(/\D/g, "");
+        return (
+          <View key={x.id} style={styles.card}>
+            <View style={styles.cardHead}>
+              <Text style={styles.name}>{x.shopName}</Text>
+              <View style={[styles.badge, { backgroundColor: st.bg }]}>
+                <Text style={[styles.badgeText, { color: st.color }]}>
+                  {st.emoji} {st.label}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.line}>👤 {x.ownerName}   📞 {x.mobile}{x.email ? `   ✉️ ${x.email}` : ""}</Text>
+            <Text style={styles.line}>
+              📍 {x.address}
+              {x.area ? `, ${x.area}` : ""}
+              {x.district ? `, ${x.district}` : ""}
+              {x.pincode ? ` - ${x.pincode}` : ""}
+            </Text>
+            <Text style={styles.line}>
+              🧾 FSSAI: {x.fssai || "not given"}
+              {x.gstin ? `   GSTIN: ${x.gstin}` : ""}
+            </Text>
+            <Text style={styles.line}>🚚 {DELIVERY_MODES[x.defaultDelivery]?.label || "-"}</Text>
+            {x.about ? <Text style={styles.line}>💬 {x.about}</Text> : null}
+            <Text style={styles.small}>
+              Applied {when(x.createdAt)}
+              {x.approvedAt ? ` · Approved ${when(x.approvedAt)}` : ""}
+            </Text>
+
+            <TextInput
+              value={notes[x.id] ?? x.adminNote ?? ""}
+              onChangeText={(v) => setNotes((n) => ({ ...n, [x.id]: v }))}
+              placeholder="Note for the shop owner (optional), e.g. Please add your FSSAI number"
+              placeholderTextColor="#9AA096"
+              style={styles.input}
+              maxLength={300}
+            />
+
+            <View style={styles.actions}>
+              {phone ? (
+                <>
+                  <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} />
+                  <Btn label="💬 WhatsApp" onPress={() => Linking.openURL(`https://wa.me/91${phone.slice(-10)}`)} />
+                </>
+              ) : null}
+              {x.status !== "approved" ? <Btn label="✅ Approve" solid busy={busy === x.id + "approved"} onPress={() => change(x, "approved")} /> : null}
+              {x.status === "pending" ? <Btn label="✋ Reject" busy={busy === x.id + "rejected"} onPress={() => change(x, "rejected")} /> : null}
+              {x.status === "approved" ? <Btn label="⛔ Block" danger busy={busy === x.id + "blocked"} onPress={() => change(x, "blocked")} /> : null}
+              {x.status === "approved" && (notes[x.id] ?? x.adminNote ?? "") !== (x.adminNote ?? "") ? (
+                <Btn label="💾 Save note" busy={busy === x.id + "approved"} onPress={() => change(x, "approved")} />
+              ) : null}
+              {x.status !== "approved" && x.status !== "pending" ? <Btn label="🗑 Delete" danger onPress={() => remove(x)} /> : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Btn({ label, onPress, solid, danger, busy }) {
+  return (
+    <Pressable onPress={onPress} disabled={busy} style={[styles.btn, solid && styles.btnSolid, danger && styles.btnDanger, busy && { opacity: 0.6 }]}>
+      {busy ? <ActivityIndicator size="small" color={solid ? "#fff" : GREEN} /> : <Text style={[styles.btnText, solid && { color: "#fff" }, danger && { color: "#B3261E" }]}>{label}</Text>}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  title: { fontSize: 20, fontWeight: "800", color: GREEN },
+  refresh: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: "#ddd" },
+  refreshText: { color: GREEN, fontWeight: "700" },
+  help: { color: "#555", lineHeight: 19 },
+  error: { color: "#B3261E" },
+  empty: { color: "#777", textAlign: "center", marginVertical: 20 },
+  card: { backgroundColor: "#fff", borderRadius: 12, padding: 14, borderWidth: 1, borderColor: "#eee", gap: 4 },
+  cardHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" },
+  name: { fontSize: 17, fontWeight: "800", color: GREEN, flexShrink: 1 },
+  badge: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 3 },
+  badgeText: { fontWeight: "700", fontSize: 12 },
+  line: { color: "#333", lineHeight: 20 },
+  small: { color: "#888", fontSize: 12, marginTop: 2 },
+  input: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginTop: 8, color: "#222" },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  btn: { borderWidth: 1, borderColor: GREEN, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, minWidth: 70, alignItems: "center" },
+  btnSolid: { backgroundColor: ACCENT, borderColor: ACCENT },
+  btnDanger: { borderColor: "#B3261E" },
+  btnText: { color: GREEN, fontWeight: "700" },
+});
