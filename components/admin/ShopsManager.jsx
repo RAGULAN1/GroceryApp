@@ -4,19 +4,23 @@ import { showAlert } from "../../lib/alert";
 import { DELIVERY_MODES, SHOP_STATUS, deleteShop, fetchAllShops, setShopStatus } from "../../lib/shops";
 import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
 import ShopSales from "./ShopSales";
+import AddShopForm from "./AddShopForm";
+import { hasRealEmail, resetSellerPassword } from "../../lib/sellerAccounts";
+import { whatsappLink } from "../../lib/orderText";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 
-/** Admin -> 🏪 Shops (owner only): partner shops that applied on /sell - approve, reject, block. */
+/** Admin -> 🏪 Shops (owner only): add partner shops (creates their seller login), block / unblock, sales. */
 export default function ShopsManager({ orders = [] }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
-  const [show, setShow] = useState("pending");
+  const [show, setShow] = useState("all");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState("");
   const [notes, setNotes] = useState({});
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -78,14 +82,22 @@ export default function ShopsManager({ orders = [] }) {
     <View style={{ gap: 12 }}>
       <View style={styles.head}>
         <Text style={styles.title}>🏪 Partner shops</Text>
-        <Pressable onPress={load} style={styles.refresh}>
-          <Text style={styles.refreshText}>↻ Refresh</Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {!adding ? (
+            <Pressable nativeID="add-shop" onPress={() => setAdding(true)} style={[styles.refresh, { backgroundColor: ACCENT, borderColor: ACCENT }]}>
+              <Text style={[styles.refreshText, { color: "#fff" }]}>➕ Add shop</Text>
+            </Pressable>
+          ) : null}
+          <Pressable onPress={load} style={styles.refresh}>
+            <Text style={styles.refreshText}>↻ Refresh</Text>
+          </Pressable>
+        </View>
       </View>
       <Text style={styles.help}>
-        Shops apply on kadaiveedhistore.com/sell. Call the owner, check the shop and the FSSAI number, then Approve. Only approved shops are shown to customers. A
-        note you type is shown to the shop owner.
+        Shop owners contact you by phone / WhatsApp. Visit or check the shop and its FSSAI number, then tap ➕ Add shop - it creates the shop and the
+        owner&apos;s seller login (their mobile number). They log in at kadaiveedhistore.com/signin. Only live shops are shown to customers.
       </Text>
+      {adding ? <AddShopForm onCreated={load} onClose={() => setAdding(false)} /> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <FilterPanel>
@@ -103,7 +115,7 @@ export default function ShopsManager({ orders = [] }) {
         </FRow>
       </FilterPanel>
 
-      {shown.length === 0 ? <Text style={styles.empty}>{list.length ? "No shops here." : "No shop has applied yet. Share the link kadaiveedhistore.com/sell with shop owners."}</Text> : null}
+      {shown.length === 0 ? <Text style={styles.empty}>{list.length ? "No shops here." : "No shops yet. Tap ➕ Add shop to add the first one."}</Text> : null}
 
       {shown.map((x) => {
         const st = SHOP_STATUS[x.status] || SHOP_STATUS.pending;
@@ -151,6 +163,32 @@ export default function ShopsManager({ orders = [] }) {
                   <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} />
                   <Btn label="💬 WhatsApp" onPress={() => Linking.openURL(`https://wa.me/91${phone.slice(-10)}`)} />
                 </>
+              ) : null}
+              {x.status === "approved" ? (
+                <Btn
+                  label="🔑 Password reset"
+                  onPress={async () => {
+                    try {
+                      await resetSellerPassword(x);
+                      showAlert("Email sent", `A "reset password" email was sent to ${x.email}.`);
+                    } catch (e) {
+                      showAlert("Password reset", e.message);
+                    }
+                  }}
+                />
+              ) : null}
+              {x.status === "approved" && phone ? (
+                <Btn
+                  label="🔗 Send login link"
+                  onPress={() =>
+                    Linking.openURL(
+                      whatsappLink(
+                        `🏪 ${x.shopName} - Kadai Veedhi seller login\n🔗 https://kadaiveedhistore.com/signin\n📱 Login ID: ${phone.slice(-10)}${hasRealEmail(x.email) ? `\nForgot password? Tap "Forgot password?" on the login page (email: ${x.email}).` : ""}`,
+                        phone,
+                      ),
+                    )
+                  }
+                />
               ) : null}
               {x.status !== "approved" ? <Btn label="✅ Approve" solid busy={busy === x.id + "approved"} onPress={() => change(x, "approved")} /> : null}
               {x.status === "pending" ? <Btn label="✋ Reject" busy={busy === x.id + "rejected"} onPress={() => change(x, "rejected")} /> : null}

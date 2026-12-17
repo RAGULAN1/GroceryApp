@@ -1,3 +1,4 @@
+import { fetchMyShop } from "../../lib/shops";
 import { orderBill, printBill, shopHeader } from "../../lib/billPrint";
 import { useStoreSettings } from "../../lib/storeSettings";
 import PushOptIn from "../../components/store/PushOptIn";
@@ -34,6 +35,11 @@ const STATUS_COLORS = {
 
 export default function AccountScreen() {
   const storeSettings = useStoreSettings(); // shop details for bills
+  // shop owners (seller login) get a button to their dashboard
+  const [myShop, setMyShop] = useState(null);
+  useEffect(() => {
+    fetchMyShop().then(setMyShop).catch(() => {});
+  }, []);
   const router = useRouter();
   const { isWide } = useStoreLayout();
   const [user, setUser] = useState(null);
@@ -256,6 +262,11 @@ export default function AccountScreen() {
               <Text style={styles.pwLinkText}>🔑 {t("Change password")}</Text>
             </Pressable>
           )}
+          {myShop?.status === "approved" ? (
+            <Pressable nativeID="open-seller-dashboard" style={styles.sellerBtn} onPress={() => router.push("/seller")}>
+              <Text style={styles.sellerBtnText}>🏪 {myShop.shopName} - Seller dashboard</Text>
+            </Pressable>
+          ) : null}
           <Pressable style={styles.logoutBtn} onPress={handleLogout}>
             <Text style={styles.logoutText}>{t("Logout")}</Text>
           </Pressable>
@@ -389,6 +400,8 @@ export default function AccountScreen() {
 }
 
 const styles = StyleSheet.create({
+  sellerBtn: { marginTop: 14, backgroundColor: COLORS.green, borderRadius: 10, paddingHorizontal: 18, paddingVertical: 10 },
+  sellerBtnText: { color: "#fff", fontWeight: "800" },
   billBtn: { alignSelf: "flex-start", borderWidth: 1, borderColor: COLORS.green, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8, marginTop: 8 },
   billText: { color: COLORS.green, fontWeight: "700" },
   layout: { gap: 20 },

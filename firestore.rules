@@ -179,25 +179,21 @@ service cloud.firestore {
 
     // Partner shops (marketplace). Document id = the shop owner's login uid (one shop per login).
     // Anyone can see approved shops; the owner sees their own (any status); the admin sees all.
-    // A logged-in customer may apply once (status "pending"); only the admin approves / blocks.
+    // Only the admin creates shops (Admin -> Shops -> Add shop) and approves / blocks them.
     // The shop owner may later change their own details, but never the status.
     function shopOwnerFields() {
       return ['shopName', 'ownerName', 'mobile', 'email', 'address', 'district', 'area', 'pincode',
               'fssai', 'gstin', 'about', 'defaultDelivery', 'deliveryAreas', 'open', 'updatedAt',
-              'deliveryFee', 'freeDeliveryAbove', 'minOrder', 'deliveryTime', 'openUntilMs', 'closeAt'];
+              'deliveryFee', 'freeDeliveryAbove', 'minOrder', 'deliveryTime', 'openUntilMs', 'closeAt',
+              'mustChangePassword'];
     }
     match /shops/{shopId} {
       allow read: if resource.data.status == 'approved'
                   || isAdmin()
                   || (signedIn() && request.auth.uid == shopId);
-      allow create: if signedIn()
-                    && request.auth.uid == shopId
-                    && request.resource.data.ownerUid == request.auth.uid
-                    && request.resource.data.status == 'pending'
-                    && request.resource.data.keys().hasOnly(shopOwnerFields().concat(['ownerUid', 'status', 'createdAt']))
-                    && request.resource.data.shopName is string
-                    && request.resource.data.shopName.size() > 1
-                    && request.resource.data.shopName.size() <= 80;
+      // The owner creates seller logins + shops in Admin -> Shops -> Add shop (already approved).
+      allow create: if isAdmin()
+                    && request.resource.data.ownerUid == shopId;
       allow update: if isAdmin()
                     || (signedIn()
                         && request.auth.uid == shopId

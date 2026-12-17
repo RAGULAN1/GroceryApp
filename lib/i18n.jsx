@@ -523,7 +523,7 @@ const TA = {
   "No shop delivers to {area} yet": "{area} பகுதிக்கு இன்னும் எந்தக் கடையும் டெலிவரி செய்யவில்லை",
   "We are adding shops every week. Try a nearby area.": "ஒவ்வொரு வாரமும் கடைகளைச் சேர்க்கிறோம். அருகிலுள்ள பகுதியை முயற்சிக்கவும்.",
   "See all {n} shops": "அனைத்து {n} கடைகளையும் பார்க்கவும்",
-  "Own a grocery shop? Sell on Kadai Veedhi": "மளிகைக் கடை வைத்திருக்கிறீர்களா? கடை வீதியில் விற்பனை செய்யுங்கள்",
+  "Own a grocery shop? Contact us to sell on Kadai Veedhi": "மளிகைக் கடை வைத்திருக்கிறீர்களா? கடை வீதியில் விற்க எங்களைத் தொடர்பு கொள்ளுங்கள்",
   "Search in this shop": "இந்தக் கடையில் தேடுங்கள்",
   "This shop has not added products yet.": "இந்தக் கடை இன்னும் பொருட்களைச் சேர்க்கவில்லை.",
   "No products match.": "பொருந்தும் பொருட்கள் இல்லை.",

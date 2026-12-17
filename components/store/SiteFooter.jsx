@@ -48,8 +48,7 @@ export default function SiteFooter() {
           <FooterLink label={t("About us")} onPress={() => router.push("/about")} />
           <FooterLink label={t("Contact us")} onPress={() => router.push("/contact")} />
           <FooterLink label={t("Shops near you")} onPress={() => router.push("/shops")} />
-          <FooterLink label={t("Sell on Kadai Veedhi")} onPress={() => router.push("/sell")} />
-          <FooterLink label={t("Seller login")} onPress={() => router.push("/seller")} />
+          <FooterLink label={t("Seller login")} onPress={() => router.push("/login-screen")} />
         </View>
 
         <View style={styles.col}>

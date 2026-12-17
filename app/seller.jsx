@@ -16,6 +16,7 @@ import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { photoFor, useCatalog } from "../lib/catalog";
 import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
+import { changeMyPassword } from "../lib/sellerAccounts";
 import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { formatPrice, parsePrice } from "../lib/price";
@@ -71,23 +72,26 @@ export default function SellerScreen() {
   if (loggedIn === null || (loggedIn && shop === undefined)) body = <ActivityIndicator color={COLORS.green} style={{ marginVertical: 40 }} />;
   else if (!loggedIn)
     body = (
-      <Box title="Seller login" text="Log in with the account you used to apply for your shop.">
+      <Box title="Seller login" text="Log in with the mobile number and password Kadai Veedhi gave you.">
         <Btn solid label="Log in" onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: "/seller" } })} />
       </Box>
     );
   else if (!shop)
     body = (
-      <Box title="No shop on this account" text={error || "This login has not applied to sell yet."}>
-        <Btn solid label="Apply to sell" onPress={() => router.push("/sell")} />
+      <Box title="No shop on this login" text={error || "This is a customer login. Shop owners get their seller login from Kadai Veedhi - please call or WhatsApp us."}>
+        <Btn solid label="Contact Kadai Veedhi" onPress={() => router.push("/contact")} />
+        <Btn label="🛒 Go shopping" onPress={() => router.push("/")} />
       </Box>
     );
   else if (shop.status !== "approved") {
     const st = SHOP_STATUS[shop.status] || SHOP_STATUS.pending;
     body = (
-      <Box title={shop.shopName} text={`${st.emoji} ${st.label}. The dashboard opens after Kadai Veedhi approves your shop.`}>
-        <Btn label="See application" onPress={() => router.push("/sell")} />
+      <Box title={shop.shopName} text={`${st.emoji} ${st.label}.${shop.adminNote ? ` ${shop.adminNote}` : ""} Please contact Kadai Veedhi.`}>
+        <Btn label="Contact Kadai Veedhi" onPress={() => router.push("/contact")} />
       </Box>
     );
+  } else if (shop.mustChangePassword === true) {
+    body = <SetPassword shop={shop} onDone={setShop} />;
   } else
     body = (
       <>
@@ -97,6 +101,9 @@ export default function SellerScreen() {
             <Text style={styles.headTitle}>{shop.shopName}</Text>
             <Text style={styles.headSmall}>📍 {[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
           </View>
+          <Pressable nativeID="shop-as-customer" onPress={() => router.push("/")} style={styles.headBtn}>
+            <Text style={styles.headBtnText}>🛒 Shop as customer</Text>
+          </Pressable>
         </View>
         <OpenCloseBar shop={shop} onSaved={setShop} />
         <View style={styles.tabs}>
@@ -187,6 +194,39 @@ function useShopOrderFeed(shopId) {
   }, [shopId, load]);
 
   return { orders, setOrders, error, load };
+}
+
+/** First login with the temporary password from Kadai Veedhi: the seller sets their own password. */
+function SetPassword({ shop, onDone }) {
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const submit = async () => {
+    setMsg("");
+    if (pw.length < 6) return setMsg("The password must be at least 6 characters.");
+    if (pw !== pw2) return setMsg("The two passwords are not the same.");
+    setBusy(true);
+    try {
+      await changeMyPassword(pw);
+      onDone(await updateMyShop({ mustChangePassword: false }));
+      showAlert("Password saved", "From now on, log in with your mobile number and this new password.");
+    } catch (e) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={[styles.card, { gap: 10, maxWidth: 460, alignSelf: "center", width: "100%" }]} nativeID="set-password">
+      <Text style={styles.h2}>🔑 Welcome, {shop.ownerName || shop.shopName}!</Text>
+      <Text style={styles.hint}>You logged in with a temporary password. Please set your own password now - only you will know it.</Text>
+      <TextInput nativeID="new-pw" value={pw} onChangeText={setPw} secureTextEntry placeholder="New password (6+ characters)" placeholderTextColor="#9AA096" style={styles.input} />
+      <TextInput nativeID="new-pw2" value={pw2} onChangeText={setPw2} secureTextEntry placeholder="Type it again" placeholderTextColor="#9AA096" style={styles.input} onSubmitEditing={submit} />
+      {msg ? <Text style={styles.error}>{msg}</Text> : null}
+      <Btn solid busy={busy} nativeID="save-pw" label="✅ Save my password" onPress={submit} />
+    </View>
+  );
 }
 
 /**
@@ -620,8 +660,14 @@ function OwnItemForm({ busy, onSave }) {
 
 function ShopTab({ shop, onSaved }) {
   const { isWide } = useStoreLayout();
-  const router = useRouter();
   const [f, setF] = useState(() => ({
+    shopName: shop.shopName || "",
+    ownerName: shop.ownerName || "",
+    address: shop.address || "",
+    pincode: shop.pincode || "",
+    fssai: shop.fssai || "",
+    gstin: shop.gstin || "",
+    about: shop.about || "",
     closeAt: shop.closeAt || DEFAULT_CLOSE_AT,
     defaultDelivery: shop.defaultDelivery || "self",
     deliveryFee: shop.deliveryFee ?? "30",
@@ -656,6 +702,22 @@ function ShopTab({ shop, onSaved }) {
 
   return (
     <View style={{ gap: 14 }}>
+      <View style={[styles.card, { gap: 8 }]} nativeID="shop-details">
+        <Text style={styles.h2}>🏪 Shop details</Text>
+        <Text style={styles.hint}>Shown to customers and printed on your bills. Login ID (mobile): {shop.mobile}</Text>
+        <View style={[{ gap: 8 }, isWide && { flexDirection: "row" }]}>
+          <TextInput nativeID="det-shopName" value={f.shopName} onChangeText={set("shopName")} placeholder="Shop name" placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} maxLength={80} />
+          <TextInput value={f.ownerName} onChangeText={set("ownerName")} placeholder="Owner name" placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} maxLength={60} />
+        </View>
+        <TextInput value={f.address} onChangeText={set("address")} placeholder="Shop address" placeholderTextColor="#9AA096" style={styles.input} />
+        <View style={[{ gap: 8 }, isWide && { flexDirection: "row" }]}>
+          <TextInput value={f.pincode} onChangeText={(v) => set("pincode")(v.replace(/\D/g, ""))} placeholder="Pincode" keyboardType="number-pad" maxLength={6} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
+          <TextInput value={f.fssai} onChangeText={(v) => set("fssai")(v.replace(/\D/g, ""))} placeholder="FSSAI no. (14 digits)" keyboardType="number-pad" maxLength={14} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
+          <TextInput value={f.gstin} onChangeText={(v) => set("gstin")(v.toUpperCase())} placeholder="GSTIN (optional)" maxLength={15} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
+        </View>
+        <TextInput value={f.about} onChangeText={set("about")} placeholder="About your shop (shown to customers)" placeholderTextColor="#9AA096" style={styles.input} maxLength={300} />
+      </View>
+
       <View style={[styles.card, { gap: 8 }]}>
         <Text style={styles.h2}>🕗 Closing time</Text>
         <Text style={styles.hint}>After you tap Open shop, the shop closes by itself at this time every day.</Text>
@@ -695,7 +757,7 @@ function ShopTab({ shop, onSaved }) {
 
       <View style={styles.chips}>
         <Btn solid busy={busy} nativeID="shop-save" label="💾 Save settings" onPress={() => save()} />
-        <Btn label="✏️ Edit shop name / address" onPress={() => router.push("/sell")} />
+
       </View>
     </View>
   );
@@ -766,6 +828,8 @@ const styles = StyleSheet.create({
   priceLabel: { color: COLORS.muted, fontSize: 13 },
   priceInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, width: 80, fontSize: 15, color: COLORS.text },
   added: { color: "#155724", fontWeight: "800" },
+  headBtn: { borderWidth: 1, borderColor: "#CFE0C8", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  headBtnText: { color: "#fff", fontWeight: "700" },
   openBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, borderRadius: 14, borderWidth: 2, padding: 14 },
   openBarOn: { backgroundColor: "#E8F5E9", borderColor: "#4CAF50" },
   openBarOff: { backgroundColor: "#FDECEA", borderColor: "#E57373" },

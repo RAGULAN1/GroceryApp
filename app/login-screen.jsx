@@ -30,6 +30,7 @@ import {
 import { cleanMobile, googleSignIn } from "../lib/phoneAuth";
 import { withTokens } from "../lib/session";
 import { fetchMyStaffRecord } from "../lib/staff";
+import { shopOfLogin } from "../lib/sellerAccounts";
 import BackButton from "../components/store/BackButton";
 
 // Only decides which screen to open after login. Real admin access is enforced by
@@ -63,10 +64,10 @@ export default function LoginScreen() {
   const [info, setInfo] = useState(reason === "cart" ? "Please log in or sign up to add items to your cart." : "");
   const pending = useRef(null); // { auth, name } of a Google sign-in waiting for the mobile number
 
-  const goNext = () => router.replace(typeof returnTo === "string" && returnTo.startsWith("/") ? returnTo : "/");
+  const goNext = (fallback = "/") => router.replace(typeof returnTo === "string" && returnTo.startsWith("/") ? returnTo : fallback);
 
-  /** Opens the shop for a customer. */
-  const startCustomer = async (auth, fallback = {}) => {
+  /** Opens the shop for a customer (or the seller dashboard for a shop owner - same kind of login). */
+  const startCustomer = async (auth, fallback = {}, home = "/") => {
     const profile = await readProfile(auth.idToken, auth.localId);
     const userData = withTokens(
       {
@@ -81,7 +82,7 @@ export default function LoginScreen() {
     await AsyncStorage.removeItem("kadai_admin");
     await AsyncStorage.setItem("kadai_user", JSON.stringify(userData));
     await writeProfile(auth.idToken, auth.localId, { uid: auth.localId, email: auth.email, lastLogin: new Date().toISOString() });
-    goNext();
+    goNext(home);
   };
 
   /** Shop owner -> Admin, staff -> Admin (if active), everyone else -> customer. Returns false if handled with an error. */
@@ -106,6 +107,12 @@ export default function LoginScreen() {
       await AsyncStorage.removeItem("kadai_user");
       await AsyncStorage.setItem("kadai_admin", JSON.stringify(staffData));
       router.replace("/admin");
+      return "done";
+    }
+    // Shop owner (login created by Kadai Veedhi in Admin -> Shops) -> seller dashboard
+    const shop = await shopOfLogin(auth.localId, auth.idToken).catch(() => null);
+    if (shop?.status === "approved" || shop?.status === "blocked") {
+      await startCustomer(auth, { name: shop.shopName }, "/seller");
       return "done";
     }
     return "customer";
@@ -350,6 +357,9 @@ export default function LoginScreen() {
         {passwordField("Create a password", handleSignup)}
         <Text style={styles.hint}>You can log in with your mobile number or email and this password.</Text>
         {mainButton("Create account", handleSignup)}
+        <Text style={styles.sellerNote} nativeID="seller-note">
+          🏪 Shop owner? You don&apos;t need to sign up - Kadai Veedhi gives you your seller login. Call or WhatsApp us, then log in on the Login tab.
+        </Text>
       </>
     );
   } else {
@@ -380,7 +390,7 @@ export default function LoginScreen() {
       )}
 
       <Text style={styles.formTitle}>{isLogin ? "Welcome back" : "Create your account"}</Text>
-      <Text style={styles.formSub}>{isLogin ? "Login with your mobile number or email." : "Sign up in a minute and start ordering."}</Text>
+      <Text style={styles.formSub}>{isLogin ? "Customers and shop owners - log in with your mobile number or email." : "Sign up in a minute and start ordering."}</Text>
 
       <View style={styles.toggleRow}>
         <TouchableOpacity style={[styles.toggleBtn, isLogin && styles.toggleActive]} onPress={() => switchMode(true)}>
@@ -456,6 +466,7 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
+  sellerNote: { marginTop: 12, backgroundColor: "#FFF8E6", borderRadius: 10, padding: 10, color: COLORS.text, fontSize: 13, lineHeight: 18 },
   container: { flex: 1, backgroundColor: COLORS.cream },
   content: { paddingHorizontal: 20, paddingBottom: 40 },
   header: { alignItems: "center", marginBottom: 28 },

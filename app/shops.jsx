@@ -21,8 +21,8 @@ export default function ShopsScreen() {
         <Text style={styles.sub}>{t("Choose your area to see the shops that deliver to you.")}</Text>
         <LocationBar />
         <NearbyShops />
-        <Pressable onPress={() => router.push("/sell")} style={styles.sell}>
-          <Text style={styles.sellText}>🏪 {t("Own a grocery shop? Sell on Kadai Veedhi")} ›</Text>
+        <Pressable onPress={() => router.push("/contact")} style={styles.sell}>
+          <Text style={styles.sellText}>🏪 {t("Own a grocery shop? Contact us to sell on Kadai Veedhi")} ›</Text>
         </Pressable>
       </View>
     </StorePage>
