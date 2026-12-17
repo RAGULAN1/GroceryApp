@@ -5,8 +5,7 @@ import { whatsappLink } from "../../lib/orderText";
 const GREEN = "#1A2E1A";
 
 /**
- * Admin -> 🎁 Combos -> 📣 WhatsApp offer (PLAN.md): send an offer to all customers (on by default),
- * except those who unticked "Send me offers on WhatsApp". Free: one tap per customer opens WhatsApp with the message typed.
+ * Admin -> 🎁 Combos -> 📣 WhatsApp offer (PLAN.md): send an offer to every customer with a phone number. Free: one tap per customer opens WhatsApp with the message typed.
  */
 export default function WaOffersPanel({ customers = [] }) {
   const [msg, setMsg] = useState("");
@@ -14,7 +13,7 @@ export default function WaOffersPanel({ customers = [] }) {
   const [copied, setCopied] = useState(false);
   const agreed = customers
     .map((c) => c.fields || {})
-    .filter((f) => f.waOffers?.booleanValue !== false && String(f.phone?.stringValue || "").replace(/\D/g, "").length >= 10)
+    .filter((f) => String(f.phone?.stringValue || "").replace(/\D/g, "").length >= 10)
     .map((f) => ({ uid: f.uid?.stringValue, name: f.displayName?.stringValue || "", phone: String(f.phone.stringValue).replace(/\D/g, "").slice(-10) }));
   const copy = async () => {
     if (Platform.OS === "web" && navigator.clipboard) await navigator.clipboard.writeText(agreed.map((a) => `+91${a.phone}`).join("\n")).catch(() => {});
@@ -29,7 +28,7 @@ export default function WaOffersPanel({ customers = [] }) {
   return (
     <View style={styles.card} nativeID="wa-offers">
       <Text style={styles.title}>📣 WhatsApp offer</Text>
-      <Text style={styles.small}>All customers with a phone number are listed ({agreed.length}), except those who turned offers off. Type the offer, then tap &quot;Send to next&quot; again and again (or Send for each).</Text>
+      <Text style={styles.small}>All customers with a phone number are listed ({agreed.length}). Type the offer, then tap &quot;Send to next&quot; again and again (or Send for each).</Text>
       <TextInput nativeID="wa-offer-text" value={msg} onChangeText={setMsg} multiline placeholder={"e.g. 🪔 Deepavali kit ₹999 - only this week! / தீபாவளி கிட் ₹999 - இந்த வாரம் மட்டும்!"} placeholderTextColor="#999" style={styles.input} />
       {agreed.length ? (
         <Pressable

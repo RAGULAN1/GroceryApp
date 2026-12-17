@@ -1,5 +1,4 @@
 import DeliveryCode from "../../components/store/DeliveryCode";
-import WaOffersOptIn from "../../components/store/WaOffersOptIn";
 import MyPoints from "../../components/store/MyPoints";
 import MyLists from "../../components/store/MyLists";
 import { MonthlyListBanner, MyMonthlyList } from "../../components/store/MonthlyList";
@@ -331,7 +330,6 @@ export default function AccountScreen() {
           <MonthlyListBanner />
           <MyMonthlyList />
           <MyPoints />
-          <WaOffersOptIn style={{ marginBottom: 14 }} />
           <MyCreditBook />
           {orders.length > 0 ? <PushOptIn style={{ marginBottom: 12 }} /> : null}
           {orders.length > 0 && shownOrders.length === 0 ? (

@@ -22,7 +22,6 @@ import { isUpiOrder, validUpiId } from "../lib/upi";
 import { CREDIT_METHOD, fetchBook } from "../lib/credit";
 import { pointsToUse, useMyPoints } from "../lib/loyalty";
 import { checkCoupon } from "../lib/coupons";
-import WaOffersOptIn from "../components/store/WaOffersOptIn";
 import { newDeliveryCode, saveMyCodes } from "../lib/deliveryProof";
 import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
@@ -790,7 +789,6 @@ export default function CheckoutScreen() {
           {pickup ? t("Pickup - free") : quote.mode === "unknown" ? t("Use location") : quote.mode === "tooFar" ? t("Too far") : quote.fee === 0 ? t("FREE") : formatPrice(delivery)}
         </Text>
       </View>
-      <WaOffersOptIn style={{ marginVertical: 6 }} />
       {couponOk ? (
         <View style={styles.couponRow} nativeID="coupon-box">
           <TextInput nativeID="coupon-input" value={couponInput} onChangeText={(v) => setCouponInput(v.toUpperCase())} placeholder={t("Have a coupon? Type the code")} placeholderTextColor="#aaa" autoCapitalize="characters" style={[styles.input, { flex: 1 }]} />
