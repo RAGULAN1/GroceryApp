@@ -3,16 +3,19 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { fetchListOrders, saveListCart } from "../../lib/listOrders";
+import { matchList } from "../../lib/listMatch";
+import { parsePrice } from "../../lib/price";
+import { readPhotoText } from "../../lib/ocr";
 import { pushListReady } from "../../lib/push";
 import { FChip, FRow, FilterPanel } from "./AdminFilters";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
-const priceOf = (p) => Number(String(p).replace(/[^\d.]/g, "")) || 0;
+const priceOf = (p) => parsePrice(p); // "Rs.90" -> 90
 
 /** Catalogue product -> cart item (same shape the shop's cart uses). */
-const cartItemOf = (p, qty = 1) => ({ id: p.id, name: p.name, nameTa: p.nameTa || "", price: `Rs.${p.price}`, mrp: p.mrp || "", unit: p.unit || "", category: p.category || "", emoji: p.emoji || "🛒", qty });
+const cartItemOf = (p, qty = 1) => ({ id: p.id, name: p.name, nameTa: p.nameTa || "", price: `Rs.${p.price}`, mrp: p.mrp || "", unit: p.unit || "", category: p.category || "", emoji: p.emoji || "🛒", qty, ...(p.productId ? { productId: p.productId, variant: p.variant } : {}) });
 
 /**
  * Admin -> 📝 Lists: customers' handwritten-list photos and voice notes (PLAN.md "Photo or voice order").
@@ -73,6 +76,32 @@ function ListCard({ list, products, open, onToggle, onSaved }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [big, setBig] = useState(false);
+  // list text: what the customer typed / spoke, plus what "Read the photo" found - the owner can correct it
+  const [text, setText] = useState(list.note || "");
+  const [reading, setReading] = useState(null); // null | 0-100 while reading the photo
+  const [missed, setMissed] = useState([]);
+  const readPhoto = async () => {
+    setReading(0);
+    try {
+      const got = await readPhotoText(list.photo, setReading);
+      if (!got) showAlert("Nothing read", "Could not read words in this photo. Please type the list from the photo.");
+      else setText((t) => (t ? `${t}\n${got}` : got));
+    } catch (e) {
+      showAlert("Could not read the photo", e.message || "Check the internet and try again.");
+    } finally {
+      setReading(null);
+    }
+  };
+  const fillCart = () => {
+    const { found, missed: miss } = matchList(text, products);
+    setMissed(miss);
+    if (!found.length) return showAlert("No products found", "Check the list text, or add the items with the search box.");
+    setCart((c) => {
+      let next = [...c];
+      for (const f of found) next = next.some((i) => i.id === f.product.id) ? next.map((i) => (i.id === f.product.id ? { ...i, qty: i.qty + f.qty } : i)) : [...next, cartItemOf(f.product, f.qty)];
+      return next;
+    });
+  };
   const sq = q.trim().toLowerCase();
   const found = sq ? products.filter((p) => !p.hidden && `${p.name} ${p.nameTa || ""}`.toLowerCase().includes(sq)).slice(0, 8) : [];
   const add = (p) => setCart((c) => (c.some((i) => i.id === p.id) ? c.map((i) => (i.id === p.id ? { ...i, qty: i.qty + 1 } : i)) : [...c, cartItemOf(p)]));
@@ -118,6 +147,28 @@ function ListCard({ list, products, open, onToggle, onSaved }) {
           ) : null}
           {list.voice ? <audio src={list.voice} controls style={{ width: "100%" }} /> : null}
           {list.note ? <Text style={styles.note}>✏️ {list.note}</Text> : null}
+          <Text style={styles.sub}>🪄 Make the cart from the list</Text>
+          <TextInput
+            nativeID={`list-text-${list.id}`}
+            value={text}
+            onChangeText={setText}
+            multiline
+            placeholder={"One item per line, e.g.\nToor dal 1 kg\nதுவரம் பருப்பு 1 கிலோ"}
+            placeholderTextColor="#999"
+            style={[styles.input, { minHeight: 80, textAlignVertical: "top" }]}
+          />
+          <View style={styles.row}>
+            {list.photo ? (
+              <Pressable nativeID={`list-ocr-${list.id}`} onPress={readPhoto} disabled={reading !== null} style={styles.btn}>
+                <Text style={styles.btnText}>{reading !== null ? `📖 Reading... ${reading}%` : "📖 Read the photo"}</Text>
+              </Pressable>
+            ) : null}
+            <Pressable nativeID={`list-fill-${list.id}`} onPress={fillCart} disabled={!text.trim()} style={[styles.btn, !text.trim() && { opacity: 0.4 }]}>
+              <Text style={styles.btnText}>🪄 Fill cart from text</Text>
+            </Pressable>
+          </View>
+          {missed.length ? <Text style={styles.small}>Not found (add by search): {missed.join(" · ")}</Text> : null}
+          <Text style={styles.small}>Reading handwriting is not perfect - always check the cart before sending.</Text>
           <View style={styles.row}>
             {phone ? (
               <Pressable onPress={() => Linking.openURL(`tel:${phone}`)} style={styles.btn}>

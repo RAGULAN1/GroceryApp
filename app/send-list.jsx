@@ -30,9 +30,15 @@ export default function SendListScreen() {
   const [sent, setSent] = useState(false);
   const timer = useRef(null);
   const [recordOk, setRecordOk] = useState(false);
+  // speak the list -> typed for you (phone's own speech-to-text, free; Chrome / Edge / Android)
+  const [speechOk, setSpeechOk] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speakLang, setSpeakLang] = useState("ta-IN");
+  const recog = useRef(null);
 
   useEffect(() => {
     setRecordOk(canRecord());
+    setSpeechOk(typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition));
     AsyncStorage.getItem("kadai_user").then((raw) => {
       try {
         const u = JSON.parse(raw || "{}");
@@ -70,6 +76,32 @@ export default function SendListScreen() {
       });
     } catch {
       showAlert(t("Microphone"), t("Please allow the microphone to record a voice note."));
+    }
+  };
+  const speak = () => {
+    if (listening) {
+      recog.current?.stop();
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const r = new SR();
+    r.lang = speakLang;
+    r.continuous = true;
+    r.interimResults = false;
+    r.onresult = (e) => {
+      const said = [...e.results].slice(e.resultIndex).filter((x) => x.isFinal).map((x) => x[0].transcript.trim()).filter(Boolean).join("\n");
+      if (said) setNote((n) => (n.trim() ? `${n.trim()}\n${said}` : said));
+    };
+    r.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") showAlert(t("Microphone"), t("Please allow the microphone to record a voice note."));
+    };
+    r.onend = () => setListening(false);
+    recog.current = r;
+    try {
+      r.start();
+      setListening(true);
+    } catch {
+      setListening(false);
     }
   };
   const send = async () => {
@@ -127,6 +159,21 @@ export default function SendListScreen() {
         {voice && !rec ? <audio src={voice} controls style={{ width: "100%" }} /> : null}
 
         <Text style={styles.label}>3. {t("Or type your list")}</Text>
+        {speechOk ? (
+          <View style={[styles.row, { alignItems: "center" }]}>
+            <Pressable nativeID="list-speak" onPress={speak} style={[styles.choice, { flex: 1, minWidth: 200 }, listening && styles.recording]}>
+              <Text style={[styles.choiceText, listening && { color: "#fff" }]}>{listening ? `⏹ ${t("Stop")} - ${t("listening...")}` : `🗣️ ${t("Speak - we type it for you")}`}</Text>
+            </Pressable>
+            {[
+              ["ta-IN", "தமிழ்"],
+              ["en-IN", "English"],
+            ].map(([k, l]) => (
+              <Pressable key={k} onPress={() => setSpeakLang(k)} disabled={listening} style={[styles.langChip, speakLang === k && styles.langChipOn]}>
+                <Text style={[styles.langChipText, speakLang === k && { color: "#fff" }]}>{l}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         <TextInput nativeID="list-note" value={note} onChangeText={setNote} placeholder={t("e.g. Ponni rice 5 kg, toor dal 1 kg, sunflower oil 1 L")} placeholderTextColor="#9AA096" multiline style={[styles.input, { minHeight: 80, textAlignVertical: "top" }]} />
 
         <View style={styles.row}>
@@ -173,5 +220,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   btn: { backgroundColor: COLORS.terracotta, borderRadius: 12, paddingVertical: 13, alignItems: "center", marginTop: 4 },
   btnText: { color: "#fff", fontWeight: "800", fontSize: 16 },
+  langChip: { borderWidth: 1, borderColor: COLORS.green, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8 },
+  langChipOn: { backgroundColor: COLORS.green },
+  langChipText: { color: COLORS.green, fontWeight: "700" },
   link: { color: COLORS.green, fontWeight: "700", textAlign: "center", marginTop: 4 },
 });

@@ -138,6 +138,13 @@ export default function HomeScreen() {
           url: SITE_URL,
           description: SITE_DESCRIPTION,
           currenciesAccepted: "INR",
+          paymentAccepted: "Cash, UPI",
+          priceRange: "₹",
+          image: `${SITE_URL}/icons/icon-512.png`,
+          // same details as the Google Business Profile, so Google links the two
+          address: { "@type": "PostalAddress", streetAddress: settings.address || undefined, addressLocality: "Pallipalayam", addressRegion: "Tamil Nadu", postalCode: "638008", addressCountry: "IN" },
+          areaServed: ["Erode", "Pallipalayam", "Namakkal"],
+          ...(settings.phone ? { telephone: settings.phone } : {}),
         }}
       />
       {/* Choose location first, then the shops that deliver there (marketplace) */}

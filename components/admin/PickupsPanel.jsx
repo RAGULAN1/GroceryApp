@@ -9,6 +9,7 @@ import { FIREBASE_API_KEY, authFetch } from "../../lib/session";
 import { fetchAllShops } from "../../lib/shops";
 import { saveStoreSettings, useStoreSettings } from "../../lib/storeSettings";
 import { FChip, FRow, FilterPanel } from "./AdminFilters";
+import DeliveryCostSplit from "./DeliveryCostSplit";
 
 const GREEN = "#1A2E1A";
 
@@ -203,6 +204,8 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
           </View>
         ) : null}
       </View>
+
+      <DeliveryCostSplit orders={orders.map((o) => ({ ...o, f: { ...o.fields, ...(local[o.name] || {}) } }))} shops={shops} />
 
       {/* PLAN.md: cash collected on COD orders, per rider, until you receive it */}
       {(() => {

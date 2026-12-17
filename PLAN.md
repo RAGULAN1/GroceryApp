@@ -136,11 +136,11 @@ Build the three quick wins first, then the core features, then the bigger featur
 
 ### Phase 3: Bigger features after launch
 
-- [ ] Order by Tamil voice note: turn it into a cart for the owner to check and confirm
-- [ ] Order by photo of a handwritten list: turn it into a cart for the owner to check and confirm
-- [ ] Read the weight straight from a digital scale
+- [x] Order by Tamil voice note: turn it into a cart for the owner to check and confirm
+- [x] Order by photo of a handwritten list: turn it into a cart for the owner to check and confirm
+- [x] Read the weight straight from a digital scale
 - [ ] One-tap listing on ONDC (Paytm, PhonePe) and Google Business Profile
-- [ ] Shared delivery person for nearby shops, with the cost split between them
+- [x] Shared delivery person for nearby shops, with the cost split between them
 
 ### Before selling to shops
 
@@ -194,6 +194,6 @@ These tasks were always free: daily price update, loose items by weight, offline
 - [x] Add wa.me WhatsApp links for credit reminders and distributor orders
 - [x] Add UPI links and QR codes with a “mark as paid” button
 - [x] Set up Firebase push notifications for monthly list reminders
-- [ ] Add Tamil voice input using the phone’s speech-to-text
+- [x] Add Tamil voice input using the phone’s speech-to-text
 - [ ] Create the shop’s free Google Business Profile
 - [ ] Buy the domain and Play Store account once the first shops pay

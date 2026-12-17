@@ -11,6 +11,7 @@ import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
 import { fetchListings, stockOf } from "../../lib/shops";
 import { parseUnit, sizeLabel } from "../../lib/variants";
+import { readScaleGrams, scaleSupported } from "../../lib/scale";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 
@@ -150,6 +151,17 @@ export default function BillingTab({ shop }) {
   };
   const setQty = (key, qty) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, qty: Math.max(0, qty), grams: undefined } : l)).filter((l) => l.qty > 0));
   /** Loose item sold by weight: the owner types the grams / ml read from the scale (750 -> 0.75 of "per kg"). */
+  const [scaleBusy, setScaleBusy] = useState("");
+  const fromScale = async (key, base) => {
+    setScaleBusy(key);
+    try {
+      setWeight(key, String(await readScaleGrams()), base);
+    } catch (e) {
+      if (e?.name !== "NotFoundError") showAlert(t("Scale"), t(e.message)); // NotFoundError = no device picked
+    } finally {
+      setScaleBusy("");
+    }
+  };
   const setWeight = (key, typed, base) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, grams: typed, qty: Math.round(((Number(typed) || 0) / base.amount) * 1000) / 1000 } : l)));
   const setLinePrice = (key, price) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, price } : l)));
@@ -292,6 +304,11 @@ export default function BillingTab({ shop }) {
                       style={styles.priceInput}
                     />
                     <Text style={styles.mu}>{wb.kind === "ml" ? "ml" : "g"}</Text>
+                    {scaleSupported() ? (
+                      <Pressable nativeID={`scale-${l.key}`} onPress={() => fromScale(l.key, wb)} disabled={!!scaleBusy} style={styles.scaleBtn}>
+                        <Text style={styles.scaleText}>{scaleBusy === l.key ? "..." : `⚖️ ${t("Scale")}`}</Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 ) : null}
               </View>
@@ -430,6 +447,8 @@ const styles = StyleSheet.create({
   lineName: { fontWeight: "700", color: COLORS.text },
   lineTotal: { width: 74, textAlign: "right", fontWeight: "800", color: COLORS.text },
   priceInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3, width: 70, fontSize: 14, color: COLORS.text },
+  scaleBtn: { borderWidth: 1, borderColor: COLORS.green, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  scaleText: { color: COLORS.green, fontWeight: "700", fontSize: 12 },
   qty: { flexDirection: "row", alignItems: "center", gap: 6 },
   qtyBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: COLORS.green, alignItems: "center", justifyContent: "center" },
   qtyBtnText: { color: "#fff", fontSize: 18, fontWeight: "800", lineHeight: 20 },
