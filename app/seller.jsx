@@ -6,6 +6,7 @@ import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
 import BillingTab from "../components/seller/BillingTab";
 import SalesTab from "../components/seller/SalesTab";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
+import { statusWhatsApp } from "../lib/statusMessage";
 import { RESUME_EVENT } from "../components/store/AppRefresher";
 import { useLoggedIn } from "../components/store/LoginGate";
 import SelectBox from "../components/store/SelectBox";
@@ -390,6 +391,7 @@ function OrdersTab({ shop, feed }) {
         const phone = String(o.phone || "").replace(/\D/g, "").slice(-10);
         const live = o.status !== "Delivered" && o.status !== "Cancelled";
         const pickup = o.deliveryBy === "kadai";
+        const selfPickup = o.fulfilment === "pickup"; // the customer collects from the shop
         return (
           <View key={o.id} style={styles.card} nativeID={`order-${o.id}`}>
             <View style={styles.rowBetween}>
@@ -399,7 +401,10 @@ function OrdersTab({ shop, feed }) {
             <Text style={styles.status}>{t(FILTERS.find(([k]) => k === o.status)?.[1] || o.status)}{o.cancelledBy === "customer" ? ` (${t("by customer")})` : ""}</Text>
             <Text style={styles.line}>👤 {o.name}   📞 {o.phone}</Text>
             <Text style={styles.line}>📍 {o.address}</Text>
-            <Text style={styles.line}>🕒 {o.selectedSlot}   💰 {o.paymentMethod}</Text>
+            <Text style={styles.line}>
+              🕒 {o.selectedSlot}   💰 {o.paymentMethod}
+              {o.paymentStatus === "paid" ? <Text style={{ color: "#1B5E20", fontWeight: "800" }}>  ✅ {t("Paid")}</Text> : null}
+            </Text>
             <View style={styles.items}>
               {o.items.map((it) => (
                 <Text key={it.id} style={styles.itemLine}>
@@ -411,6 +416,7 @@ function OrdersTab({ shop, feed }) {
               </Text>
             </View>
 
+            {selfPickup ? <Text style={styles.pickupTag}>🏬 {t("Customer will pick up from your shop - no delivery")}</Text> : null}
             {o.riderName ? (
               <Text style={styles.line}>
                 🛵 {t("Kadai Veedhi delivery person")}: {o.riderName} · {o.riderPhone}
@@ -420,7 +426,7 @@ function OrdersTab({ shop, feed }) {
               <Text style={styles.hint}>
                 🚚 {t(o.groupId ? "Ordered through Kadai Veedhi (all products) together with other shops - Kadai Veedhi picks up and delivers. Please pack it." : "Ordered through Kadai Veedhi (all products) - Kadai Veedhi picks up and delivers. Please pack it.")}
               </Text>
-            ) : live ? (
+            ) : live && !selfPickup ? (
               <>
                 <Text style={styles.label}>{t("Who delivers this order?")}</Text>
                 <View style={styles.chips}>
@@ -440,15 +446,16 @@ function OrdersTab({ shop, feed }) {
             ) : null}
 
             <View style={styles.chips}>
+              {o.paymentStatus !== "paid" && o.status !== "Cancelled" ? <Btn label="✅ Mark as paid" nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
               <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop)))} />
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
-              {phone ? <Btn label="💬 WhatsApp" onPress={() => Linking.openURL(`https://api.whatsapp.com/send?phone=91${phone}&text=${encodeURIComponent(`Hi ${o.name}, about your ${shop.shopName} order #${o.id.slice(-6).toUpperCase()}: `)}`)} /> : null}
+              {phone ? <Btn label="💬 Status on WhatsApp" nativeID={`wa-status-${o.id}`} onPress={() => Linking.openURL(statusWhatsApp(o, shop.shopName))} /> : null}
               {o.location ? <Btn label="🗺️ Map" onPress={() => Linking.openURL(`https://www.openstreetmap.org/?mlat=${o.location.split(",")[0]}&mlon=${o.location.split(",")[1]}#map=17/${o.location.replace(",", "/")}`)} /> : null}
               {o.status === "Placed" ? <Btn solid busy={busy === o.id} label="✅ Accept & pack" onPress={() => change(o, { status: "Processing" })} /> : null}
               {o.status === "Processing" ? (
-                <Btn solid busy={busy === o.id} label={pickup ? "🚚 Picked up by Kadai Veedhi" : "🛵 Sent for delivery"} onPress={() => change(o, { status: "Out for Delivery" })} />
+                <Btn solid busy={busy === o.id} label={selfPickup ? "📦 Ready for pickup" : pickup ? "🚚 Picked up by Kadai Veedhi" : "🛵 Sent for delivery"} onPress={() => change(o, { status: "Out for Delivery" })} />
               ) : null}
-              {o.status === "Out for Delivery" ? <Btn solid busy={busy === o.id} label="✅ Delivered" onPress={() => change(o, { status: "Delivered" })} /> : null}
+              {o.status === "Out for Delivery" ? <Btn solid busy={busy === o.id} label={selfPickup ? "✅ Collected by customer" : "✅ Delivered"} onPress={() => change(o, { status: "Delivered" })} /> : null}
               {o.status === "Placed" || o.status === "Processing" ? (
                 <Btn danger label="✕ Cancel" onPress={() => change(o, { status: "Cancelled" }, "Cancel this order? Please call the customer first.")} />
               ) : null}
@@ -755,6 +762,7 @@ function ShopTab({ shop, onSaved }) {
     fssai: shop.fssai || "",
     gstin: shop.gstin || "",
     about: shop.about || "",
+    upiId: shop.upiId || "",
     closeAt: shop.closeAt || DEFAULT_CLOSE_AT,
     defaultDelivery: shop.defaultDelivery || "self",
     deliveryFee: shop.deliveryFee ?? "30",
@@ -802,6 +810,7 @@ function ShopTab({ shop, onSaved }) {
           <TextInput value={f.fssai} onChangeText={(v) => set("fssai")(v.replace(/\D/g, ""))} placeholder={t("FSSAI no. (14 digits)")} keyboardType="number-pad" maxLength={14} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
           <TextInput value={f.gstin} onChangeText={(v) => set("gstin")(v.toUpperCase())} placeholder={t("GSTIN (optional)")} maxLength={15} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
         </View>
+        <TextInput nativeID="det-upi" value={f.upiId} onChangeText={(v) => set("upiId")(v.trim())} placeholder={t("Your UPI ID for 'Pay now by UPI' (e.g. shopname@okaxis)")} placeholderTextColor="#9AA096" autoCapitalize="none" style={styles.input} />
         <TextInput value={f.about} onChangeText={set("about")} placeholder={t("About your shop (shown to customers)")} placeholderTextColor="#9AA096" style={styles.input} maxLength={300} />
       </View>
 
@@ -926,6 +935,7 @@ const styles = StyleSheet.create({
   openText: { color: COLORS.text, lineHeight: 19 },
   alertBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, backgroundColor: "#FFF3CD", borderWidth: 1, borderColor: "#F0D78C", borderRadius: 12, padding: 12 },
   alertText: { flex: 1, minWidth: 220, color: COLORS.text, lineHeight: 19 },
+  pickupTag: { backgroundColor: "#FFF3CD", color: "#8A5A00", fontWeight: "800", borderRadius: 8, padding: 8 },
   moreBox: { backgroundColor: COLORS.cream, borderRadius: 10, padding: 10, gap: 8 },
   chipSm: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: "#fff" },
   chipSmText: { color: COLORS.text, fontSize: 12, fontWeight: "600" },

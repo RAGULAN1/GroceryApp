@@ -69,12 +69,12 @@ service cloud.firestore {
                     // the rider marks their delivery picked up / delivered
                     || (isStaff('delivery')
                         && resource.data.get('riderUid', '') == request.auth.uid
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pickedUpAt', 'deliveredAt', 'riderNote'])
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pickedUpAt', 'deliveredAt', 'riderNote', 'cashCollected'])
                         && request.resource.data.status in ['Out for Delivery', 'Delivered'])
                     // the partner shop moves its own order along and chooses who delivers
                     || (signedIn()
                         && resource.data.get('shopId', '') == request.auth.uid
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt'])
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt', 'paymentStatus', 'paidAt'])
                         && request.resource.data.status in ['Placed', 'Processing', 'Out for Delivery', 'Delivered', 'Cancelled']
                         && request.resource.data.get('deliveryBy', 'self') in ['self', 'kadai']
                         // orders placed through Kadai Veedhi's all-products list are always delivered by Kadai Veedhi
@@ -192,7 +192,7 @@ service cloud.firestore {
       return ['shopName', 'ownerName', 'mobile', 'email', 'address', 'district', 'area', 'pincode',
               'fssai', 'gstin', 'about', 'defaultDelivery', 'deliveryAreas', 'open', 'updatedAt',
               'deliveryFee', 'freeDeliveryAbove', 'minOrder', 'deliveryTime', 'openUntilMs', 'closeAt',
-              'mustChangePassword'];
+              'mustChangePassword', 'upiId'];
     }
     match /shops/{shopId} {
       allow read: if resource.data.status == 'approved'

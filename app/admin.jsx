@@ -33,7 +33,9 @@ import { mergeCatalog, parseAdminDoc, photoFor, refreshCatalog } from "../lib/ca
 import { pickPhotoWeb, removeProductPhoto, saveProductPhoto, useProductPhoto } from "../lib/customImages";
 import { CATEGORIES } from "../lib/products";
 import { orderCopyText, whatsappLink } from "../lib/orderText";
-import { orderBill, printBill, shopHeader } from "../lib/billPrint";
+import { billText, orderBill, printBill, shopHeader } from "../lib/billPrint";
+import { statusWhatsApp } from "../lib/statusMessage";
+import { reduceKvStock } from "../lib/kvStock";
 import { useStoreSettings } from "../lib/storeSettings";
 import { SITE_URL } from "../constants/store";
 import { Image } from "expo-image";
@@ -58,6 +60,7 @@ const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/dat
 export default function AdminScreen() {
   const router = useRouter();
   const [orders, setOrders] = useState([]);
+  const [openUser, setOpenUser] = useState(""); // customer whose order history is open
   const storeSettings = useStoreSettings(); // shop details for bills
   const [adminProducts, setAdminProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -309,16 +312,42 @@ export default function AdminScreen() {
     return { avg: avg, count: matches.length };
   };
 
+  // UPI paid straight to the shop: the owner marks the order paid after seeing the UPI alert
+  const markOrderPaid = async (orderPath) => {
+    try {
+      const res = await authFetch(`https://firestore.googleapis.com/v1/${orderPath}?updateMask.fieldPaths=paymentStatus&updateMask.fieldPaths=paidAt&key=${FIREBASE_API_KEY}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: { paymentStatus: { stringValue: "paid" }, paidAt: { stringValue: new Date().toISOString() } } }),
+      });
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      setOrders((list) => list.map((o) => (o.name === orderPath ? { ...o, fields: { ...o.fields, paymentStatus: { stringValue: "paid" } } } : o)));
+    } catch (e) {
+      showAlert("Could not mark as paid", e.message);
+    }
+  };
+
   const updateOrderStatus = async (orderPath, newStatus) => {
     try {
+      // accepting one of our own orders counts its products' stock down (once - "stockCounted")
+      const ord = orders.find((o) => o.name === orderPath);
+      const countStock = newStatus === "Processing" && ord && !ord.fields?.shopId?.stringValue && !ord.fields?.stockCounted?.booleanValue;
+      const fields = { status: { stringValue: newStatus }, ...(countStock ? { stockCounted: { booleanValue: true } } : {}) };
+      const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
       const res = await authFetch(
-        `https://firestore.googleapis.com/v1/${orderPath}?updateMask.fieldPaths=status&key=${FIREBASE_API_KEY}`,
+        `https://firestore.googleapis.com/v1/${orderPath}?${mask}&key=${FIREBASE_API_KEY}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fields: { status: { stringValue: newStatus } } }),
+          body: JSON.stringify({ fields }),
         }
       );
+      if (res.ok && countStock) {
+        let items = [];
+        try { items = JSON.parse(ord.fields?.items?.stringValue || "[]"); } catch {}
+        await reduceKvStock(items, everyProduct).catch(() => {});
+        refreshCatalog();
+      }
       if (res.ok) { pushOrderStatus(orderPath); showAlert("Updated!", `Status: ${newStatus}`); fetchOrders(); }
     } catch { showAlert("Error", "Failed!"); }
   };
@@ -910,6 +939,9 @@ export default function AdminScreen() {
                   </View>
                   <Text style={styles.customerName}>{fields.name?.stringValue}</Text>
                   <Text style={styles.customerPhone}>{fields.phone?.stringValue}</Text>
+                  {fields.fulfilment?.stringValue === "pickup" ? (
+                    <Text style={{ color: "#8A5A00", fontWeight: "800", marginTop: 2 }}>🏬 PICKUP - the customer collects from the shop</Text>
+                  ) : null}
                   {fields.shopId?.stringValue ? (
                     <Text style={{ color: "#004085", fontWeight: "700", marginTop: 2 }}>
                       🏪 {fields.shopName?.stringValue || "Partner shop"} · {fields.deliveryBy?.stringValue === "kadai" ? "🚚 Kadai Veedhi to pick up" : "🛵 Shop delivers"}
@@ -947,6 +979,22 @@ export default function AdminScreen() {
                         <Text style={[styles.orderLinkText, { color: "#1FA855" }]}>💬 WhatsApp copy</Text>
                       </TouchableOpacity>
                     ) : null}
+                    {fields.phone?.stringValue ? (
+                      <TouchableOpacity
+                        nativeID={`admin-wa-status-${order.name.split("/").pop()}`}
+                        style={[styles.orderLinkBtn, { borderColor: "#1FA855" }]}
+                        onPress={() =>
+                          Linking.openURL(
+                            statusWhatsApp(
+                              { id: order.name.split("/").pop(), name: fields.name?.stringValue, phone: fields.phone?.stringValue, total: fields.total?.integerValue, selectedSlot: fields.selectedSlot?.stringValue, fulfilment: fields.fulfilment?.stringValue, status: fields.status?.stringValue },
+                              fields.shopName?.stringValue || storeSettings.shopName || "Kadai Veedhi",
+                            ),
+                          )
+                        }
+                      >
+                        <Text style={[styles.orderLinkText, { color: "#1FA855" }]}>💬 Status on WhatsApp</Text>
+                      </TouchableOpacity>
+                    ) : null}
                     <TouchableOpacity
                       nativeID={`admin-bill-${order.name.split("/").pop()}`}
                       style={[styles.orderLinkBtn, { borderColor: "#1A2E1A" }]}
@@ -961,6 +1009,22 @@ export default function AdminScreen() {
                     >
                       <Text style={[styles.orderLinkText, { color: "#1A2E1A" }]}>🧾 Bill</Text>
                     </TouchableOpacity>
+                    {fields.phone?.stringValue ? (
+                      <TouchableOpacity
+                        nativeID={`admin-wa-bill-${order.name.split("/").pop()}`}
+                        style={[styles.orderLinkBtn, { borderColor: "#1FA855" }]}
+                        onPress={() => {
+                          let items = [];
+                          try { items = JSON.parse(fields.items?.stringValue || "[]"); } catch {}
+                          const val = (k) => fields[k]?.stringValue ?? fields[k]?.integerValue ?? "";
+                          const header = val("shopId") ? { name: val("shopName"), link: `${SITE_URL}/shop?id=${val("shopId")}` } : shopHeader(null, storeSettings);
+                          const bill = orderBill({ id: order.name.split("/").pop(), name: val("name"), phone: val("phone"), address: val("address"), items, total: val("total"), deliveryFee: val("deliveryFee"), paymentMethod: val("paymentMethod"), createdAt: val("createdAt"), status: val("status"), selectedSlot: val("selectedSlot") }, header);
+                          Linking.openURL(whatsappLink(billText(bill), val("phone")));
+                        }}
+                      >
+                        <Text style={[styles.orderLinkText, { color: "#1FA855" }]}>💬 Bill on WhatsApp</Text>
+                      </TouchableOpacity>
+                    ) : null}
                     {fields.location?.stringValue ? (
                       <TouchableOpacity
                         style={[styles.orderLinkBtn, { borderColor: "#1A73E8" }]}
@@ -980,6 +1044,13 @@ export default function AdminScreen() {
                   ) : null}
                   <Text style={styles.deliverySlot}>🕐 {fields.selectedSlot?.stringValue}</Text>
                   <Text style={styles.orderTotal}>💰 Rs.{fields.total?.integerValue}{fields.paymentMethod?.stringValue ? `  ·  ${fields.paymentMethod.stringValue}` : ""}{fields.deliveryKm?.doubleValue ? `  ·  📍 ${fields.deliveryKm.doubleValue} km` : ""}</Text>
+                  {fields.paymentStatus?.stringValue === "paid" ? (
+                    <Text style={{ color: "#1B5E20", fontWeight: "800" }}>✅ Paid</Text>
+                  ) : fields.status?.stringValue !== "Cancelled" ? (
+                    <TouchableOpacity nativeID={`mark-paid-${order.name.split("/").pop()}`} onPress={() => markOrderPaid(order.name)} style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: "#1B5E20", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, marginTop: 4 }}>
+                      <Text style={{ color: "#1B5E20", fontWeight: "700" }}>✅ Mark as paid{/upi/i.test(fields.paymentMethod?.stringValue || "") ? " (check your UPI alert)" : ""}</Text>
+                    </TouchableOpacity>
+                  ) : null}
 
                   <TouchableOpacity
                     style={styles.productsToggle}
@@ -1368,26 +1439,46 @@ export default function AdminScreen() {
       ) : shownUsers.map((customer, index) => {
         const fields = customer.fields || {};
         const uid = fields.uid?.stringValue;
-        const orderCount = orders.filter(o => o.fields?.userId?.stringValue === uid).length;
+        // their orders, newest first (orders are already sorted newest first)
+        const theirOrders = orders.filter(o => o.fields?.userId?.stringValue === uid);
+        const orderCount = theirOrders.length;
+        const lastAddr = theirOrders.find((o) => o.fields?.fulfilment?.stringValue !== "pickup" && o.fields?.address?.stringValue)?.fields?.address?.stringValue || "";
+        const spent = theirOrders.filter((o) => o.fields?.status?.stringValue !== "Cancelled").reduce((sum, o) => sum + (parseInt(o.fields?.total?.integerValue) || 0), 0);
+        const open = openUser === uid;
         return (
-          <View key={index} style={styles.customerCard}>
+          <View key={index} style={[styles.customerCard, { flexWrap: "wrap" }]} nativeID={`customer-${uid}`}>
             <Text style={styles.customerCardIcon}>👤</Text>
             <View style={{ flex: 1 }}>
               <Text style={styles.customerCardName}>{fields.displayName?.stringValue || "User"}</Text>
               {fields.phone?.stringValue ? <Text style={styles.customerCardEmail}>📱 {fields.phone.stringValue}</Text> : null}
               <Text style={styles.customerCardEmail}>{fields.email?.stringValue}</Text>
-              <Text style={styles.customerCardDate}>Last login: {new Date(fields.lastLogin?.stringValue || Date.now()).toLocaleDateString()}</Text>
+              {lastAddr ? <Text style={styles.customerCardEmail}>📍 {lastAddr}</Text> : null}
+              <Text style={styles.customerCardDate}>Last login: {new Date(fields.lastLogin?.stringValue || Date.now()).toLocaleDateString()}{spent ? `  ·  Spent ₹${spent}` : ""}</Text>
             </View>
             <View style={{ alignItems: "flex-end", gap: 8 }}>
-              <View style={[styles.stockBadge, { backgroundColor: orderCount > 0 ? "#D4EDDA" : "#f0f0f0" }]}>
-                <Text style={[styles.stockBadgeText, { color: orderCount > 0 ? "#155724" : "#888" }]}>{orderCount} orders</Text>
-              </View>
+              <TouchableOpacity nativeID={`customer-orders-${uid}`} disabled={!orderCount} onPress={() => setOpenUser(open ? "" : uid)} style={[styles.stockBadge, { backgroundColor: orderCount > 0 ? "#D4EDDA" : "#f0f0f0" }]}>
+                <Text style={[styles.stockBadgeText, { color: orderCount > 0 ? "#155724" : "#888" }]}>{orderCount} orders{orderCount ? (open ? " ▴" : " ▾") : ""}</Text>
+              </TouchableOpacity>
               {canDelete ? (
                 <TouchableOpacity style={styles.deleteSmall} onPress={() => deleteCustomer(customer)}>
                   <Text style={styles.deleteSmallText}>🗑 Delete</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
+            {open ? (
+              <View style={{ width: "100%", marginTop: 8, borderTopWidth: 1, borderTopColor: "#eee", paddingTop: 6 }} nativeID={`customer-history-${uid}`}>
+                {theirOrders.map((o) => {
+                  let n = 0;
+                  try { n = JSON.parse(o.fields?.items?.stringValue || "[]").reduce((c, i) => c + (i.qty || 1), 0); } catch {}
+                  return (
+                    <Text key={o.name} style={{ fontSize: 13, color: "#333", paddingVertical: 3 }}>
+                      #{o.name.split("/").pop().slice(-6).toUpperCase()} · {new Date(o.fields?.createdAt?.stringValue || o.createTime).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} · ₹{o.fields?.total?.integerValue || 0} · {n} items · {o.fields?.status?.stringValue}
+                      {o.fields?.shopName?.stringValue ? ` · 🏪 ${o.fields.shopName.stringValue}` : ""}
+                    </Text>
+                  );
+                })}
+              </View>
+            ) : null}
           </View>
         );
       })}
@@ -1651,6 +1742,48 @@ export default function AdminScreen() {
         <View style={styles.reportInfoCard}>
           <Text style={styles.reportInfoLabel}>🕐 Popular Slot</Text>
           <Text style={styles.reportInfoValue}>{popularSlot}</Text>
+        </View>
+
+        {/* PLAN.md: daily sales report with the cash / UPI split per day */}
+        <Text style={styles.sectionTitle}>📅 Day by day</Text>
+        <View nativeID="report-days" style={{ backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#eee", padding: 10, marginBottom: 16 }}>
+          <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#ddd", paddingBottom: 6 }}>
+            {["Day", "Orders", "Sales", "💵 Cash", "📱 UPI", "UPI paid"].map((h, i) => (
+              <Text key={h} style={{ flex: i === 0 ? 1.4 : 1, fontWeight: "800", fontSize: 12, color: "#444", textAlign: i === 0 ? "left" : "right" }}>{h}</Text>
+            ))}
+          </View>
+          {(() => {
+            const days = {};
+            filteredOrds.filter((o) => o.fields?.status?.stringValue !== "Cancelled").forEach((o) => {
+              const iso = o.fields?.createdAt?.stringValue || o.createTime;
+              if (!iso) return;
+              const d = new Date(iso);
+              const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+              const total = parseInt(o.fields?.total?.integerValue) || 0;
+              const pm = o.fields?.paymentMethod?.stringValue || "";
+              const row = days[key] || (days[key] = { orders: 0, sales: 0, cash: 0, upi: 0, upiPaid: 0 });
+              row.orders += 1;
+              row.sales += total;
+              if (/upi/i.test(pm)) {
+                row.upi += total;
+                if (o.fields?.paymentStatus?.stringValue === "paid") row.upiPaid += total;
+              } else row.cash += total;
+            });
+            const keys = Object.keys(days).sort().reverse().slice(0, 62);
+            if (!keys.length) return <Text style={{ color: "#888", paddingVertical: 8 }}>No orders in this period.</Text>;
+            return keys.map((k) => {
+              const r = days[k];
+              return (
+                <View key={k} style={{ flexDirection: "row", paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: "#f3f3f3" }}>
+                  <Text style={{ flex: 1.4, fontSize: 13 }}>{new Date(`${k}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</Text>
+                  {[r.orders, `₹${r.sales}`, `₹${r.cash}`, `₹${r.upi}`, `₹${r.upiPaid}`].map((v, i) => (
+                    <Text key={i} style={{ flex: 1, fontSize: 13, textAlign: "right", fontWeight: i === 1 ? "800" : "400" }}>{v}</Text>
+                  ))}
+                </View>
+              );
+            });
+          })()}
+          <Text style={{ color: "#888", fontSize: 11, marginTop: 6 }}>Cancelled orders are left out. &quot;UPI paid&quot; = orders you marked as paid.</Text>
         </View>
 
         <Text style={styles.sectionTitle}>📦 Revenue by Category</Text>

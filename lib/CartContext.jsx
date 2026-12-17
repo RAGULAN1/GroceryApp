@@ -113,6 +113,8 @@ export function CartProvider({ children }) {
   const getQty = (id) => cartItems.find((item) => item.id === id)?.qty || 0;
 
   const clearCart = () => setCartItems([]);
+  /** Puts a whole list of cart items in the cart at once (reorder / monthly list). */
+  const replaceCart = (items) => setCartItems(items.filter((i) => i && i.qty > 0));
 
   const cartCount = cartItems.reduce((sum, item) => sum + item.qty, 0);
 
@@ -129,6 +131,7 @@ export function CartProvider({ children }) {
         updateQty,
         getQty,
         clearCart,
+        replaceCart,
         cartCount,
         cartTotal,
       }}

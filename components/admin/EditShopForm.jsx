@@ -23,6 +23,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
     fssai: shop.fssai || "",
     gstin: shop.gstin || "",
     about: shop.about || "",
+    upiId: shop.upiId || "",
     defaultDelivery: shop.defaultDelivery || "self",
     deliveryFee: shop.deliveryFee ?? "30",
     freeDeliveryAbove: shop.freeDeliveryAbove ?? "",
@@ -85,6 +86,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
         {field("gstin", "GSTIN", { autoCapitalize: "characters", maxLength: 15 })}
       </View>
       {field("about", "About the shop", { maxLength: 300 })}
+      {field("upiId", "Shop UPI ID (customers 'Pay now by UPI' to this)", { autoCapitalize: "none" })}
       <Text style={styles.label}>Who usually delivers?</Text>
       <View style={styles.row}>
         {Object.entries(DELIVERY_MODES).map(([k, m]) => (

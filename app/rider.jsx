@@ -68,7 +68,7 @@ export default function RiderScreen() {
         onPress: async () => {
           setBusy(o.id);
           try {
-            await setDeliveryStatus(o.path, status);
+            await setDeliveryStatus(o.path, status, status === "Delivered" && cashToCollect(o) ? o.total : 0);
             pushOrderStatus(o.id); // tell the customer
             setList((l) => l.map((x) => (x.id === o.id ? { ...x, status, ...(status === "Delivered" ? { deliveredAt: new Date().toISOString() } : {}) } : x)));
           } catch (e) {

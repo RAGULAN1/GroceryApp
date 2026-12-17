@@ -1,4 +1,6 @@
 import { useRouter } from "expo-router";
+import { useState } from "react";
+import WelcomeIntro from "./WelcomeIntro";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { COLORS, MAX_WIDTH } from "../../constants/store";
 import { CATEGORIES } from "../../lib/products";
@@ -21,9 +23,11 @@ export default function SiteFooter() {
   const goCategory = (name) => router.push({ pathname: "/products", params: { category: name } });
   const wa = String(s.whatsapp || "").replace(/\D/g, "");
   const fee = deliveryFeeFor(s, 0);
+  const [why, setWhy] = useState(false); // "Why Kadai Veedhi" screen
 
   return (
     <View style={styles.footer}>
+      {why ? <WelcomeIntro forceOpen onClose={() => setWhy(false)} /> : null}
       <View style={styles.inner}>
         <View style={[styles.col, styles.about]}>
           <Text style={styles.brand}>🛒 {s.shopName}</Text>
@@ -45,6 +49,7 @@ export default function SiteFooter() {
           <FooterLink label={t("Combo & Offers")} onPress={() => router.push("/offers")} />
           <FooterLink label={t("My Cart")} onPress={() => router.push("/cart")} />
           <FooterLink label={t("My orders")} onPress={() => router.push("/login")} />
+          <FooterLink label={t("Why Kadai Veedhi")} onPress={() => setWhy(true)} />
           <FooterLink label={t("About us")} onPress={() => router.push("/about")} />
           <FooterLink label={t("Contact us")} onPress={() => router.push("/contact")} />
           <FooterLink label={t("Shops near you")} onPress={() => router.push("/shops")} />
@@ -72,6 +77,8 @@ export default function SiteFooter() {
           <Text style={[styles.heading, { marginTop: 12 }]}>{t("Policies")}</Text>
           <FooterLink label={t("Delivery policy")} onPress={() => router.push("/policies/delivery")} />
           <FooterLink label={t("Refund & cancellation")} onPress={() => router.push("/policies/refund")} />
+          <FooterLink label={t("Cancellation policy")} onPress={() => router.push("/policies/cancellation")} />
+          <FooterLink label={t("Grievance Officer")} onPress={() => router.push("/policies/grievance")} />
           <FooterLink label={t("Privacy policy")} onPress={() => router.push("/policies/privacy")} />
           <FooterLink label={t("Terms & conditions")} onPress={() => router.push("/policies/terms")} />
         </View>
@@ -79,7 +86,7 @@ export default function SiteFooter() {
 
       <View style={styles.bottom}>
         <Text style={styles.copy}>
-          © {new Date().getFullYear()} {s.shopName}. {t("All rights reserved.")}{s.gstin ? `  ·  GSTIN ${s.gstin}` : ""}
+          © {new Date().getFullYear()} {s.shopName}. {t("All rights reserved.")}{s.gstin ? `  ·  GSTIN ${s.gstin}` : ""}{s.fssai ? `  ·  FSSAI ${s.fssai}` : ""}
         </Text>
       </View>
     </View>

@@ -1,11 +1,16 @@
+import { useCatalog } from "../../lib/catalog";
+import { useCart } from "../../lib/CartContext";
+import { freshCartItems } from "../../lib/reorder";
+import UpiPayBox from "../../components/store/UpiPayBox";
 import RateShop from "../../components/store/RateShop";
 import { fetchMyShop } from "../../lib/shops";
-import { orderBill, printBill, shopHeader } from "../../lib/billPrint";
+import { billText, orderBill, printBill, shopHeader } from "../../lib/billPrint";
+import { whatsappLink } from "../../lib/orderText";
 import { useStoreSettings } from "../../lib/storeSettings";
 import PushOptIn from "../../components/store/PushOptIn";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Chip, ChipRow, SearchBox } from "../../components/store/FilterChips";
 import Seo from "../../components/store/Seo";
@@ -36,6 +41,24 @@ const STATUS_COLORS = {
 
 export default function AccountScreen() {
   const storeSettings = useStoreSettings(); // shop details for bills
+  const fullCatalog = useCatalog({ includeHidden: true });
+  const { cartItems, replaceCart } = useCart();
+  /** 🔁 Order again: today's prices, out-of-stock items left out. */
+  const orderAgain = async (order) => {
+    const go = async () => {
+      const { items, missing } = await freshCartItems(order.items, fullCatalog);
+      if (!items.length) return showAlert(t("Not available"), t("These items are not available now."));
+      replaceCart(items);
+      if (missing.length) showAlert(t("Some items are not available"), `${t("Left out")}: ${missing.join(", ")}`);
+      router.push("/cart");
+    };
+    if (cartItems.length) {
+      showAlert(t("Replace your cart?"), t("Your cart will be replaced with the items of this order."), [
+        { text: t("Cancel"), style: "cancel" },
+        { text: t("Replace"), onPress: go },
+      ]);
+    } else go();
+  };
   // shop owners (seller login) get a button to their dashboard
   const [myShop, setMyShop] = useState(null);
   useEffect(() => {
@@ -103,6 +126,9 @@ export default function AccountScreen() {
         paymentMethod: d.fields?.paymentMethod?.stringValue || "",
         shopName: d.fields?.shopName?.stringValue || "",
         shopId: d.fields?.shopId?.stringValue || "",
+        payUpi: d.fields?.payUpi?.stringValue || "",
+        payName: d.fields?.payName?.stringValue || "",
+        paymentStatus: d.fields?.paymentStatus?.stringValue || "",
         phone: d.fields?.phone?.stringValue || "",
         items: (() => {
           try { return JSON.parse(d.fields?.items?.stringValue || "[]"); } catch { return []; }
@@ -372,6 +398,11 @@ export default function AccountScreen() {
                         <Text style={styles.orderMeta}>{order.deliveryFee ? formatPrice(order.deliveryFee) : t("Free")}</Text>
                       </View>
                       {order.paymentMethod ? <Text style={styles.orderMeta}>💵 {t(order.paymentMethod)}</Text> : null}
+                      {order.items.length ? (
+                        <Pressable nativeID={`reorder-${order.id}`} onPress={() => orderAgain(order)} style={[styles.billBtn, { backgroundColor: COLORS.green, borderColor: COLORS.green }]}>
+                          <Text style={[styles.billText, { color: "#fff" }]}>🔁 {t("Order again")}</Text>
+                        </Pressable>
+                      ) : null}
                       <Pressable
                         nativeID={`my-bill-${order.id}`}
                         onPress={() =>
@@ -381,6 +412,18 @@ export default function AccountScreen() {
                       >
                         <Text style={styles.billText}>🧾 {t("Bill / Save PDF")}</Text>
                       </Pressable>
+                      <Pressable
+                        nativeID={`my-wa-bill-${order.id}`}
+                        onPress={() =>
+                          Linking.openURL(whatsappLink(billText(orderBill(order, order.shopId ? { name: order.shopName, link: `${SITE_URL}/shop?id=${order.shopId}` } : shopHeader(null, storeSettings)))))
+                        }
+                        style={styles.billBtn}
+                      >
+                        <Text style={styles.billText}>💬 {t("Share bill on WhatsApp")}</Text>
+                      </Pressable>
+                      {order.payUpi && order.status !== "Cancelled" ? (
+                        <UpiPayBox upiId={order.payUpi} payee={order.payName} amount={Number(order.total)} orderNo={`#${order.id.slice(-6).toUpperCase()}`} paid={order.paymentStatus === "paid"} style={{ marginTop: 8 }} />
+                      ) : null}
                       {order.status === "Delivered" && order.shopId ? <RateShop order={order} customerName={order.name} /> : null}
                       {order.status === "Placed" ? (
                         <Pressable onPress={() => cancelOrder(order)} style={styles.cancelBtn}>

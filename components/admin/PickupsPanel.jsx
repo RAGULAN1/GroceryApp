@@ -49,7 +49,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
   }, []);
 
   // our own store's orders + partner orders that Kadai Veedhi picks up
-  const kvDelivers = (o) => !v(o.fields, "shopId") || (v(o.fields, "deliveryBy") || "self") === "kadai";
+  const kvDelivers = (o) => v(o.fields, "fulfilment") !== "pickup" && (!v(o.fields, "shopId") || (v(o.fields, "deliveryBy") || "self") === "kadai");
   const pickups = orders
     .filter(kvDelivers)
     .filter((o) => from === "all" || (from === "store" ? !v(o.fields, "shopId") : !!v(o.fields, "shopId")))
@@ -176,6 +176,36 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
         ) : null}
       </View>
 
+      {/* PLAN.md: cash collected on COD orders, per rider, until you receive it */}
+      {(() => {
+        const withRiders = orders
+          .map((o) => ({ ...o, f: { ...o.fields, ...(local[o.name] || {}) } }))
+          .filter((o) => Number(v(o.f, "cashCollected")) > 0 && v(o.f, "cashSettled") !== "yes");
+        if (!withRiders.length) return null;
+        const by = {};
+        withRiders.forEach((o) => {
+          const r = v(o.f, "riderName") || "No rider";
+          (by[r] = by[r] || []).push(o);
+        });
+        return (
+          <View style={[styles.card, { backgroundColor: "#FFF8E6" }]} nativeID="cash-with-riders">
+            <Text style={styles.sub}>💵 Cash with riders (not handed over yet)</Text>
+            {Object.entries(by).map(([r, list]) => (
+              <View key={r} style={styles.wrapRow}>
+                <Text style={[styles.line, { flex: 1 }]}>
+                  🛵 {r}: <Text style={{ fontWeight: "800" }}>₹{list.reduce((s, o) => s + Number(v(o.f, "cashCollected")), 0)}</Text> ({list.length} orders)
+                </Text>
+                {canEdit ? (
+                  <Pressable style={styles.btn} onPress={() => list.forEach((o) => patch(o, { cashSettled: "yes", cashSettledAt: new Date().toISOString() }))}>
+                    <Text style={styles.btnText}>✅ Cash received</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        );
+      })()}
+
       <FilterPanel>
         <FRow label="From:">
           {[
@@ -225,6 +255,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
             </Text>
             <Text style={styles.line}>
               💰 ₹{v(f, "total")} · {v(f, "paymentMethod")}
+              {Number(v(f, "cashCollected")) > 0 ? `  ·  💵 ₹${v(f, "cashCollected")} collected${v(f, "cashSettled") === "yes" ? " (handed over ✓)" : ""}` : ""}
             </Text>
             {v(f, "groupId") ? <Text style={styles.group}>🧺 Part of a {v(f, "groupSize")}-shop order (group {v(f, "groupId")}) - deliver all parts together</Text> : null}
             <Text style={[styles.line, { marginTop: 4 }]}>
@@ -261,7 +292,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
                 </Pressable>
               ) : null}
               {canEdit && status === "Out for Delivery" ? (
-                <Pressable style={[styles.btn, styles.solid]} onPress={() => patch(o, { status: "Delivered" })}>
+                <Pressable style={[styles.btn, styles.solid]} onPress={() => patch(o, { status: "Delivered", ...(/cash/i.test(v(f, "paymentMethod")) ? { cashCollected: v(f, "total") } : {}) })}>
                   <Text style={[styles.btnText, { color: "#fff" }]}>✅ Delivered</Text>
                 </Pressable>
               ) : null}

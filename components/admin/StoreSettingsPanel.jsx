@@ -202,6 +202,25 @@ export default function StoreSettingsPanel() {
           placeholder={DEFAULT_SETTINGS.deliverySlots}
         />
         <Field label="Delivery time shown to customers" value={form.deliveryTime} onChange={set("deliveryTime")} placeholder="2 hours" />
+        <Field
+          label="Same-day cut-off time (24-hour, e.g. 18:00 = 6 PM)"
+          hint="Orders placed before this time can be delivered today; later orders go to tomorrow."
+          value={form.sameDayCutoff}
+          onChange={set("sameDayCutoff")}
+          placeholder="18:00"
+        />
+        <Toggle label="🏬 Customers can pick up from the shop" value={form.allowPickup} onChange={set("allowPickup")} />
+        <Field
+          label="Shop UPI ID (for 'Pay now by UPI' link + QR)"
+          hint="e.g. kadaiveedhi@okaxis. Customers pay straight to this UPI ID - free, no gateway. You mark orders as paid after you see the payment."
+          value={form.upiId}
+          onChange={set("upiId")}
+          placeholder="name@bank"
+        />
+        <Field label="Grievance Officer name (shown on the Grievance Officer page)" hint="Required by the e-commerce rules. Empty = owner name." value={form.grievanceName} onChange={set("grievanceName")} placeholder="Owner name" />
+        <Field label="Grievance Officer phone" value={form.grievancePhone} onChange={set("grievancePhone")} placeholder="Shop phone" keyboardType="phone-pad" />
+        <Field label="Grievance Officer email" value={form.grievanceEmail} onChange={set("grievanceEmail")} placeholder="Shop email" />
+        <Field label="FSSAI licence / registration number (14 digits - shown in the footer and on bills)" value={form.fssai} onChange={set("fssai")} placeholder="12345678901234" keyboardType="number-pad" />
         <Toggle label="💵 Cash on delivery" value={form.cashOnDelivery} onChange={set("cashOnDelivery")} />
         <Toggle label="📱 UPI on delivery" value={form.upiOnDelivery} onChange={set("upiOnDelivery")} />
       </Section>

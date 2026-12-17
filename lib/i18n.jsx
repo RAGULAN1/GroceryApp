@@ -6,6 +6,7 @@
 //   catName("Millets")      -> category name in the current language
 // Missing Tamil text falls back to English, so nothing ever shows blank.
 import { SELLER_TA } from "./i18nSeller";
+import { PLAN_TA } from "./i18nPlan";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getCategory } from "./products";
@@ -547,7 +548,7 @@ const TA_MAIN = {
 };
 
 // seller dashboard words (lib/i18nSeller.js); the main list wins when a word is in both
-const TA = { ...SELLER_TA, ...TA_MAIN };
+const TA = { ...PLAN_TA, ...SELLER_TA, ...TA_MAIN };
 
 const LangContext = createContext({
   lang: "en",

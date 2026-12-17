@@ -66,7 +66,8 @@ export default function InstallAppBanner() {
     };
   }, []);
 
-  if (!mode || pathname?.startsWith("/admin")) return null;
+  // not over Admin, the rider screen, or checkout / order-placed (it would cover the Pay button)
+  if (!mode || /^\/(admin|rider|checkout|order-confirmed)/.test(pathname || "")) return null;
 
   const close = () => {
     try {

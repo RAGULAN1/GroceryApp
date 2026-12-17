@@ -17,11 +17,13 @@ import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import SelectBox from "../components/store/SelectBox";
 import { partsOf, useOrderShop } from "../lib/orderShop";
+import { deliveryDays, shortDate, ymd } from "../lib/deliveryDay";
+import { isUpiOrder, validUpiId } from "../lib/upi";
 import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
-import { deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pincodesOf, slotsOf } from "../lib/storeSettings";
+import { deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pincodesOf } from "../lib/storeSettings";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { useCart } from "../lib/CartContext";
@@ -52,6 +54,9 @@ export default function CheckoutScreen() {
   const [pinAsked, setPinAsked] = useState(false);
   const [pincode, setPincode] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("");
+  // "delivery" or "pickup" (collect from the shop), and the day: today (before the cut-off) or tomorrow
+  const [fulfil, setFulfil] = useState("delivery");
+  const [dayKey, setDayKey] = useState("");
   // Kadai Veedhi's own cart uses settings/store; a partner shop's cart uses that shop's delivery rules.
   const orderShop = useOrderShop();
   const settings = orderShop.settings;
@@ -70,7 +75,17 @@ export default function CheckoutScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myLoc, areaList.length]);
   const { t, pName } = useLang();
-  const slots = slotsOf(settings);
+  // Today (before the cut-off, slots not yet over) or tomorrow - PLAN.md same-day rule
+  const days = deliveryDays(settings);
+  const day = days.find((d) => d.key === dayKey) || days[0];
+  const daySlots = day.slots;
+  const dayName = (d) => (d.key === "today" ? t("Today") : t("Tomorrow"));
+  const slotText = selectedSlot ? `${selectedSlot} · ${dayName(day)} ${shortDate(day.date)}` : "";
+  const canPickup = settings.allowPickup !== false;
+  // where a pickup order is collected: the partner shop, or Kadai Veedhi's own store
+  const pickupPlace = orderShop.partner && orderShop.shop
+    ? { name: orderShop.shop.shopName, address: [orderShop.shop.address, orderShop.shop.area, orderShop.shop.district].filter(Boolean).join(", "), phone: orderShop.shop.mobile }
+    : { name: settings.shopName || "Kadai Veedhi", address: settings.address, phone: settings.phone };
   const paymentMethods = paymentMethodsOf(settings);
   const [chosenPayment, setPaymentMethod] = useState("");
   // The chosen method, or the first one the shop accepts.
@@ -88,7 +103,8 @@ export default function CheckoutScreen() {
   const km = gpsKm ?? kmForPincode(settings, pincode);
   const kmSource = gpsKm != null ? "gps" : km != null ? "pincode" : null;
   const quote = deliveryQuote(settings, cartTotal, km);
-  const delivery = quote.fee ?? 0;
+  const pickup = fulfil === "pickup";
+  const delivery = pickup ? 0 : (quote.fee ?? 0);
   const total = cartTotal + delivery;
 
   useEffect(() => {
@@ -214,15 +230,17 @@ export default function CheckoutScreen() {
   const placeOrder = async () => {
     const cleanPhone = phone.replace(/\D/g, "").slice(-10);
     // Required: name, 10-digit mobile, house/flat no, street & area, 6-digit pincode, slot.
-    const need = {
-      name: !name.trim(),
-      phone: cleanPhone.length !== 10 || !/^[6-9]/.test(cleanPhone),
-      house: !house.trim(),
-      street: !street.trim(),
-      ...(areaMode ? { district: !district, area: !area } : {}),
-      pincode: !/^\d{6}$/.test(pincode.trim()),
-      slot: !selectedSlot,
-    };
+    const need = pickup
+      ? { name: !name.trim(), phone: cleanPhone.length !== 10 || !/^[6-9]/.test(cleanPhone), slot: !selectedSlot }
+      : {
+          name: !name.trim(),
+          phone: cleanPhone.length !== 10 || !/^[6-9]/.test(cleanPhone),
+          house: !house.trim(),
+          street: !street.trim(),
+          ...(areaMode ? { district: !district, area: !area } : {}),
+          pincode: !/^\d{6}$/.test(pincode.trim()),
+          slot: !selectedSlot,
+        };
     setMissing(need);
     const labels = { name: t("Full name"), phone: t("Mobile number (10 digits)"), house: t("House / flat no."), street: t("Street & area"), district: t("District"), area: t("Area"), pincode: t("Pincode (6 digits)"), slot: t("Delivery slot") };
     const missingList = Object.keys(need).filter((k) => need[k]);
@@ -232,7 +250,7 @@ export default function CheckoutScreen() {
       return;
     }
     // The map pin helps the delivery person a lot - ask once if it is missing.
-    if (!coords && !pinAsked) {
+    if (!pickup && !coords && !pinAsked) {
       setPinAsked(true);
       showAlert(t("Add your exact location?"), t("A map pin helps us reach your door quickly. Add it now?"), [
         { text: t("Continue without pin"), style: "cancel" },
@@ -248,20 +266,20 @@ export default function CheckoutScreen() {
       showAlert(t("Shop not taking orders"), t("{shop} is not taking orders right now. Please try again later or order from another shop.", { shop: (orderShop.notTakingNames.length ? orderShop.notTakingNames.join(", ") : orderShop.shopName) || t("This shop") }));
       return;
     }
-    if (areaMode && !deliversToArea(settings, district, area)) {
+    if (!pickup && areaMode && !deliversToArea(settings, district, area)) {
       setMissing((m) => ({ ...m, area: true }));
       showAlert(t("Please choose your area again"), t("We don't deliver to this area now. Please pick an area from the list."));
       return;
     }
-    if (!areaMode && !deliversToPincode(settings, pincode)) {
+    if (!pickup && !areaMode && !deliversToPincode(settings, pincode)) {
       showAlert("Sorry, we don't deliver there yet", `We currently deliver to pincodes: ${pincodesOf(settings).join(", ")}.`);
       return;
     }
-    if (quote.mode === "tooFar") {
+    if (!pickup && quote.mode === "tooFar") {
       showAlert("Too far for delivery", `Sorry, we deliver only up to ${settings.maxDeliveryKm} km. Your address is about ${km} km away.`);
       return;
     }
-    if (quote.mode === "unknown") {
+    if (!pickup && quote.mode === "unknown") {
       showAlert("Delivery distance needed", "Tap '📍 Use my location' so we can work out the delivery charge, or contact the shop.");
       return;
     }
@@ -269,7 +287,7 @@ export default function CheckoutScreen() {
       showAlert("Minimum order", `The minimum order is ${formatPrice(settings.minOrder)}. Please add ${formatPrice(settings.minOrder - cartTotal)} more.`);
       return;
     }
-    if (!slots.includes(selectedSlot)) {
+    if (!daySlots.includes(selectedSlot)) {
       showAlert("Choose a delivery slot", "Please pick one of the delivery slots.");
       return;
     }
@@ -288,7 +306,12 @@ export default function CheckoutScreen() {
       const common = {
           name: { stringValue: name },
           phone: { stringValue: cleanPhone },
-          address: { stringValue: address },
+          address: { stringValue: pickup ? `PICKUP at ${pickupPlace.name}` : address },
+          fulfilment: { stringValue: fulfil },
+          ...(isUpiOrder(paymentMethod) && validUpiId(settings.upiId)
+            ? { payUpi: { stringValue: settings.upiId.trim() }, payName: { stringValue: orderShop.shopName || settings.shopName || "Kadai Veedhi" }, paymentStatus: { stringValue: "unpaid" } }
+            : {}),
+          deliveryDate: { stringValue: ymd(day.date) },
           house: { stringValue: house.trim() },
           street: { stringValue: street.trim() },
           ...(landmark.trim() ? { landmark: { stringValue: landmark.trim() } } : {}),
@@ -296,7 +319,7 @@ export default function CheckoutScreen() {
           ...(area ? { area: { stringValue: area } } : {}),
           pincode: { stringValue: pincode.trim() },
           paymentMethod: { stringValue: paymentMethod },
-          selectedSlot: { stringValue: selectedSlot },
+          selectedSlot: { stringValue: slotText },
           ...(km != null ? { deliveryKm: { doubleValue: km }, deliveryKmSource: { stringValue: kmSource } } : {}),
           ...(coords ? { location: { stringValue: `${coords.lat.toFixed(6)},${coords.lng.toFixed(6)}` } } : {}),
           status: { stringValue: "Placed" },
@@ -344,7 +367,7 @@ export default function CheckoutScreen() {
 
       if (res.ok) {
         // Remember this address for next time (on this device and in the account).
-        await rememberAddress(
+        if (!pickup) await rememberAddress(
           {
             id: selectedId !== "new" ? selectedId : undefined,
             label,
@@ -369,7 +392,7 @@ export default function CheckoutScreen() {
         await AsyncStorage.setItem(
           "kadai_last_order",
           JSON.stringify({
-            id: orderId, name, phone: cleanPhone, address, pincode: pincode.trim(), slot: selectedSlot,
+            id: orderId, name, phone: cleanPhone, address: pickup ? `PICKUP at ${pickupPlace.name}` : address, pincode: pincode.trim(), slot: slotText,
             payment: paymentMethods.find((m) => m.id === paymentMethod)?.label || paymentMethod,
             total, deliveryFee: delivery, items: cartItems,
             location: coords ? `${coords.lat.toFixed(6)},${coords.lng.toFixed(6)}` : "",
@@ -378,7 +401,7 @@ export default function CheckoutScreen() {
         clearCart();
         router.replace({
           pathname: "/order-confirmed",
-          params: { id: orderId, total: String(total), slot: selectedSlot, payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
+          params: { id: orderId, total: String(total), slot: slotText, ...(pickup ? { pickup: pickupPlace.name } : {}), ...(isUpiOrder(paymentMethod) && validUpiId(settings.upiId) ? { upi: settings.upiId.trim(), payee: orderShop.shopName || settings.shopName || "Kadai Veedhi" } : {}), payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
         });
       } else {
         showAlert(
@@ -593,12 +616,69 @@ export default function CheckoutScreen() {
     </View>
   );
 
+  // 🚚 Home delivery or 🏬 Pick up from the shop
+  const fulfilSection = canPickup ? (
+    <View style={[styles.section, { flexDirection: "row", gap: 10, flexWrap: "wrap" }]} nativeID="fulfil-choice">
+      {[
+        ["delivery", "🚚", t("Home delivery")],
+        ["pickup", "🏬", t("Pick up from shop")],
+      ].map(([k, e, l]) => (
+        <TouchableOpacity key={k} nativeID={`fulfil-${k}`} onPress={() => setFulfil(k)} style={[styles.fulfilBtn, fulfil === k && styles.fulfilBtnOn]}>
+          <Text style={{ fontSize: 22 }}>{e}</Text>
+          <Text style={[styles.fulfilText, fulfil === k && { color: "#fff" }]}>{l}</Text>
+          {k === "pickup" ? <Text style={[styles.fulfilSub, fulfil === k && { color: "#E3EBDD" }]}>{t("No delivery charge")}</Text> : null}
+        </TouchableOpacity>
+      ))}
+    </View>
+  ) : null;
+
+  const pickupSection = (
+    <View style={styles.section} nativeID="pickup-section">
+      <Text style={styles.sectionTitle}><Text style={styles.step}>1 </Text> {t("Your details")}</Text>
+      <View style={[styles.fieldRow, isWide && { flexDirection: "row" }, { marginTop: 10 }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.label}>{t("Full name *")}</Text>
+          <TextInput style={[styles.input, missing.name && styles.inputBad]} placeholder="Enter your full name" placeholderTextColor="#aaa" value={name} onChangeText={(v) => { setName(v); setMissing((m) => ({ ...m, name: false })); }} autoComplete="name" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.label}>{t("Phone number *")}</Text>
+          <TextInput style={[styles.input, missing.phone && styles.inputBad]} placeholder="10-digit mobile number" placeholderTextColor="#aaa" value={phone} onChangeText={(v) => { setPhone(v.replace(/\D/g, "")); setMissing((m) => ({ ...m, phone: false })); }} keyboardType="phone-pad" maxLength={10} autoComplete="tel-national" />
+        </View>
+      </View>
+      <View style={styles.pickupBox}>
+        <Text style={styles.pickupHead}>🏬 {t("Pick up from")}</Text>
+        <Text style={styles.pickupName}>{pickupPlace.name}</Text>
+        {pickupPlace.address ? <Text style={styles.pickupLine}>{pickupPlace.address}</Text> : null}
+        {pickupPlace.phone ? <Text style={styles.pickupLine}>📞 {pickupPlace.phone}</Text> : null}
+        <Text style={styles.pickupLine}>{t("We pack your order - collect it at the time you choose. No waiting at the counter.")}</Text>
+      </View>
+    </View>
+  );
+
   const slotSection = (
     <View style={styles.section}>
-      <Text style={[styles.sectionTitle, { marginBottom: 12 }]}><Text style={styles.step}>2 </Text> {t("Delivery slot")} <Text style={{ color: COLORS.danger }}>*</Text></Text>
+      <Text style={[styles.sectionTitle, { marginBottom: 12 }]}><Text style={styles.step}>2 </Text> {pickup ? t("Pickup time") : t("Delivery slot")} <Text style={{ color: COLORS.danger }}>*</Text></Text>
       {missing.slot && !selectedSlot ? <Text style={styles.badText}>{t("Please choose a delivery slot")}</Text> : null}
+      <View style={[styles.slotsGrid, { marginBottom: 10 }]} nativeID="day-choice">
+        {days.map((d) => (
+          <TouchableOpacity
+            key={d.key}
+            nativeID={`day-${d.key}`}
+            style={[styles.slotBtn, day.key === d.key && styles.slotBtnActive]}
+            onPress={() => {
+              setDayKey(d.key);
+              if (!d.slots.includes(selectedSlot)) setSelectedSlot("");
+            }}
+          >
+            <Text style={[styles.slotText, day.key === d.key && styles.slotTextActive]}>
+              {dayName(d)} · {shortDate(d.date)}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {days[0].key === "tomorrow" ? <Text style={styles.slotNote}>{t("Orders after {time} are delivered tomorrow.", { time: settings.sameDayCutoff || "18:00" })}</Text> : null}
       <View style={styles.slotsGrid}>
-        {slots.map((slot) => (
+        {daySlots.map((slot) => (
           <TouchableOpacity key={slot} style={[styles.slotBtn, selectedSlot === slot && styles.slotBtnActive]} onPress={() => setSelectedSlot(slot)}>
             <Text style={[styles.slotText, selectedSlot === slot && styles.slotTextActive]}>{slot}</Text>
           </TouchableOpacity>
@@ -650,14 +730,14 @@ export default function CheckoutScreen() {
           {quote.mode === "distance" ? ` (${km} km × ₹${quote.rate})` : ""}
         </Text>
         <Text style={styles.summaryValue}>
-          {quote.mode === "unknown" ? t("Use location") : quote.mode === "tooFar" ? t("Too far") : quote.fee === 0 ? t("FREE") : formatPrice(delivery)}
+          {pickup ? t("Pickup - free") : quote.mode === "unknown" ? t("Use location") : quote.mode === "tooFar" ? t("Too far") : quote.fee === 0 ? t("FREE") : formatPrice(delivery)}
         </Text>
       </View>
       <View style={[styles.summaryRow, styles.totalRow]}>
         <Text style={styles.totalLabel}>{t("Total")}</Text>
         <Text style={styles.totalValue}>{formatPrice(total)}</Text>
       </View>
-      {selectedSlot ? <Text style={styles.slotNote}>{t("Delivery slot: {slot}", { slot: selectedSlot })}</Text> : null}
+      {selectedSlot ? <Text style={styles.slotNote}>{pickup ? t("Pickup time: {slot}", { slot: slotText }) : t("Delivery slot: {slot}", { slot: slotText })}</Text> : null}
       <Text style={styles.slotNote}>{t("Payment: {method}", { method: t(paymentMethods.find((m) => m.id === paymentMethod)?.label || "") })}</Text>
 
       <TouchableOpacity style={[styles.placeOrderBtn, loading && styles.btnDisabled]} onPress={placeOrder} disabled={loading}>
@@ -673,7 +753,8 @@ export default function CheckoutScreen() {
       {isWide ? (
         <View style={styles.wideRow}>
           <View style={{ flex: 1 }}>
-            {addressSection}
+            {fulfilSection}
+            {pickup ? pickupSection : addressSection}
             {slotSection}
             {paymentSection}
           </View>
@@ -681,7 +762,8 @@ export default function CheckoutScreen() {
         </View>
       ) : (
         <>
-          {addressSection}
+          {fulfilSection}
+          {pickup ? pickupSection : addressSection}
           {slotSection}
           {paymentSection}
           {summarySection}
@@ -750,6 +832,14 @@ const styles = StyleSheet.create({
   slotBtn: { flexGrow: 1, flexBasis: "45%", borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, padding: 14, alignItems: "center" },
   slotBtnActive: { borderColor: COLORS.green, backgroundColor: COLORS.greenSoft },
   slotText: { fontSize: 13, color: "#555", fontWeight: "500" },
+  fulfilBtn: { flex: 1, minWidth: 140, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, padding: 12, alignItems: "center", gap: 2, backgroundColor: COLORS.white },
+  fulfilBtnOn: { backgroundColor: COLORS.green, borderColor: COLORS.green },
+  fulfilText: { fontWeight: "800", color: COLORS.text, fontSize: 15 },
+  fulfilSub: { color: COLORS.muted, fontSize: 12 },
+  pickupBox: { backgroundColor: "#F6FAF3", borderRadius: 12, padding: 12, gap: 3, marginTop: 12, borderWidth: 1, borderColor: "#CFE0C8" },
+  pickupHead: { color: COLORS.muted, fontWeight: "800", fontSize: 12 },
+  pickupName: { fontSize: 17, fontWeight: "800", color: COLORS.text },
+  pickupLine: { color: COLORS.text, lineHeight: 19 },
   slotTextActive: { color: COLORS.green, fontWeight: "800" },
   summaryItem: { flexDirection: "row", alignItems: "center", marginBottom: 8, gap: 8 },
   itemEmoji: { fontSize: 18 },

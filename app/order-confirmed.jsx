@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import PushOptIn from "../components/store/PushOptIn";
+import UpiPayBox from "../components/store/UpiPayBox";
 import { useHydrated } from "../hooks/use-store-layout";
 import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
@@ -19,7 +20,7 @@ export default function OrderConfirmedScreen() {
   // The pre-built page has no ?id=... - use the address only after loading, so React does not
   // report a "hydration" mismatch.
   const hydrated = useHydrated();
-  const { id = "", total, slot, payment, items, name, parts } = hydrated ? params : {};
+  const { id = "", total, slot, payment, items, name, parts, upi, payee, pickup } = hydrated ? params : {};
   const orderNo = String(id).slice(-6).toUpperCase();
   const settings = useStoreSettings();
   const { t } = useLang();
@@ -58,10 +59,12 @@ export default function OrderConfirmedScreen() {
           {Number(parts) > 1 ? <Row label={t("Shops")} value={t("{n} shops - Kadai Veedhi delivers all together", { n: String(parts) })} /> : null}
           {items ? <Row label={t("Items")} value={String(items)} /> : null}
           {total ? <Row label={t("Total to pay")} value={formatPrice(total)} bold /> : null}
-          {slot ? <Row label={t("Delivery slot")} value={String(slot)} /> : null}
+          {pickup ? <Row label={t("Pick up from")} value={String(pickup)} /> : null}
+          {slot ? <Row label={pickup ? t("Pickup time") : t("Delivery slot")} value={String(slot)} /> : null}
           {paymentLabel ? <Row label={t("Payment")} value={t(String(paymentLabel))} /> : null}
         </View>
 
+        {upi ? <UpiPayBox upiId={String(upi)} payee={String(payee || "Kadai Veedhi")} amount={Number(total)} orderNo={`#${orderNo}`} style={{ marginTop: 14 }} /> : null}
         <PushOptIn style={{ marginTop: 14, width: "100%" }} />
         <Text style={styles.note}>{t("You can follow your order status anytime under My Orders.")}</Text>
 
