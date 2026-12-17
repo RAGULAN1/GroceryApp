@@ -57,6 +57,14 @@ service cloud.firestore {
       allow create: if signedIn()
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.status == 'Placed'
+                    // a coupon on an order must be a real, active coupon
+                    && (request.resource.data.get('couponCode', '') == ''
+                        || (exists(/databases/$(database)/documents/coupons/$(request.resource.data.couponCode))
+                            && get(/databases/$(database)/documents/coupons/$(request.resource.data.couponCode)).data.active == true))
+                    // points used on an order must be points the customer has
+                    && (request.resource.data.get('pointsUsed', 0) == 0
+                        || (exists(/databases/$(database)/documents/loyalty/$(request.auth.uid))
+                            && get(/databases/$(database)/documents/loyalty/$(request.auth.uid)).data.points >= request.resource.data.pointsUsed))
                     // "Credit book" only for families the owner approved
                     && (request.resource.data.get('paymentMethod', '') != 'Credit book'
                         || (exists(/databases/$(database)/documents/credit/$(request.auth.uid))
@@ -73,7 +81,7 @@ service cloud.firestore {
                     // the rider marks their delivery picked up / delivered
                     || (isStaff('delivery')
                         && resource.data.get('riderUid', '') == request.auth.uid
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pickedUpAt', 'deliveredAt', 'riderNote', 'cashCollected'])
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pickedUpAt', 'deliveredAt', 'riderNote', 'cashCollected', 'deliveryCode', 'proofType'])
                         && request.resource.data.status in ['Out for Delivery', 'Delivered'])
                     // the partner shop moves its own order along and chooses who delivers
                     || (signedIn()
@@ -283,6 +291,52 @@ service cloud.firestore {
     match /users/{uid}/lists/{listId} {
       allow read, write: if signedIn() && request.auth.uid == uid;
       allow read: if isAdmin();
+    }
+
+    // Orders by photo of a handwritten list or a voice note: the customer sends, the owner builds the cart.
+    match /listOrders/{listId} {
+      allow create: if signedIn()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.status == 'new'
+                    && request.resource.data.keys().hasOnly(['userId', 'name', 'phone', 'note', 'photo', 'voice', 'status', 'cart', 'createdAt'])
+                    && request.resource.data.photo.size() + request.resource.data.voice.size() < 1000000;
+      allow read: if isAdmin() || isStaff('orders') || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin() || staffCan('orders', 'edit')
+                    // the customer only marks their ready list as ordered
+                    || (signedIn() && resource.data.userId == request.auth.uid
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+                        && request.resource.data.status == 'ordered');
+      allow delete: if isAdmin();
+    }
+
+    // Loyalty points: only the owner changes them; each customer reads their own.
+    match /loyalty/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow write: if isAdmin();
+    }
+
+    // Coupons: anyone may look up one code (not list them); only the owner creates / changes them.
+    match /coupons/{code} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
+    // Delivery codes: private to the customer (the rider must not see them); the owner may read to check.
+    match /users/{uid}/codes/{orderId} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read: if isAdmin();
+    }
+
+    // Delivery photos: the rider of that order takes it; the owner, that rider and the customer can see it.
+    match /deliveryProofs/{orderId} {
+      allow create, update: if isStaff('delivery')
+                            && get(/databases/$(database)/documents/orders/$(orderId)).data.get('riderUid', '') == request.auth.uid
+                            && request.resource.data.data is string
+                            && request.resource.data.data.size() < 950000;
+      allow read: if isAdmin()
+                  || (signedIn() && get(/databases/$(database)/documents/orders/$(orderId)).data.get('riderUid', '') == request.auth.uid)
+                  || (signedIn() && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid);
+      allow delete: if isAdmin();
     }
 
     // Everything else is closed.

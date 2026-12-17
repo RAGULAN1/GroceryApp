@@ -1,3 +1,7 @@
+import DeliveryCode from "../../components/store/DeliveryCode";
+import WaOffersOptIn from "../../components/store/WaOffersOptIn";
+import MyPoints from "../../components/store/MyPoints";
+import MyLists from "../../components/store/MyLists";
 import { MonthlyListBanner, MyMonthlyList } from "../../components/store/MonthlyList";
 import MyCreditBook from "../../components/store/MyCreditBook";
 import { useCatalog } from "../../lib/catalog";
@@ -131,6 +135,8 @@ export default function AccountScreen() {
         payUpi: d.fields?.payUpi?.stringValue || "",
         payName: d.fields?.payName?.stringValue || "",
         paymentStatus: d.fields?.paymentStatus?.stringValue || "",
+        fulfilment: d.fields?.fulfilment?.stringValue || "delivery",
+        hasCode: d.fields?.hasCode?.booleanValue === true,
         phone: d.fields?.phone?.stringValue || "",
         items: (() => {
           try { return JSON.parse(d.fields?.items?.stringValue || "[]"); } catch { return []; }
@@ -321,8 +327,11 @@ export default function AccountScreen() {
               {orders.length > 3 ? <SearchBox value={orderSearch} onChange={setOrderSearch} placeholder={t("Search by order number, e.g. 4F2A9C")} /> : null}
             </View>
           ) : null}
+          <MyLists />
           <MonthlyListBanner />
           <MyMonthlyList />
+          <MyPoints />
+          <WaOffersOptIn style={{ marginBottom: 14 }} />
           <MyCreditBook />
           {orders.length > 0 ? <PushOptIn style={{ marginBottom: 12 }} /> : null}
           {orders.length > 0 && shownOrders.length === 0 ? (
@@ -426,6 +435,7 @@ export default function AccountScreen() {
                       >
                         <Text style={styles.billText}>💬 {t("Share bill on WhatsApp")}</Text>
                       </Pressable>
+                      {order.hasCode && !["Delivered", "Cancelled"].includes(order.status) ? <DeliveryCode orderId={order.id} /> : null}
                       {order.payUpi && order.status !== "Cancelled" ? (
                         <UpiPayBox upiId={order.payUpi} payee={order.payName} amount={Number(order.total)} orderNo={`#${order.id.slice(-6).toUpperCase()}`} paid={order.paymentStatus === "paid"} style={{ marginTop: 8 }} />
                       ) : null}

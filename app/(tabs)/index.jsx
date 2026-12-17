@@ -147,6 +147,9 @@ export default function HomeScreen() {
           <LocationBar />
           <MonthlyListBanner />
           <StartShopping />
+          <Pressable nativeID="home-send-list" onPress={() => router.push("/send-list")} style={{ borderWidth: 1, borderColor: COLORS.green, borderRadius: 12, padding: 12, alignItems: "center", backgroundColor: "#fff" }}>
+            <Text style={{ color: COLORS.green, fontWeight: "800" }}>📷🎤 {t("Order by photo of your list or a voice note")} →</Text>
+          </Pressable>
         </View>
       </View>
 
@@ -155,6 +158,22 @@ export default function HomeScreen() {
       <View style={styles.block}>
         <TrustStrip items={trust} />
       </View>
+
+      {combos.some((c) => c.festival) ? (
+        <View style={styles.block} nativeID="home-festival-kits">
+          <SectionHeader title={`🪔 ${t("Festival kits")}`} subtitle={t("Ready-made festival kits at a fixed price.")} actionLabel={t("View all")} onAction={() => router.push("/offers")} />
+          <View style={[{ gap: 16 }, isWide && { flexDirection: "row" }]}>
+            {combos
+              .filter((c) => c.festival)
+              .slice(0, isWide ? 2 : 1)
+              .map((c) => (
+                <View key={c.id} style={isWide ? { flex: 1 } : null}>
+                  <ComboCard combo={c} compact />
+                </View>
+              ))}
+          </View>
+        </View>
+      ) : null}
 
       {combos.length > 0 && (
         <View style={styles.block}>

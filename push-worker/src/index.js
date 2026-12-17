@@ -41,6 +41,7 @@ export default {
       if (path === "/rider-assigned") return reply(await riderAssigned(ctx, body));
       if (path === "/reset-password") return reply(await resetPassword(ctx, body));
       if (path === "/monthly-reminder") return reply(await saveMonthlyReminder(ctx, body));
+      if (path === "/list-ready") return reply(await listReady(ctx, body));
       return reply({ error: "Unknown request" }, 404);
     } catch (e) {
       return reply({ error: String(e?.message || e) }, e?.status || 500);
@@ -361,4 +362,20 @@ async function monthlyReminders(env) {
     });
   }
   return pushes;
+}
+
+/** The cart made from a customer's photo / voice list is ready: tell the customer (once). */
+async function listReady(ctx, { listId }) {
+  if (!/^[A-Za-z0-9_-]{5,40}$/.test(listId || "")) throw fail("listId needed");
+  const l = await readDoc(ctx, `listOrders/${listId}`); // only the owner / order staff can read every list
+  if (!l || l.status !== "ready" || l.userId === ctx.user.uid) return { ok: true, sent: 0 };
+  if (!(await once(ctx.env, `list:${listId}`))) return { ok: true, sent: 0 };
+  const { subs } = await subsOf(ctx.env, `s:customer:${l.userId}:`, 5);
+  const sent = await pushAll(ctx.env, subs, {
+    title: "📝 உங்கள் பட்டியல் தயார் / Your list is ready",
+    body: "We made your cart from your list. Check it and place the order.",
+    url: "/login",
+    tag: `list-${listId}`,
+  });
+  return { ok: true, sent };
 }

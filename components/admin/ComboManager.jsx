@@ -221,6 +221,7 @@ export default function ComboManager({ products, canEdit = true, canDelete = tru
               ["slabs", "% by total (slabs)"],
               ["percent", "Fixed % off"],
               ["amount", "₹ off"],
+              ["fixed", "Fixed kit price ₹"],
             ].map(([k, label]) => (
               <Pressable key={k} onPress={() => change("discountType", k)} style={[styles.discBtn, editing.discountType === k && styles.discBtnOn]}>
                 <Text style={[styles.discBtnText, editing.discountType === k && { color: "#fff" }]}>{label}</Text>
@@ -263,6 +264,17 @@ export default function ComboManager({ products, canEdit = true, canDelete = tru
             <Row label="Combo price (customer pays)" value={formatPrice(pr.price)} big />
             <Text style={styles.muted}>Customer saves {pr.savePercent}%</Text>
             {pr.next ? <Text style={styles.muted}>{`Customers see: "Add ${formatPrice(pr.next.need)} more to get ${pr.next.percent}% off"`}</Text> : null}
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={styles.cardTitle}>🪔 Festival kit?</Text>
+            <View style={styles.discRow}>
+              {["", "Pongal", "Deepavali", "Ramzan", "Christmas", "Ganesh Chaturthi"].map((k) => (
+                <Pressable key={k || "none"} nativeID={`festival-${k || "none"}`} onPress={() => change("festival", k)} style={[styles.discBtn, (editing.festival || "") === k && styles.discBtnOn]}>
+                  <Text style={[styles.discBtnText, (editing.festival || "") === k && { color: "#fff" }]}>{k || "Not a festival kit"}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.muted}>Festival kits show in their own &quot;🪔 Festival kits&quot; section on Home and Offers. Use &quot;Fixed kit price ₹&quot; for a fixed price.</Text>
           </View>
           <View style={styles.activeRow}>
             <View style={{ flex: 1 }}>

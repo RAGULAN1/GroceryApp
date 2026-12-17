@@ -20,6 +20,10 @@ import { partsOf, useOrderShop } from "../lib/orderShop";
 import { deliveryDays, shortDate, ymd } from "../lib/deliveryDay";
 import { isUpiOrder, validUpiId } from "../lib/upi";
 import { CREDIT_METHOD, fetchBook } from "../lib/credit";
+import { pointsToUse, useMyPoints } from "../lib/loyalty";
+import { checkCoupon } from "../lib/coupons";
+import WaOffersOptIn from "../components/store/WaOffersOptIn";
+import { newDeliveryCode, saveMyCodes } from "../lib/deliveryProof";
 import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
 import { useMyLocation } from "../lib/location";
@@ -121,7 +125,27 @@ export default function CheckoutScreen() {
   const quote = deliveryQuote(settings, cartTotal, km);
   const pickup = fulfil === "pickup";
   const delivery = pickup ? 0 : (quote.fee ?? 0);
-  const total = cartTotal + delivery;
+  // ⭐ loyalty points as a discount (Kadai Veedhi's own orders)
+  const myPoints = useMyPoints();
+  const [usePts, setUsePts] = useState(false);
+  const pts = settings.loyaltyOn !== false && !orderShop.partner && !orderShop.mixed ? pointsToUse(myPoints, cartTotal, settings) : { points: 0, discount: 0 };
+  const ptsDiscount = usePts ? pts.discount : 0;
+  // 🎟️ coupon (Kadai Veedhi's own orders)
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState(null); // { coupon, discount }
+  const [couponMsg, setCouponMsg] = useState("");
+  const couponOk = !orderShop.partner && !orderShop.mixed;
+  const couponOff = coupon && couponOk ? Math.min(coupon.discount, cartTotal - ptsDiscount) : 0;
+  const applyCoupon = async () => {
+    setCouponMsg("");
+    try {
+      setCoupon(await checkCoupon(couponInput, cartTotal));
+    } catch (e) {
+      setCoupon(null);
+      setCouponMsg(e.message);
+    }
+  };
+  const total = Math.max(0, cartTotal + delivery - ptsDiscount - couponOff);
 
   useEffect(() => {
     loadSaved();
@@ -328,6 +352,9 @@ export default function CheckoutScreen() {
           phone: { stringValue: cleanPhone },
           address: { stringValue: pickup ? `PICKUP at ${pickupPlace.name}` : address },
           fulfilment: { stringValue: fulfil },
+          ...(pickup ? {} : { hasCode: { booleanValue: true } }),
+          ...(couponOff > 0 ? { couponCode: { stringValue: coupon.coupon.code }, couponDiscount: { integerValue: String(couponOff) } } : {}),
+          ...(ptsDiscount > 0 ? { pointsUsed: { integerValue: String(pts.points) }, pointsDiscount: { integerValue: String(ptsDiscount) } } : {}),
           ...(isUpiOrder(paymentMethod) && validUpiId(settings.upiId)
             ? { payUpi: { stringValue: settings.upiId.trim() }, payName: { stringValue: orderShop.shopName || settings.shopName || "Kadai Veedhi" }, paymentStatus: { stringValue: "unpaid" } }
             : {}),
@@ -405,6 +432,8 @@ export default function CheckoutScreen() {
           savedAddresses,
         ).catch(() => {});
         const orderId = createdIds[0] || "";
+        // delivery proof: the customer's private 4-digit code (the rider asks for it at the door)
+        if (!pickup && createdIds.length) await saveMyCodes(user.uid, createdIds, newDeliveryCode());
         // phone notifications to the shop(s), the owner and the customer (free push sender; never blocks)
         pushOrderPlaced(createdIds);
         const itemCount = cartCount;
@@ -710,6 +739,14 @@ export default function CheckoutScreen() {
   const paymentSection = (
     <View style={styles.section}>
       <Text style={[styles.sectionTitle, { marginBottom: 12 }]}><Text style={styles.step}>3 </Text> {t("Payment")}</Text>
+      {pts.points > 0 ? (
+        <TouchableOpacity nativeID="use-points" onPress={() => setUsePts(!usePts)} style={[styles.pointsBox, usePts && styles.pointsBoxOn]}>
+          <Text style={styles.pointsText}>
+            {usePts ? "☑" : "☐"} ⭐ {t("Use {p} points - save {rs}", { p: pts.points, rs: formatPrice(pts.discount) })}
+          </Text>
+          <Text style={styles.pointsSub}>{t("You have {p} points", { p: myPoints })}</Text>
+        </TouchableOpacity>
+      ) : null}
       {paymentMethods.map((m) => {
         const active = paymentMethod === m.id;
         return (
@@ -753,6 +790,28 @@ export default function CheckoutScreen() {
           {pickup ? t("Pickup - free") : quote.mode === "unknown" ? t("Use location") : quote.mode === "tooFar" ? t("Too far") : quote.fee === 0 ? t("FREE") : formatPrice(delivery)}
         </Text>
       </View>
+      <WaOffersOptIn style={{ marginVertical: 6 }} />
+      {couponOk ? (
+        <View style={styles.couponRow} nativeID="coupon-box">
+          <TextInput nativeID="coupon-input" value={couponInput} onChangeText={(v) => setCouponInput(v.toUpperCase())} placeholder={t("Have a coupon? Type the code")} placeholderTextColor="#aaa" autoCapitalize="characters" style={[styles.input, { flex: 1 }]} />
+          <TouchableOpacity nativeID="coupon-apply" onPress={applyCoupon} style={styles.couponBtn}>
+            <Text style={styles.couponBtnText}>{t("Apply")}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+      {couponMsg ? <Text style={styles.badText}>{t(couponMsg)}</Text> : null}
+      {couponOff > 0 ? (
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>🎟️ {coupon.coupon.code}</Text>
+          <Text style={[styles.summaryValue, { color: "#1B5E20" }]}>- {formatPrice(couponOff)}</Text>
+        </View>
+      ) : null}
+      {ptsDiscount > 0 ? (
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>⭐ {t("Points ({p})", { p: pts.points })}</Text>
+          <Text style={[styles.summaryValue, { color: "#1B5E20" }]}>- {formatPrice(ptsDiscount)}</Text>
+        </View>
+      ) : null}
       <View style={[styles.summaryRow, styles.totalRow]}>
         <Text style={styles.totalLabel}>{t("Total")}</Text>
         <Text style={styles.totalValue}>{formatPrice(total)}</Text>
@@ -852,6 +911,13 @@ const styles = StyleSheet.create({
   slotBtn: { flexGrow: 1, flexBasis: "45%", borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, padding: 14, alignItems: "center" },
   slotBtnActive: { borderColor: COLORS.green, backgroundColor: COLORS.greenSoft },
   slotText: { fontSize: 13, color: "#555", fontWeight: "500" },
+  couponRow: { flexDirection: "row", gap: 8, alignItems: "center", marginVertical: 8 },
+  couponBtn: { backgroundColor: COLORS.green, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 11 },
+  couponBtnText: { color: "#fff", fontWeight: "800" },
+  pointsBox: { borderWidth: 1.5, borderColor: "#E8A317", borderRadius: 12, padding: 12, marginBottom: 10, backgroundColor: "#FFFBEF" },
+  pointsBoxOn: { backgroundColor: "#FFF3CD" },
+  pointsText: { fontWeight: "800", color: "#8A5A00" },
+  pointsSub: { color: COLORS.muted, fontSize: 12, marginTop: 2 },
   fulfilBtn: { flex: 1, minWidth: 140, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, padding: 12, alignItems: "center", gap: 2, backgroundColor: COLORS.white },
   fulfilBtnOn: { backgroundColor: COLORS.green, borderColor: COLORS.green },
   fulfilText: { fontWeight: "800", color: COLORS.text, fontSize: 15 },

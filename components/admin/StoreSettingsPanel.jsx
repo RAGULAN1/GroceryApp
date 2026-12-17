@@ -210,6 +210,10 @@ export default function StoreSettingsPanel() {
           placeholder="18:00"
         />
         <Toggle label="🏬 Customers can pick up from the shop" value={form.allowPickup} onChange={set("allowPickup")} />
+        <Toggle label="⭐ Loyalty points" value={form.loyaltyOn} onChange={set("loyaltyOn")} />
+        <Field label="Points earned for every ₹100" value={String(form.pointsPer100 ?? 1)} onChange={set("pointsPer100")} keyboardType="number-pad" />
+        <Field label="Value of 1 point (₹)" value={String(form.pointValue ?? 1)} onChange={set("pointValue")} keyboardType="number-pad" />
+        <Field label="Points can pay up to this % of an order" value={String(form.maxPointsPercent ?? 20)} onChange={set("maxPointsPercent")} keyboardType="number-pad" />
         <Field
           label="Shop UPI ID (for 'Pay now by UPI' link + QR)"
           hint="e.g. kadaiveedhi@okaxis. Customers pay straight to this UPI ID - free, no gateway. You mark orders as paid after you see the payment."

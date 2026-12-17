@@ -37,8 +37,13 @@ import { billText, orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
 import { reduceKvStock } from "../lib/kvStock";
 import { CREDIT_METHOD, addEntry } from "../lib/credit";
+import { changePoints, pointsEarned } from "../lib/loyalty";
 import CreditPanel from "../components/admin/CreditPanel";
 import DailyPrices from "../components/admin/DailyPrices";
+import ListOrdersPanel from "../components/admin/ListOrdersPanel";
+import CouponsPanel from "../components/admin/CouponsPanel";
+import WaOffersPanel from "../components/admin/WaOffersPanel";
+import LowStockPanel, { lowLevelOf } from "../components/admin/LowStockPanel";
 import { useStoreSettings } from "../lib/storeSettings";
 import { SITE_URL } from "../constants/store";
 import { Image } from "expo-image";
@@ -338,7 +343,20 @@ export default function AdminScreen() {
       const countStock = newStatus === "Processing" && ord && !ord.fields?.shopId?.stringValue && !ord.fields?.stockCounted?.booleanValue;
       // accepting a "Credit book" order adds it to the family's credit book (once - "creditRecorded")
       const addCredit = newStatus === "Processing" && ord && ord.fields?.paymentMethod?.stringValue === CREDIT_METHOD && !ord.fields?.creditRecorded?.booleanValue;
-      const fields = { status: { stringValue: newStatus }, ...(countStock ? { stockCounted: { booleanValue: true } } : {}), ...(addCredit ? { creditRecorded: { booleanValue: true } } : {}) };
+      // ⭐ loyalty: points earned (and points used) settle when we accept our own order; a cancel gives them back
+      const uidOf = ord?.fields?.userId?.stringValue;
+      const ourOrder = ord && !ord.fields?.shopId?.stringValue && uidOf;
+      const settlePoints = newStatus === "Processing" && ourOrder && !ord.fields?.pointsDone?.booleanValue;
+      const undoPoints = newStatus === "Cancelled" && ourOrder && ord.fields?.pointsDone?.booleanValue;
+      const earned = settlePoints ? pointsEarned((parseInt(ord.fields?.total?.integerValue) || 0), storeSettings) : 0;
+      const used = parseInt(ord?.fields?.pointsUsed?.integerValue) || 0;
+      const fields = {
+        status: { stringValue: newStatus },
+        ...(countStock ? { stockCounted: { booleanValue: true } } : {}),
+        ...(addCredit ? { creditRecorded: { booleanValue: true } } : {}),
+        ...(settlePoints ? { pointsDone: { booleanValue: true }, pointsEarned: { integerValue: String(earned) } } : {}),
+        ...(undoPoints ? { pointsDone: { booleanValue: false } } : {}),
+      };
       const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
       const res = await authFetch(
         `https://firestore.googleapis.com/v1/${orderPath}?${mask}&key=${FIREBASE_API_KEY}`,
@@ -348,6 +366,11 @@ export default function AdminScreen() {
           body: JSON.stringify({ fields }),
         }
       );
+      if (res.ok && settlePoints && earned - used !== 0) await changePoints(uidOf, earned - used).catch(() => {});
+      if (res.ok && undoPoints) {
+        const back = used - (parseInt(ord.fields?.pointsEarned?.integerValue) || 0);
+        if (back) await changePoints(uidOf, back).catch(() => {});
+      }
       if (res.ok && addCredit) {
         await addEntry(ord.fields.userId.stringValue, { type: "purchase", amount: parseInt(ord.fields?.total?.integerValue) || 0, orderId: orderPath.split("/").pop() }).catch((e) => showAlert("Credit book", `Could not add to the credit book: ${e.message}`));
       }
@@ -356,6 +379,14 @@ export default function AdminScreen() {
         try { items = JSON.parse(ord.fields?.items?.stringValue || "[]"); } catch {}
         await reduceKvStock(items, everyProduct).catch(() => {});
         refreshCatalog();
+        // ⚠️ low-stock alert: items of this order that are now at or below their alert level
+        const byId = new Map(everyProduct.map((p) => [p.id, p]));
+        const sold = {};
+        items.forEach((it) => (it.comboItems || [{ productId: it.productId || String(it.id).split("__")[0], qty: 1 }]).forEach((c) => (sold[c.productId] = (sold[c.productId] || 0) + (Number(c.qty) || 1) * (Number(it.qty) || 1))));
+        const low = Object.entries(sold)
+          .map(([id, q]) => ({ p: byId.get(id), left: (byId.get(id)?.stock ?? 100) - q }))
+          .filter(({ p, left }) => p?.adminPath && left <= lowLevelOf(p));
+        if (low.length) showAlert("⚠️ Low stock", low.map(({ p, left }) => `${p.name}: ${left} left`).join("\n"));
       }
       if (res.ok) { pushOrderStatus(orderPath); showAlert("Updated!", `Status: ${newStatus}`); fetchOrders(); }
     } catch { showAlert("Error", "Failed!"); }
@@ -775,6 +806,7 @@ export default function AdminScreen() {
     { key: "report", emoji: "📈", label: "Report" },
     // partner-shop orders Kadai Veedhi delivers (staff with the Orders tab see it too)
     { key: "pickups", emoji: "🚚", label: "Deliveries", perm: "orders" },
+    { key: "lists", emoji: "📝", label: "Lists", perm: "orders" },
     { key: "credit", emoji: "📒", label: "Credit", ownerOnly: true },
     { key: "shops", emoji: "🏪", label: "Shops", ownerOnly: true },
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
@@ -802,6 +834,7 @@ export default function AdminScreen() {
     const dRevenue = dOrders.reduce((sum, o) => sum + (parseInt(o.fields?.total?.integerValue) || 0), 0);
     return (
     <ScrollView showsVerticalScrollIndicator={false}>
+      <LowStockPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} />
       <Text style={styles.sectionTitle}>📊 Overview</Text>
       <FilterPanel active={dashRange !== "all"} onClear={() => setDashRange("all")} count={dOrders.length} noun="orders in this period">
         <FRow label="Period:">
@@ -1054,6 +1087,12 @@ export default function AdminScreen() {
                   ) : null}
                   <Text style={styles.deliverySlot}>🕐 {fields.selectedSlot?.stringValue}</Text>
                   <Text style={styles.orderTotal}>💰 Rs.{fields.total?.integerValue}{fields.paymentMethod?.stringValue ? `  ·  ${fields.paymentMethod.stringValue}` : ""}{fields.deliveryKm?.doubleValue ? `  ·  📍 ${fields.deliveryKm.doubleValue} km` : ""}</Text>
+                  {fields.couponCode?.stringValue || fields.pointsDiscount?.integerValue ? (
+                    <Text style={{ color: "#8A5A00", fontWeight: "700" }}>
+                      {fields.couponCode?.stringValue ? `🎟️ ${fields.couponCode.stringValue} −₹${fields.couponDiscount?.integerValue || 0}  ` : ""}
+                      {fields.pointsDiscount?.integerValue ? `⭐ ${fields.pointsUsed?.integerValue} points −₹${fields.pointsDiscount.integerValue}` : ""}
+                    </Text>
+                  ) : null}
                   {fields.paymentStatus?.stringValue === "paid" ? (
                     <Text style={{ color: "#1B5E20", fontWeight: "800" }}>✅ Paid</Text>
                   ) : fields.status?.stringValue !== "Cancelled" ? (
@@ -1977,6 +2016,8 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "combos" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {isOwner ? <NotifyPanel /> : null}
+              {isOwner ? <CouponsPanel /> : null}
+              {isOwner ? <WaOffersPanel customers={customers} /> : null}
               <ComboManager products={allProducts} canEdit={canEdit} canDelete={canDelete} />
             </ScrollView>
           )}
@@ -1991,6 +2032,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "pickups" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <PickupsPanel orders={orders} onRefresh={fetchOrders} canEdit={isOwner || canEdit} canEditPeople={isOwner} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "lists" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <ListOrdersPanel products={allProducts} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "credit" && (

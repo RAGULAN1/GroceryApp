@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { RESUME_EVENT } from "../components/store/AppRefresher";
 import Seo from "../components/store/Seo";
 import { COLORS } from "../constants/store";
@@ -11,6 +11,8 @@ import { formatPrice } from "../lib/price";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { fetchMyDeliveries, mapsLink, myRider, setDeliveryStatus } from "../lib/riders";
 import { fetchShop } from "../lib/shops";
+import { pickPhotoWeb } from "../lib/customImages";
+import { saveProofPhoto } from "../lib/deliveryProof";
 import { useStoreSettings } from "../lib/storeSettings";
 
 const isToday = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
@@ -60,23 +62,40 @@ export default function RiderScreen() {
     };
   }, [rider, load]);
 
+  // ✅ Delivered needs proof: the customer's 4-digit code, or a photo
+  const [proofFor, setProofFor] = useState(null);
+  const [codeIn, setCodeIn] = useState("");
+  const finish = async (o, status, proof) => {
+    setBusy(o.id);
+    try {
+      if (proof?.photo) await saveProofPhoto(o.id, proof.photo);
+      await setDeliveryStatus(o.path, status, status === "Delivered" && cashToCollect(o) ? o.total : 0, proof ? { code: proof.code, type: proof.photo ? "photo" : "code" } : undefined);
+      pushOrderStatus(o.id); // tell the customer
+      setList((l) => l.map((x) => (x.id === o.id ? { ...x, status, ...(status === "Delivered" ? { deliveredAt: new Date().toISOString() } : {}) } : x)));
+      setProofFor(null);
+      setCodeIn("");
+    } catch (e) {
+      showAlert(t("Could not update"), e.message);
+    } finally {
+      setBusy("");
+    }
+  };
+  const takeProofPhoto = async (o) => {
+    try {
+      const photo = await pickPhotoWeb(900, 0.6, false);
+      if (photo) finish(o, "Delivered", { photo });
+    } catch (e) {
+      showAlert(t("Could not add the photo"), e.message);
+    }
+  };
   const mark = (o, status) =>
-    showAlert(status === "Delivered" ? t("Delivered to the customer?") : t("Picked up the order?"), cashToCollect(o) && status === "Delivered" ? t("Collect {amount} in cash.", { amount: formatPrice(o.total) }) : "", [
+    status === "Delivered"
+      ? setProofFor(o)
+      : showAlert(status === "Delivered" ? t("Delivered to the customer?") : t("Picked up the order?"), cashToCollect(o) && status === "Delivered" ? t("Collect {amount} in cash.", { amount: formatPrice(o.total) }) : "", [
       { text: t("No"), style: "cancel" },
       {
         text: t("Yes"),
-        onPress: async () => {
-          setBusy(o.id);
-          try {
-            await setDeliveryStatus(o.path, status, status === "Delivered" && cashToCollect(o) ? o.total : 0);
-            pushOrderStatus(o.id); // tell the customer
-            setList((l) => l.map((x) => (x.id === o.id ? { ...x, status, ...(status === "Delivered" ? { deliveredAt: new Date().toISOString() } : {}) } : x)));
-          } catch (e) {
-            showAlert(t("Could not update"), e.message);
-          } finally {
-            setBusy("");
-          }
-        },
+        onPress: () => finish(o, status),
       },
     ]);
 
@@ -212,6 +231,32 @@ export default function RiderScreen() {
     <ScrollView style={styles.page} contentContainerStyle={styles.wrap}>
       <Seo title="Rider" path="/rider" noindex />
       {body}
+      <Modal visible={!!proofFor} transparent animationType="fade" onRequestClose={() => setProofFor(null)}>
+        <View style={styles.modalBack}>
+          {proofFor ? (
+            <View style={styles.modal} nativeID="proof-modal">
+              <Text style={styles.h2}>✅ {t("Delivered")} #{proofFor.id.slice(-6).toUpperCase()}</Text>
+              {cashToCollect(proofFor) ? <Text style={styles.cash}>{t("Collect {amount} in cash", { amount: formatPrice(proofFor.total) })}</Text> : null}
+              {proofFor.hasCode ? (
+                <>
+                  <Text style={styles.line}>{t("Ask the customer for their 4-digit delivery code:")}</Text>
+                  <TextInput nativeID="proof-code" value={codeIn} onChangeText={(v) => setCodeIn(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" maxLength={4} placeholder="0000" style={styles.codeInput} />
+                  <Pressable nativeID="proof-code-ok" disabled={codeIn.length !== 4 || busy === proofFor.id} onPress={() => finish(proofFor, "Delivered", { code: codeIn })} style={[styles.btn, styles.done, codeIn.length !== 4 && { opacity: 0.5 }]}>
+                    <Text style={[styles.btnText, { color: "#fff" }]}>✅ {t("Confirm with code")}</Text>
+                  </Pressable>
+                  <Text style={[styles.mu, { textAlign: "center" }]}>{t("or")}</Text>
+                </>
+              ) : null}
+              <Pressable nativeID="proof-photo" disabled={busy === proofFor.id} onPress={() => takeProofPhoto(proofFor)} style={styles.btn}>
+                <Text style={styles.btnText}>📷 {t("Take a photo of the delivered order")}</Text>
+              </Pressable>
+              <Pressable onPress={() => setProofFor(null)}>
+                <Text style={[styles.mu, { textAlign: "center", marginTop: 6 }]}>{t("Cancel")}</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -255,4 +300,7 @@ const styles = StyleSheet.create({
   solid: { backgroundColor: COLORS.terracotta, borderColor: COLORS.terracotta },
   done: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
   btnText: { fontWeight: "800", fontSize: 16, color: COLORS.green },
+  modalBack: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", padding: 16 },
+  modal: { backgroundColor: "#fff", borderRadius: 16, padding: 18, gap: 10, maxWidth: 460, width: "100%", alignSelf: "center" },
+  codeInput: { borderWidth: 2, borderColor: COLORS.green, borderRadius: 12, fontSize: 30, fontWeight: "800", textAlign: "center", letterSpacing: 10, paddingVertical: 10 },
 });

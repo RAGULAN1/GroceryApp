@@ -40,6 +40,23 @@ export default function OffersPage() {
 
       <OfferHero items={items} bannerLines={bannerLines} bestSave={bestSave} isWide={isWide} />
 
+      {/* 🪔 Festival kits (PLAN.md): combos marked as a Pongal / Deepavali ... kit, at a fixed price */}
+      {items.some(({ combo }) => combo.festival) ? (
+        <View style={styles.festive} nativeID="festival-kits">
+          <FestiveHeading eyebrow={t("FESTIVAL KITS")} title={`🪔 ${t("Festival kits")}`} sub={t("Ready-made festival kits at a fixed price.")} />
+          <View style={[styles.grid, isWide && { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }]}>
+            {items
+              .filter(({ combo }) => combo.festival)
+              .map(({ combo }) => (
+                <View key={`kit-${combo.id}`} style={[styles.cell, isWide && { width: "48.5%" }]}>
+                  <Text style={styles.kitTag}>🪔 {t(combo.festival)} {t("kit")}</Text>
+                  <ComboCard combo={combo} />
+                </View>
+              ))}
+          </View>
+        </View>
+      ) : null}
+
       {combos.length === 0 ? (
         <Text style={styles.empty}>{t("No offers right now. Please check again soon!")}</Text>
       ) : (
@@ -70,6 +87,7 @@ export default function OffersPage() {
 }
 
 const styles = StyleSheet.create({
+  kitTag: { alignSelf: "flex-start", backgroundColor: "#F07A1A", color: "#fff", fontWeight: "800", borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 6 },
   festive: {
     backgroundColor: FESTIVE.DEEP_GREEN,
     borderRadius: 22,

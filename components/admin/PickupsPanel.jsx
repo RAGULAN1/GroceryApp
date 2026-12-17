@@ -1,14 +1,42 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { pushOrderStatus, pushRiderAssigned } from "../../lib/push";
 import { fetchStaffList } from "../../lib/staff";
+import { codeOf, proofPhoto } from "../../lib/deliveryProof";
+import { Image } from "expo-image";
 import { FIREBASE_API_KEY, authFetch } from "../../lib/session";
 import { fetchAllShops } from "../../lib/shops";
 import { saveStoreSettings, useStoreSettings } from "../../lib/storeSettings";
 import { FChip, FRow, FilterPanel } from "./AdminFilters";
 
 const GREEN = "#1A2E1A";
+
+/** Delivered: did the rider type the customer's code (✓ / ✗), or take a photo? (owner only can compare) */
+function ProofCheck({ order, f }) {
+  const typed = v(f, "deliveryCode");
+  const [real, setReal] = useState(null);
+  const [photo, setPhoto] = useState("");
+  useEffect(() => {
+    if (typed && v(f, "userId")) codeOf(v(f, "userId"), order.name.split("/").pop()).then(setReal).catch(() => setReal(""));
+  }, [typed, f, order.name]);
+  if (!typed && v(f, "proofType") !== "photo") return <Text style={styles.muted}>No delivery proof</Text>;
+  return (
+    <View style={styles.wrapRow} nativeID={`proof-${order.name.split("/").pop()}`}>
+      {typed ? <Text style={[styles.line, { fontWeight: "800", color: real == null ? "#777" : real === typed ? "#1B5E20" : "#B3261E" }]}>🔐 Code {typed} {real == null ? "…" : real === typed ? "✓ matches" : "✗ does not match"}</Text> : null}
+      {v(f, "proofType") === "photo" ? (
+        <Pressable style={styles.btn} onPress={() => proofPhoto(order.name.split("/").pop()).then(setPhoto)}>
+          <Text style={styles.btnText}>📷 View delivery photo</Text>
+        </Pressable>
+      ) : null}
+      <Modal visible={!!photo} transparent onRequestClose={() => setPhoto("")}>
+        <Pressable onPress={() => setPhoto("")} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.9)", alignItems: "center", justifyContent: "center" }}>
+          {photo ? <Image source={{ uri: photo }} style={{ width: "94%", height: "86%" }} contentFit="contain" /> : null}
+        </Pressable>
+      </Modal>
+    </View>
+  );
+}
 const ACCENT = "#C4622D";
 const v = (f, k) => f?.[k]?.stringValue ?? f?.[k]?.integerValue ?? f?.[k]?.doubleValue ?? "";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
@@ -257,6 +285,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
               💰 ₹{v(f, "total")} · {v(f, "paymentMethod")}
               {Number(v(f, "cashCollected")) > 0 ? `  ·  💵 ₹${v(f, "cashCollected")} collected${v(f, "cashSettled") === "yes" ? " (handed over ✓)" : ""}` : ""}
             </Text>
+            {status === "Delivered" ? <ProofCheck order={o} f={f} /> : null}
             {v(f, "groupId") ? <Text style={styles.group}>🧺 Part of a {v(f, "groupSize")}-shop order (group {v(f, "groupId")}) - deliver all parts together</Text> : null}
             <Text style={[styles.line, { marginTop: 4 }]}>
               🛵 Delivery person: {rider ? `${rider} (${riderPhone})${v(f, "riderUid") ? " · 📱 sees it in the rider app" : ""}` : "not chosen"}
