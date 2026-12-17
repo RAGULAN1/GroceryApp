@@ -3,6 +3,7 @@ import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import AppRefresher from "../components/store/AppRefresher";
+import EasyModeLayer from "../components/store/EasyMode";
 import InstallAppBanner from "../components/store/InstallAppBanner";
 import RoleHome from "../components/store/RoleHome";
 import WelcomeIntro from "../components/store/WelcomeIntro";
@@ -35,6 +36,7 @@ export default function RootLayout() {
           <AppRefresher />
           <RoleHome />
           <WelcomeIntro />
+          <EasyModeLayer />
         </ToastProvider>
       </CartProvider>
     </AuthProvider>

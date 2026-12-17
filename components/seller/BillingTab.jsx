@@ -10,6 +10,7 @@ import { PAPERS, billText, getPaper, printBill, setPaper, shopHeader } from "../
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
 import { fetchListings, stockOf } from "../../lib/shops";
+import { parseUnit, sizeLabel } from "../../lib/variants";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 
@@ -147,7 +148,10 @@ export default function BillingTab({ shop }) {
     setExtraName("");
     setExtraPrice("");
   };
-  const setQty = (key, qty) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, qty: Math.max(0, qty) } : l)).filter((l) => l.qty > 0));
+  const setQty = (key, qty) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, qty: Math.max(0, qty), grams: undefined } : l)).filter((l) => l.qty > 0));
+  /** Loose item sold by weight: the owner types the grams / ml read from the scale (750 -> 0.75 of "per kg"). */
+  const setWeight = (key, typed, base) =>
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, grams: typed, qty: Math.round(((Number(typed) || 0) / base.amount) * 1000) / 1000 } : l)));
   const setLinePrice = (key, price) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, price } : l)));
   const clear = () => {
     setLines([]);
@@ -162,6 +166,7 @@ export default function BillingTab({ shop }) {
   const save = async (then) => {
     if (!lines.length) return showAlert(t("Empty bill"), t("Tap products to add them to the bill."));
     if (lines.some((l) => !(parsePrice(l.price) > 0))) return showAlert(t("Price missing"), t("Every item needs a price."));
+    if (lines.some((l) => !(Number(l.qty) > 0))) return showAlert(t("Weight missing"), t("Type the weight for every loose item."));
     if (custPhone && !/^[6-9]\d{9}$/.test(custPhone.replace(/\D/g, "").slice(-10))) return showAlert(t("Mobile number"), t("Type a 10-digit mobile number, or leave it empty."));
     setBusy(true);
     try {
@@ -265,7 +270,9 @@ export default function BillingTab({ shop }) {
             {lines.length ? <Btn label="Clear" onPress={clear} /> : null}
           </View>
           {lines.length === 0 ? <Text style={styles.muted}>{t("Tap products to add them.")}</Text> : null}
-          {lines.map((l) => (
+          {lines.map((l) => {
+            const wb = parseUnit(l.unit);
+            return (
             <View key={l.key} style={styles.line}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.lineName}>{l.name}</Text>
@@ -274,19 +281,33 @@ export default function BillingTab({ shop }) {
                   <TextInput value={String(l.price)} onChangeText={(v) => setLinePrice(l.key, v.replace(/[^\d.]/g, ""))} keyboardType="numeric" style={styles.priceInput} />
                   {l.unit ? <Text style={styles.mu}>/{l.unit}</Text> : null}
                 </View>
+                {wb ? (
+                  <View style={styles.row}>
+                    <Text style={styles.mu}>⚖️</Text>
+                    <TextInput
+                      nativeID={`weight-${l.key}`}
+                      value={l.grams ?? String(Math.round(l.qty * wb.amount))}
+                      onChangeText={(v) => setWeight(l.key, v.replace(/\D/g, "").slice(0, 6), wb)}
+                      keyboardType="number-pad"
+                      style={styles.priceInput}
+                    />
+                    <Text style={styles.mu}>{wb.kind === "ml" ? "ml" : "g"}</Text>
+                  </View>
+                ) : null}
               </View>
               <View style={styles.qty}>
                 <Pressable onPress={() => setQty(l.key, l.qty - 1)} style={styles.qtyBtn}>
                   <Text style={styles.qtyBtnText}>−</Text>
                 </Pressable>
-                <Text style={styles.qtyText}>{l.qty}</Text>
+                <Text style={styles.qtyText}>{wb && !Number.isInteger(l.qty) ? sizeLabel(Math.round(l.qty * wb.amount), wb.kind) : l.qty}</Text>
                 <Pressable onPress={() => setQty(l.key, l.qty + 1)} style={styles.qtyBtn}>
                   <Text style={styles.qtyBtnText}>+</Text>
                 </Pressable>
               </View>
               <Text style={styles.lineTotal}>{rs(parsePrice(l.price) * l.qty)}</Text>
             </View>
-          ))}
+            );
+          })}
 
           <View style={styles.sumRow}>
             <Text>{t("Subtotal")}</Text>

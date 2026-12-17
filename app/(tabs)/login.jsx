@@ -1,6 +1,8 @@
 import DeliveryCode from "../../components/store/DeliveryCode";
+import { EasyModeSwitch } from "../../components/store/EasyMode";
 import MyPoints from "../../components/store/MyPoints";
 import MyLists from "../../components/store/MyLists";
+import MyFunctionOrders from "../../components/store/MyFunctionOrders";
 import { MonthlyListBanner, MyMonthlyList } from "../../components/store/MonthlyList";
 import MyCreditBook from "../../components/store/MyCreditBook";
 import { useCatalog } from "../../lib/catalog";
@@ -327,9 +329,11 @@ export default function AccountScreen() {
             </View>
           ) : null}
           <MyLists />
+          <MyFunctionOrders />
           <MonthlyListBanner />
           <MyMonthlyList />
           <MyPoints />
+          <EasyModeSwitch style={{ marginBottom: 14 }} />
           <MyCreditBook />
           {orders.length > 0 ? <PushOptIn style={{ marginBottom: 12 }} /> : null}
           {orders.length > 0 && shownOrders.length === 0 ? (

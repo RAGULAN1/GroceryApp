@@ -150,6 +150,9 @@ export default function HomeScreen() {
           <Pressable nativeID="home-send-list" onPress={() => router.push("/send-list")} style={{ borderWidth: 1, borderColor: COLORS.green, borderRadius: 12, padding: 12, alignItems: "center", backgroundColor: "#fff" }}>
             <Text style={{ color: COLORS.green, fontWeight: "800" }}>📷🎤 {t("Order by photo of your list or a voice note")} →</Text>
           </Pressable>
+          <Pressable nativeID="home-function-order" onPress={() => router.push("/function-order")} style={{ borderWidth: 1, borderColor: COLORS.terracotta, borderRadius: 12, padding: 12, alignItems: "center", backgroundColor: "#fff" }}>
+            <Text style={{ color: COLORS.terracotta, fontWeight: "800" }}>🎉 {t("Wedding / function bulk order - get a price")} →</Text>
+          </Pressable>
         </View>
       </View>
 

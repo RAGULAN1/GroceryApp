@@ -25,6 +25,8 @@ import { useShopRating } from "../lib/shopRatings";
 import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { formatPrice, parsePrice } from "../lib/price";
+import DistributorOrder from "../components/admin/DistributorOrder";
+import { cleanDate, daysLeft, expiringSoon, EXPIRY_WARN_DAYS } from "../lib/expiry";
 import { CATEGORIES } from "../lib/products";
 import {
   DELIVERY_MODES,
@@ -477,6 +479,7 @@ function ProductsTab({ shop }) {
   const [mode, setMode] = useState("mine"); // mine | pick | own
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState("");
+  const [showLow, setShowLow] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -523,6 +526,8 @@ function ProductsTab({ shop }) {
   const sq = q.trim().toLowerCase();
   const mine = list.filter((x) => !sq || String(x.name).toLowerCase().includes(sq));
   const added = new Set(list.map((x) => x.productId).filter(Boolean));
+  // stock 5 or less (only items whose stock is counted) -> purchase list for the distributor
+  const lowItems = list.filter((x) => x.active !== false && stockOf(x) !== null && stockOf(x) <= 5);
 
   return (
     <View style={{ gap: 12 }}>
@@ -544,6 +549,36 @@ function ProductsTab({ shop }) {
 
       {mode === "mine" ? (
         <>
+          {lowItems.length ? (
+            <View style={styles.lowBox} nativeID="seller-low">
+              <Pressable onPress={() => setShowLow(!showLow)}>
+                <Text style={styles.expiryTitle}>
+                  ⚠️ {t("{n} items low on stock", { n: lowItems.length })} {showLow ? "▴" : "▾"}
+                </Text>
+              </Pressable>
+              {showLow ? (
+                <DistributorOrder
+                  shopName={shop.shopName || ""}
+                  storageKey={`kv_distributor_phone_${shop.id}`}
+                  items={lowItems.map((x) => ({ id: x.id, name: x.name, unit: x.unit, stock: stockOf(x), qty: 10 }))}
+                />
+              ) : (
+                <Text style={styles.expiryLine}>{lowItems.slice(0, 4).map((x) => `${x.name} (${stockOf(x)})`).join(", ")}</Text>
+              )}
+            </View>
+          ) : null}
+          {expiringSoon(list.filter((x) => x.active !== false)).length ? (
+            <View style={styles.expiryBox} nativeID="seller-expiry">
+              <Text style={styles.expiryTitle}>
+                ⏳ {t("{n} items expire within {d} days", { n: expiringSoon(list.filter((x) => x.active !== false)).length, d: EXPIRY_WARN_DAYS })}
+              </Text>
+              {expiringSoon(list.filter((x) => x.active !== false)).map(({ item: x, left }) => (
+                <Text key={x.id} style={[styles.expiryLine, left < 0 && { color: COLORS.danger }]}>
+                  • {x.name} - {x.expiry.split("-").reverse().join("-")} ({left < 0 ? t("expired") : t("{n} days left", { n: left })})
+                </Text>
+              ))}
+            </View>
+          ) : null}
           {list.length === 0 ? <Text style={styles.muted}>{t("No products yet. Tap \"＋ Add from our list\" to add products with photos in one tap.")}</Text> : null}
           {mine.map((x) => (
             <ListingRow key={x.id} shopId={shop.id} item={x} busy={busy === x.id} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
@@ -571,6 +606,9 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
   const [barcode, setBarcode] = useState(String(item.barcode || ""));
   const [gstRate, setGstRate] = useState(String(item.gstRate || ""));
   const [hsn, setHsn] = useState(String(item.hsn || ""));
+  const showDate = (d) => (d ? d.split("-").reverse().join("-") : "");
+  const [expiry, setExpiry] = useState(showDate(item.expiry));
+  const expLeft = daysLeft(item.expiry);
   const stockNow = stockOf(item);
   const changed =
     price !== String(item.price || "") ||
@@ -578,7 +616,8 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
     stockQty !== (item.stockQty === "" || item.stockQty == null ? "" : String(item.stockQty)) ||
     barcode !== String(item.barcode || "") ||
     gstRate !== String(item.gstRate || "") ||
-    hsn !== String(item.hsn || "");
+    hsn !== String(item.hsn || "") ||
+    expiry !== showDate(item.expiry);
   const scan = async () => {
     try {
       const code = await scanBarcode({ title: t("Point the camera at the barcode"), close: t("Close") });
@@ -641,6 +680,9 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
           {stockNow !== null ? (
             <Text style={stockNow <= 5 ? { color: COLORS.danger, fontWeight: "800" } : null}> · {t("Stock")}: {stockNow}</Text>
           ) : null}
+          {expLeft !== null && expLeft <= EXPIRY_WARN_DAYS ? (
+            <Text style={{ color: expLeft < 0 ? COLORS.danger : "#B26A00", fontWeight: "800" }}> · ⏳ {expLeft < 0 ? t("expired") : t("{n} days left", { n: expLeft })}</Text>
+          ) : null}
         </Text>
         <View style={styles.chips}>
           <View style={styles.priceBox}>
@@ -651,14 +693,20 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
             <Text style={styles.priceLabel}>MRP ₹</Text>
             <TextInput value={mrp} onChangeText={(v) => setMrp(v.replace(/[^\d.]/g, ""))} keyboardType="numeric" placeholder="-" style={styles.priceInput} />
           </View>
-          {changed ? <Btn solid busy={busy} label="💾 Save" nativeID={`save-${item.id}`} onPress={() => !bad && onSave({ ...item, price, mrp, stockQty, barcode: barcode.trim(), gstRate, hsn: hsn.trim() })} /> : null}
+          {changed ? <Btn solid busy={busy} label="💾 Save" nativeID={`save-${item.id}`} onPress={() => {
+                if (bad) return;
+                const exp = expiry.trim() ? cleanDate(expiry) : "";
+                if (expiry.trim() && !exp) return showAlert(t("Check the date"), t("Type the date like 31-12-2026."));
+                onSave({ ...item, price, mrp, stockQty, barcode: barcode.trim(), gstRate, hsn: hsn.trim(), expiry: exp });
+              }}
+            /> : null}
         </View>
         <View style={styles.chips}>
           <Toggle label={t(item.inStock === false ? "Out of stock" : "In stock")} value={item.inStock !== false} onChange={(v) => onSave({ ...item, price: item.price, inStock: v })} />
           <Toggle label={t(item.active === false ? "Hidden" : "Shown")} value={item.active !== false} onChange={(v) => onSave({ ...item, active: v })} />
           <Btn danger label="🗑 Remove" onPress={onRemove} />
           <Pressable nativeID={`more-${item.id}`} onPress={() => setMore(!more)}>
-            <Text style={styles.photoLink}>⋯ {t("Stock, barcode, GST")}</Text>
+            <Text style={styles.photoLink}>⋯ {t("Stock, expiry, barcode, GST")}</Text>
           </Pressable>
         </View>
         {more ? (
@@ -666,7 +714,11 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
             <View style={styles.chips}>
               <View style={styles.priceBox}>
                 <Text style={styles.priceLabel}>{t("Stock")}</Text>
-                <TextInput nativeID={`stock-${item.id}`} value={stockQty} onChangeText={(v) => setStockQty(v.replace(/[^\d]/g, ""))} keyboardType="number-pad" placeholder={t("not counted")} placeholderTextColor="#aaa" style={[styles.priceInput, { width: 110 }]} />
+                <TextInput nativeID={`stock-${item.id}`} value={stockQty} onChangeText={(v) => setStockQty(v.replace(/[^\d.]/g, ""))} keyboardType="number-pad" placeholder={t("not counted")} placeholderTextColor="#aaa" style={[styles.priceInput, { width: 110 }]} />
+              </View>
+              <View style={styles.priceBox}>
+                <Text style={styles.priceLabel}>⏳ {t("Expiry date")}</Text>
+                <TextInput nativeID={`expiry-${item.id}`} value={expiry} onChangeText={setExpiry} placeholder="31-12-2026" placeholderTextColor="#aaa" style={[styles.priceInput, { width: 120 }]} />
               </View>
               <View style={styles.priceBox}>
                 <Text style={styles.priceLabel}>{t("Barcode")}</Text>
@@ -891,6 +943,10 @@ function Toggle({ label, value, onChange }) {
 }
 
 const styles = StyleSheet.create({
+  lowBox: { backgroundColor: "#FFF3CD", borderColor: "#F0D78C", borderWidth: 1, borderRadius: 12, padding: 10, gap: 3 },
+  expiryBox: { backgroundColor: "#FDECEA", borderColor: "#F5B7B1", borderWidth: 1, borderRadius: 12, padding: 10, gap: 3 },
+  expiryTitle: { fontWeight: "800", color: "#8A2A1E", fontSize: 15 },
+  expiryLine: { color: "#8A5A00", fontWeight: "600" },
   wrap: { paddingVertical: 12, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
   head: { backgroundColor: COLORS.green, borderRadius: 16, padding: 16, flexDirection: "row", alignItems: "center", gap: 10 },
   headSmall: { color: "#CFE0C8", fontSize: 13 },

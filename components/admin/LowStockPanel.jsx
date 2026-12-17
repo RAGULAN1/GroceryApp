@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import DistributorOrder from "./DistributorOrder";
 import { showAlert } from "../../lib/alert";
 import { refreshCatalog } from "../../lib/catalog";
 import { BASE_URL, FIREBASE_API_KEY, PROJECT_ID, authFetch } from "../../lib/session";
@@ -64,6 +65,12 @@ export default function LowStockPanel({ products, onSaved, canEdit }) {
             </View>
           ))
         : null}
+      {open ? (
+        <DistributorOrder
+          shopName="Kadai Veedhi"
+          items={low.map((p) => ({ id: p.id, name: p.name, unit: p.unit, stock: p.stock ?? 0, qty: Math.max(lowLevelOf(p) * 2 - (p.stock ?? 0), lowLevelOf(p)) }))}
+        />
+      ) : null}
       <Text style={styles.small}>Change stock in Products / Prices. The default alert level is {DEFAULT_LOW_STOCK}.</Text>
     </View>
   );

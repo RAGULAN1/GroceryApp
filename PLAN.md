@@ -127,12 +127,12 @@ Build the three quick wins first, then the core features, then the bigger featur
 
 ### Phase 2: Core features that set you apart
 
-- [ ] Loose and weighed items priced by kg, gram or litre
-- [ ] Billing at the counter that works offline and syncs later
-- [ ] Expiry date alerts 15 days before packets expire
-- [ ] Easy mode for older customers: big text, Tamil only, a “call the shop” button on every screen
-- [ ] Low-stock purchase list sent to the distributor on WhatsApp
-- [ ] Festival kits (Pongal, Deepavali) and bulk function orders with an advance payment
+- [x] Loose and weighed items priced by kg, gram or litre
+- [x] Billing at the counter that works offline and syncs later
+- [x] Expiry date alerts 15 days before packets expire
+- [x] Easy mode for older customers: big text, Tamil only, a “call the shop” button on every screen
+- [x] Low-stock purchase list sent to the distributor on WhatsApp
+- [x] Festival kits (Pongal, Deepavali) and bulk function orders with an advance payment
 
 ### Phase 3: Bigger features after launch
 
@@ -191,7 +191,7 @@ These tasks were always free: daily price update, loose items by weight, offline
 - [ ] Build the app in Flutter as a web app (PWA) first
 - [x] Set up the backend on the Supabase or Firebase free plan
 - [x] Host the website on the free .web.app address
-- [ ] Add wa.me WhatsApp links for credit reminders and distributor orders
+- [x] Add wa.me WhatsApp links for credit reminders and distributor orders
 - [x] Add UPI links and QR codes with a “mark as paid” button
 - [x] Set up Firebase push notifications for monthly list reminders
 - [ ] Add Tamil voice input using the phone’s speech-to-text

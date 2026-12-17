@@ -10,6 +10,8 @@ import { useCart } from "../../lib/CartContext";
 import { formatPrice } from "../../lib/price";
 import { useLang } from "../../lib/i18n";
 import { useStoreSettings } from "../../lib/storeSettings";
+import { EasyModeExit } from "./EasyMode";
+import { useEasyMode } from "../../lib/easyMode";
 
 const NAV = [
   { label: "Home", href: "/", match: (p) => p === "/" },
@@ -23,6 +25,8 @@ const NAV = [
 /** தமிழ் / English switch. */
 export function LanguageToggle({ compact }) {
   const { lang, setLang } = useLang();
+  const [easy] = useEasyMode();
+  if (easy) return <EasyModeExit compact={compact} />; // easy mode = Tamil only; this button turns it off
   const next = lang === "ta" ? "en" : "ta";
   return (
     <Pressable
@@ -93,6 +97,7 @@ export default function SiteHeader({ searchValue, onSearchChange, autoFocusSearc
   const roomy = width >= 1240;
   const [localQuery, setLocalQuery] = useState("");
   const { t } = useLang();
+  const [easy] = useEasyMode(); // easy mode: bigger page, so the small search icon is left out (search is in the Shop tab)
 
   // On the search page the box is controlled by the page; elsewhere it navigates to search.
   const controlled = typeof onSearchChange === "function";
@@ -108,7 +113,7 @@ export default function SiteHeader({ searchValue, onSearchChange, autoFocusSearc
         <View style={styles.mobileRow}>
           <Logo compact onPress={() => router.push("/")} />
           <View style={{ flex: 1 }} />
-          {pathname !== "/search" && (
+          {pathname !== "/search" && !easy && (
             <Pressable onPress={() => router.push("/search")} style={styles.iconBtn} accessibilityLabel="Search">
               <Ionicons name="search" size={20} color={COLORS.green} />
             </Pressable>

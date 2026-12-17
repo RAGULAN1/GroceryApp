@@ -309,6 +309,19 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Function / bulk orders (weddings, temple functions): the customer asks, the owner sends the price,
+    // the customer pays the advance by UPI and the owner marks it received.
+    match /functionOrders/{orderId} {
+      allow create: if signedIn()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.status == 'new'
+                    && request.resource.data.keys().hasOnly(['userId', 'name', 'phone', 'event', 'eventDate', 'people', 'items', 'address', 'status', 'createdAt'])
+                    && request.resource.data.items is string && request.resource.data.items.size() <= 3000;
+      allow read: if isAdmin() || isStaff('orders') || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin() || staffCan('orders', 'edit');
+      allow delete: if isAdmin();
+    }
+
     // Loyalty points: only the owner changes them; each customer reads their own.
     match /loyalty/{uid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);

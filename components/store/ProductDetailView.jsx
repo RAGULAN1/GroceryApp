@@ -2,13 +2,13 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { toCartItem } from "./ProductCard";
 import { ProductGrid, ProductRow } from "./ProductGrid";
 import { useRequireLogin } from "./LoginGate";
 import QtyStepper from "./QtyStepper";
 import SizeChips from "./SizeChips";
-import { defaultVariant, variantsFor, withVariant } from "../../lib/variants";
+import { customVariant, defaultVariant, looseBase, variantsFor, withVariant } from "../../lib/variants";
 import ReviewsSection from "./ReviewsSection";
 import Stars from "./Stars";
 import SectionHeader from "./SectionHeader";
@@ -39,6 +39,7 @@ export default function ProductDetailView({ product }) {
   const requireLogin = useRequireLogin();
   const [qty, setQty] = useState(1);
   const [size, setSize] = useState("");
+  const [otherWeight, setOtherWeight] = useState("");
   const products = useCatalog();
   const settings = useStoreSettings();
   const slots = slotsOf(settings);
@@ -48,6 +49,7 @@ export default function ProductDetailView({ product }) {
   useEffect(() => {
     if (product?.id) addRecent(product.id);
     setSize("");
+    setOtherWeight("");
   }, [product?.id]);
 
   if (!product?.name || product.hidden) {
@@ -66,7 +68,11 @@ export default function ProductDetailView({ product }) {
   }
 
   // Pack sizes: the chosen size sets the price shown and the item added to the cart.
-  const variants = variantsFor(product);
+  // Loose items: the customer can also type any weight (e.g. 750 g); priced at the same rate per kg / litre.
+  const loose = looseBase(product);
+  const typed = customVariant(product, otherWeight);
+  const listed = variantsFor(product);
+  const variants = typed && !listed.some((v) => v.label === typed.label) ? [...listed, typed] : listed;
   const chosen = variants.find((v) => v.label === size) || defaultVariant(variants);
   const picked = withVariant(product, chosen);
   const off = discountPercent(picked.price, picked.mrp);
@@ -226,6 +232,27 @@ export default function ProductDetailView({ product }) {
             <View style={{ marginTop: 12 }}>
               <Text style={styles.sizeTitle}>{t("Choose pack size")}</Text>
               <SizeChips large showPrice variants={variants} value={chosen?.label} onChange={(v) => setSize(v.label)} />
+            </View>
+          ) : null}
+          {loose ? (
+            <View style={styles.otherRow} nativeID="other-weight">
+              <Text style={styles.sizeTitle}>⚖️ {t("Other weight")}</Text>
+              <TextInput
+                nativeID="other-weight-input"
+                value={otherWeight}
+                onChangeText={(v) => {
+                  const clean = v.replace(/\D/g, "").slice(0, 5);
+                  setOtherWeight(clean);
+                  const cv = customVariant(product, clean);
+                  if (cv) setSize(cv.label);
+                }}
+                keyboardType="number-pad"
+                placeholder="750"
+                placeholderTextColor="#aaa"
+                style={styles.otherInput}
+              />
+              <Text style={styles.sizeNow}>{loose.kind === "ml" ? "ml" : t("grams")}</Text>
+              {otherWeight && !typed ? <Text style={styles.otherHint}>{t("50 to 25000 only")}</Text> : null}
             </View>
           ) : null}
 
@@ -389,6 +416,9 @@ const styles = StyleSheet.create({
   save: { fontSize: 14, color: COLORS.terracotta, fontWeight: "700" },
   sizeTitle: { fontSize: 14, fontWeight: "800", color: COLORS.text },
   sizeNow: { fontSize: 15, color: COLORS.muted, fontWeight: "600" },
+  otherRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  otherInput: { width: 90, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, fontSize: 16, color: COLORS.text, backgroundColor: COLORS.white },
+  otherHint: { color: COLORS.danger, fontSize: 12 },
   taxNote: { fontSize: 12, color: COLORS.muted },
 
   buyRow: { flexDirection: "row", gap: 12, marginTop: 22, alignItems: "center" },

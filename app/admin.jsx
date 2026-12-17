@@ -40,9 +40,11 @@ import { CREDIT_METHOD, addEntry } from "../lib/credit";
 import { changePoints, pointsEarned } from "../lib/loyalty";
 import CreditPanel from "../components/admin/CreditPanel";
 import DailyPrices from "../components/admin/DailyPrices";
+import FunctionOrdersPanel from "../components/admin/FunctionOrdersPanel";
 import ListOrdersPanel from "../components/admin/ListOrdersPanel";
 import CouponsPanel from "../components/admin/CouponsPanel";
 import WaOffersPanel from "../components/admin/WaOffersPanel";
+import ExpiryPanel from "../components/admin/ExpiryPanel";
 import LowStockPanel, { lowLevelOf } from "../components/admin/LowStockPanel";
 import { useStoreSettings } from "../lib/storeSettings";
 import { SITE_URL } from "../constants/store";
@@ -835,6 +837,7 @@ export default function AdminScreen() {
     return (
     <ScrollView showsVerticalScrollIndicator={false}>
       <LowStockPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} />
+      <ExpiryPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} />
       <Text style={styles.sectionTitle}>📊 Overview</Text>
       <FilterPanel active={dashRange !== "all"} onClear={() => setDashRange("all")} count={dOrders.length} noun="orders in this period">
         <FRow label="Period:">
@@ -2037,6 +2040,7 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "lists" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <ListOrdersPanel products={allProducts} />
+              <FunctionOrdersPanel canEdit={isOwner || canEdit} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "credit" && (

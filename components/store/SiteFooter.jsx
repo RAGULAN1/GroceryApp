@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import WelcomeIntro from "./WelcomeIntro";
+import { EasyModeSwitch } from "./EasyMode";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { COLORS, MAX_WIDTH } from "../../constants/store";
 import { CATEGORIES } from "../../lib/products";
@@ -38,6 +39,7 @@ export default function SiteFooter() {
           {s.phone ? <FooterLink label={`📞 ${s.phone}`} onPress={() => Linking.openURL(`tel:${s.phone.replace(/\s/g, "")}`)} /> : null}
           {wa ? <FooterLink label={`💬 WhatsApp +${wa}`} onPress={() => Linking.openURL(`https://wa.me/${wa}`)} /> : null}
           {s.email ? <FooterLink label={`✉️ ${s.email}`} onPress={() => Linking.openURL(`mailto:${s.email}`)} /> : null}
+          <EasyModeSwitch style={{ marginTop: 10, maxWidth: 320 }} />
           {s.hours ? <Text style={styles.text}>🕘 {s.hours}</Text> : null}
         </View>
 
