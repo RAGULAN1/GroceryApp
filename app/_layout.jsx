@@ -4,6 +4,7 @@ import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import AppRefresher from "../components/store/AppRefresher";
 import InstallAppBanner from "../components/store/InstallAppBanner";
+import RoleHome from "../components/store/RoleHome";
 import { AuthProvider } from "../lib/AuthContext";
 import { CartProvider } from "../lib/CartContext";
 import { LanguageProvider } from "../lib/i18n";
@@ -31,6 +32,7 @@ export default function RootLayout() {
           </Stack>
           <InstallAppBanner />
           <AppRefresher />
+          <RoleHome />
         </ToastProvider>
       </CartProvider>
     </AuthProvider>
