@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
+import { useLang } from "../../lib/i18n";
 import { showAlert } from "../../lib/alert";
-import { PAYMENT_MODES, billLabel, billTotals, fetchBills, paymentLabel, periodRange, saveBill, voidBill } from "../../lib/bills";
+import { PAYMENT_MODES, billLabel, billTotals, fetchBills, offlineBills, paymentLabel, periodRange, saveBill, syncOfflineBills, voidBill } from "../../lib/bills";
+import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
 import { PAPERS, billText, getPaper, printBill, setPaper, shopHeader } from "../../lib/billPrint";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
-import { fetchListings } from "../../lib/shops";
+import { fetchListings, stockOf } from "../../lib/shops";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 
@@ -15,10 +17,11 @@ const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 export function counterBill(b, shop) {
   return {
     title: "Bill",
-    number: billLabel(b.billNo),
+    number: billLabel(b.billNo, b.offlineNo),
     date: b.createdAt,
     shop: shopHeader(shop),
-    customer: { name: b.customerName, phone: b.customerPhone },
+    customer: { name: b.customerName, phone: b.customerPhone, gstin: b.customerGstin },
+    offline: !!b.offline,
     items: b.items,
     subtotal: b.subtotal,
     discount: b.discount,
@@ -31,6 +34,7 @@ export function counterBill(b, shop) {
 
 /** Seller dashboard -> 🧾 Billing: counter billing for walk-in customers. */
 export default function BillingTab({ shop }) {
+  const { t } = useLang();
   const { isWide } = useStoreLayout();
   const [products, setProducts] = useState(null);
   const [q, setQ] = useState("");
@@ -40,6 +44,8 @@ export default function BillingTab({ shop }) {
   const [cash, setCash] = useState("");
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
+  const [custGstin, setCustGstin] = useState("");
+  const [waiting, setWaiting] = useState(() => offlineBills(shop.id)); // bills made without internet
   const [extraName, setExtraName] = useState("");
   const [extraPrice, setExtraPrice] = useState("");
   const [paper, setPaperState] = useState(getPaper());
@@ -47,11 +53,25 @@ export default function BillingTab({ shop }) {
   const [done, setDone] = useState(null); // the bill just saved
   const [history, setHistory] = useState(null);
 
+  // products: from the internet, else the copy saved on this phone (so billing works offline)
+  const cacheKey = `kv_listings_${shop.id}`;
   useEffect(() => {
     fetchListings(shop.id, { signedIn: true })
-      .then((l) => setProducts(l.filter((x) => x.active !== false)))
-      .catch(() => setProducts([]));
-  }, [shop.id]);
+      .then((l) => {
+        const list = l.filter((x) => x.active !== false);
+        setProducts(list);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(list));
+        } catch {}
+      })
+      .catch(() => {
+        try {
+          setProducts(JSON.parse(localStorage.getItem(cacheKey) || "[]"));
+        } catch {
+          setProducts([]);
+        }
+      });
+  }, [shop.id, cacheKey]);
 
   const loadHistory = useCallback(() => {
     const [from] = periodRange("today");
@@ -63,20 +83,66 @@ export default function BillingTab({ shop }) {
     loadHistory();
   }, [loadHistory]);
 
+  // upload bills made without internet, as soon as the internet is back
+  useEffect(() => {
+    const trySync = async () => {
+      if (!offlineBills(shop.id).length) return;
+      const n = await syncOfflineBills(shop.id).catch(() => 0);
+      setWaiting(offlineBills(shop.id));
+      if (n) loadHistory();
+    };
+    trySync();
+    const timer = setInterval(trySync, 30000);
+    window.addEventListener("online", trySync);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", trySync);
+    };
+  }, [shop.id, loadHistory]);
+
   const sq = q.trim().toLowerCase();
   const shown = useMemo(() => (products || []).filter((p) => !sq || `${p.name} ${p.nameTa || ""}`.toLowerCase().includes(sq)).slice(0, sq ? 40 : 24), [products, sq]);
-  const t = billTotals(lines, discount);
-  const change = payment === "cash" && Number(cash) > 0 ? Number(cash) - t.total : null;
+  const tot = billTotals(lines, discount);
+  const change = payment === "cash" && Number(cash) > 0 ? Number(cash) - tot.total : null;
 
   const add = (p) =>
     setLines((ls) => {
       const key = p.id;
       const hit = ls.find((l) => l.key === key);
-      return hit ? ls.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { key, name: p.name, unit: p.unit || "", price: String(parsePrice(p.price)), qty: 1 }];
+      return hit
+        ? ls.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l))
+        : [
+            ...ls,
+            {
+              key,
+              listingId: p.id,
+              tracked: stockOf(p) !== null,
+              name: p.name,
+              unit: p.unit || "",
+              price: String(parsePrice(p.price)),
+              qty: 1,
+              ...(p.gstRate ? { gstRate: p.gstRate, hsn: p.hsn || "" } : {}),
+            },
+          ];
     });
+  /** A barcode (camera, scanner gun or typed) -> add that product. Returns true when found. */
+  const addByBarcode = (code) => {
+    const c = String(code || "").trim();
+    const p = c && (products || []).find((x) => String(x.barcode || "").trim() === c);
+    if (p) add(p);
+    return !!p;
+  };
+  const scan = async () => {
+    try {
+      const code = await scanBarcode({ title: t("Point the camera at the barcode"), close: t("Close") });
+      if (code && !addByBarcode(code)) showAlert(t("Not found"), t("No product has the barcode {code}. Add it to the product in My products.", { code }));
+    } catch {
+      showAlert(t("Camera scan not available"), t("This browser cannot scan with the camera. Type the barcode number, or use a barcode scanner gun."));
+    }
+  };
   const addExtra = () => {
     const price = parsePrice(extraPrice);
-    if (!extraName.trim() || !(price > 0)) return showAlert("Item and price", "Type the item name and its price.");
+    if (!extraName.trim() || !(price > 0)) return showAlert(t("Item and price"), t("Type the item name and its price."));
     setLines((ls) => [...ls, { key: `x${Date.now()}`, name: extraName.trim(), unit: "", price: String(price), qty: 1 }]);
     setExtraName("");
     setExtraPrice("");
@@ -89,40 +155,46 @@ export default function BillingTab({ shop }) {
     setCash("");
     setCustName("");
     setCustPhone("");
+    setCustGstin("");
     setPayment("cash");
   };
 
   const save = async (then) => {
-    if (!lines.length) return showAlert("Empty bill", "Tap products to add them to the bill.");
-    if (lines.some((l) => !(parsePrice(l.price) > 0))) return showAlert("Price missing", "Every item needs a price.");
-    if (custPhone && !/^[6-9]\d{9}$/.test(custPhone.replace(/\D/g, "").slice(-10))) return showAlert("Mobile number", "Type a 10-digit mobile number, or leave it empty.");
+    if (!lines.length) return showAlert(t("Empty bill"), t("Tap products to add them to the bill."));
+    if (lines.some((l) => !(parsePrice(l.price) > 0))) return showAlert(t("Price missing"), t("Every item needs a price."));
+    if (custPhone && !/^[6-9]\d{9}$/.test(custPhone.replace(/\D/g, "").slice(-10))) return showAlert(t("Mobile number"), t("Type a 10-digit mobile number, or leave it empty."));
     setBusy(true);
     try {
-      const saved = await saveBill(shop.id, { lines, discount, payment, cashGiven: cash, customerName: custName, customerPhone: custPhone });
+      const saved = await saveBill(shop.id, { lines, discount, payment, cashGiven: cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin });
       setDone(saved);
-      setHistory((h) => [saved, ...(h || [])]);
+      if (saved.offline) setWaiting(offlineBills(shop.id));
+      else setHistory((h) => [saved, ...(h || [])]);
+      // show the new stock counts on the tiles
+      const sold = {};
+      lines.filter((l) => l.tracked).forEach((l) => (sold[l.listingId] = (sold[l.listingId] || 0) + l.qty));
+      if (Object.keys(sold).length) setProducts((ps) => ps.map((p) => (sold[p.id] ? { ...p, stockQty: String((Number(p.stockQty) || 0) - sold[p.id]) } : p)));
       clear();
       const bill = counterBill(saved, shop);
       if (then === "print") printBill(bill, paper);
       if (then === "whatsapp") Linking.openURL(whatsappLink(billText(bill), saved.customerPhone));
     } catch (e) {
-      showAlert("Could not save the bill", e.message);
+      showAlert(t("Could not save the bill"), e.message);
     } finally {
       setBusy(false);
     }
   };
 
   const cancelBill = (b) =>
-    showAlert(`Cancel bill ${billLabel(b.billNo)}?`, "It stays in the list as CANCELLED and is not counted in sales.", [
-      { text: "No", style: "cancel" },
+    showAlert(t("Cancel bill {no}?", { no: billLabel(b.billNo, b.offlineNo) }), t("It stays in the list as CANCELLED and is not counted in sales."), [
+      { text: t("No"), style: "cancel" },
       {
-        text: "Cancel bill",
+        text: t("Cancel bill"),
         onPress: async () => {
           try {
             await voidBill(shop.id, b.id);
             setHistory((h) => h.map((x) => (x.id === b.id ? { ...x, status: "void" } : x)));
           } catch (e) {
-            showAlert("Could not cancel", e.message);
+            showAlert(t("Could not cancel"), e.message);
           }
         },
       },
@@ -135,7 +207,8 @@ export default function BillingTab({ shop }) {
       {done ? (
         <View style={styles.doneBox} nativeID="bill-done">
           <Text style={styles.doneTitle}>
-            ✅ Bill {billLabel(done.billNo)} saved · {rs(done.total)}
+            ✅ {t("Bill {no} saved", { no: billLabel(done.billNo, done.offlineNo) })} · {rs(done.total)}
+            {done.offline ? `\n⏳ ${t("No internet - saved on this phone. It uploads by itself when the internet is back.")}` : ""}
           </Text>
           <View style={styles.row}>
             <Btn label="🖨️ Print" onPress={() => printBill(counterBill(done, shop), paper)} />
@@ -148,9 +221,20 @@ export default function BillingTab({ shop }) {
       <View style={[{ gap: 14 }, isWide && { flexDirection: "row", alignItems: "flex-start" }]}>
         {/* products to tap */}
         <View style={[styles.card, isWide && { flex: 1.2 }]}>
-          <TextInput nativeID="bill-search" value={q} onChangeText={setQ} placeholder="Search your products" placeholderTextColor="#9AA096" style={styles.input} />
+          <View style={styles.row}>
+            <TextInput
+              nativeID="bill-search"
+              value={q}
+              onChangeText={setQ}
+              onSubmitEditing={() => addByBarcode(q) && setQ("")}
+              placeholder={t("Search or scan barcode")}
+              placeholderTextColor="#9AA096"
+              style={[styles.input, { flex: 1 }]}
+            />
+            {cameraScanSupported() ? <Btn nativeID="bill-scan" label="📷 Scan" onPress={scan} /> : null}
+          </View>
           {products === null ? <ActivityIndicator color={COLORS.green} style={{ margin: 16 }} /> : null}
-          {products && products.length === 0 ? <Text style={styles.muted}>Add products in &quot;My products&quot; first - or type items below.</Text> : null}
+          {products && products.length === 0 ? <Text style={styles.muted}>{t("Add products in \"My products\" first - or type items below.")}</Text> : null}
           <View style={styles.tiles}>
             {shown.map((p) => (
               <Pressable key={p.id} nativeID={`tile-${p.id}`} onPress={() => add(p)} style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }, p.inStock === false && { opacity: 0.5 }]}>
@@ -162,13 +246,14 @@ export default function BillingTab({ shop }) {
                   {rs(parsePrice(p.price))}
                   {p.unit ? <Text style={styles.tileUnit}> /{p.unit}</Text> : null}
                 </Text>
+                {stockOf(p) !== null ? <Text style={[styles.tileUnit, stockOf(p) <= 5 && { color: COLORS.danger, fontWeight: "800" }]}>{t("Stock")}: {stockOf(p)}</Text> : null}
               </Pressable>
             ))}
           </View>
-          <Text style={styles.label}>Item not in the list</Text>
+          <Text style={styles.label}>{t("Item not in the list")}</Text>
           <View style={styles.row}>
-            <TextInput nativeID="extra-name" value={extraName} onChangeText={setExtraName} placeholder="Item name" placeholderTextColor="#9AA096" style={[styles.input, { flex: 2, minWidth: 140 }]} />
-            <TextInput nativeID="extra-price" value={extraPrice} onChangeText={(v) => setExtraPrice(v.replace(/[^\d.]/g, ""))} placeholder="₹ Price" keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 80 }]} />
+            <TextInput nativeID="extra-name" value={extraName} onChangeText={setExtraName} placeholder={t("Item name")} placeholderTextColor="#9AA096" style={[styles.input, { flex: 2, minWidth: 140 }]} />
+            <TextInput nativeID="extra-price" value={extraPrice} onChangeText={(v) => setExtraPrice(v.replace(/[^\d.]/g, ""))} placeholder={`₹ ${t("Price")}`} keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 80 }]} />
             <Btn solid nativeID="extra-add" label="＋ Add" onPress={addExtra} />
           </View>
         </View>
@@ -176,10 +261,10 @@ export default function BillingTab({ shop }) {
         {/* the bill */}
         <View style={[styles.card, isWide && { flex: 1 }]} nativeID="bill-box">
           <View style={styles.rowBetween}>
-            <Text style={styles.h2}>🧾 New bill</Text>
+            <Text style={styles.h2}>🧾 {t("New bill")}</Text>
             {lines.length ? <Btn label="Clear" onPress={clear} /> : null}
           </View>
-          {lines.length === 0 ? <Text style={styles.muted}>Tap products to add them.</Text> : null}
+          {lines.length === 0 ? <Text style={styles.muted}>{t("Tap products to add them.")}</Text> : null}
           {lines.map((l) => (
             <View key={l.key} style={styles.line}>
               <View style={{ flex: 1 }}>
@@ -204,39 +289,42 @@ export default function BillingTab({ shop }) {
           ))}
 
           <View style={styles.sumRow}>
-            <Text>Subtotal</Text>
-            <Text>{rs(t.subtotal)}</Text>
+            <Text>{t("Subtotal")}</Text>
+            <Text>{rs(tot.subtotal)}</Text>
           </View>
           <View style={styles.sumRow}>
-            <Text>Discount ₹</Text>
+            <Text>{t("Discount")} ₹</Text>
             <TextInput nativeID="bill-discount" value={discount} onChangeText={(v) => setDiscount(v.replace(/[^\d.]/g, ""))} keyboardType="numeric" placeholder="0" placeholderTextColor="#9AA096" style={styles.priceInput} />
           </View>
           <View style={[styles.sumRow, styles.totalRow]}>
-            <Text style={styles.total}>TOTAL</Text>
+            <Text style={styles.total}>{t("TOTAL")}</Text>
             <Text style={styles.total} nativeID="bill-total">
-              {rs(t.total)}
+              {rs(tot.total)}
             </Text>
           </View>
 
           <View style={styles.row}>
             {PAYMENT_MODES.map(([k, l]) => (
               <Pressable key={k} nativeID={`pay-${k}`} onPress={() => setPayment(k)} style={[styles.chip, payment === k && styles.chipOn]}>
-                <Text style={[styles.chipText, payment === k && { color: "#fff" }]}>{l}</Text>
+                <Text style={[styles.chipText, payment === k && { color: "#fff" }]}>{t(l)}</Text>
               </Pressable>
             ))}
           </View>
           {payment === "cash" ? (
             <View style={styles.row}>
-              <TextInput nativeID="bill-cash" value={cash} onChangeText={(v) => setCash(v.replace(/[^\d.]/g, ""))} placeholder="Cash given ₹" keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
-              {change != null ? <Text style={[styles.change, change < 0 && { color: COLORS.danger }]}>{change < 0 ? `Short ${rs(-change)}` : `Change ${rs(change)}`}</Text> : null}
+              <TextInput nativeID="bill-cash" value={cash} onChangeText={(v) => setCash(v.replace(/[^\d.]/g, ""))} placeholder={`${t("Cash given")} ₹`} keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
+              {change != null ? <Text style={[styles.change, change < 0 && { color: COLORS.danger }]}>{change < 0 ? `${t("Short")} ${rs(-change)}` : `${t("Change to give")} ${rs(change)}`}</Text> : null}
             </View>
           ) : null}
           <View style={styles.row}>
-            <TextInput value={custPhone} onChangeText={setCustPhone} placeholder="Customer mobile (optional)" keyboardType="phone-pad" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 140 }]} />
-            <TextInput value={custName} onChangeText={setCustName} placeholder="Name (optional)" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 120 }]} />
+            <TextInput value={custPhone} onChangeText={setCustPhone} placeholder={t("Customer mobile (optional)")} keyboardType="phone-pad" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 140 }]} />
+            <TextInput value={custName} onChangeText={setCustName} placeholder={t("Name (optional)")} placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 120 }]} />
+            {shop.gstin ? (
+              <TextInput value={custGstin} onChangeText={(v) => setCustGstin(v.toUpperCase())} placeholder={t("Customer GSTIN (optional)")} placeholderTextColor="#9AA096" maxLength={15} style={[styles.input, { flex: 1, minWidth: 160 }]} />
+            ) : null}
           </View>
           <View style={styles.row}>
-            <Text style={styles.mu}>Printer paper:</Text>
+            <Text style={styles.mu}>{t("Printer paper")}:</Text>
             {PAPERS.map(([k, l]) => (
               <Pressable
                 key={k}
@@ -246,7 +334,7 @@ export default function BillingTab({ shop }) {
                 }}
                 style={[styles.chipSm, paper === k && styles.chipOn]}
               >
-                <Text style={[styles.chipSmText, paper === k && { color: "#fff" }]}>{l}</Text>
+                <Text style={[styles.chipSmText, paper === k && { color: "#fff" }]}>{t(l)}</Text>
               </Pressable>
             ))}
           </View>
@@ -260,29 +348,31 @@ export default function BillingTab({ shop }) {
 
       <View style={styles.card}>
         <View style={styles.rowBetween}>
-          <Text style={styles.h2}>Today&apos;s bills</Text>
+          <Text style={styles.h2}>{t("Today's bills")}</Text>
           <Text style={styles.h2} nativeID="today-total">
             {rs(todayTotal)}
           </Text>
         </View>
+        {waiting.length ? <Text style={styles.waiting}>⏳ {t("{n} bill(s) made without internet - they upload by itself when the internet is back.", { n: waiting.length })}</Text> : null}
         {history === null ? <ActivityIndicator color={COLORS.green} /> : null}
-        {history && history.length === 0 ? <Text style={styles.muted}>No bills yet today.</Text> : null}
+        {history && history.length === 0 ? <Text style={styles.muted}>{t("No bills yet today.")}</Text> : null}
         <ScrollView style={{ maxHeight: 420 }} nestedScrollEnabled>
-          {(history || []).map((b) => (
-            <View key={b.id} style={[styles.histRow, b.status === "void" && { opacity: 0.5 }]} nativeID={`hist-${b.id}`}>
+          {[...waiting, ...(history || [])].map((b) => (
+            <View key={b.offline ? `off-${b.offlineNo}` : b.id} style={[styles.histRow, b.status === "void" && { opacity: 0.5 }]} nativeID={`hist-${b.id}`}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.lineName, b.status === "void" && { textDecorationLine: "line-through" }]}>
-                  {billLabel(b.billNo)} · {rs(b.total)} · {paymentLabel(b.payment)}
-                  {b.status === "void" ? " · CANCELLED" : ""}
+                  {billLabel(b.billNo, b.offlineNo)} · {rs(b.total)} · {t(paymentLabel(b.payment))}
+                  {b.offline ? " · ⏳" : ""}
+                  {b.status === "void" ? ` · ${t("CANCELLED")}` : ""}
                 </Text>
                 <Text style={styles.mu}>
-                  {new Date(b.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })} · {b.items.length} items
+                  {new Date(b.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })} · {t("{n} items", { n: b.items.length })}
                   {b.customerPhone ? ` · ${b.customerName ? `${b.customerName} ` : ""}${b.customerPhone}` : ""}
                 </Text>
               </View>
               <Btn label="🖨️" onPress={() => printBill(counterBill(b, shop), paper)} />
               <Btn label="💬" onPress={() => Linking.openURL(whatsappLink(billText(counterBill(b, shop)), b.customerPhone))} />
-              {b.status !== "void" ? <Btn danger label="✕" onPress={() => cancelBill(b)} /> : null}
+              {b.status !== "void" && !b.offline ? <Btn danger label="✕" onPress={() => cancelBill(b)} /> : null}
             </View>
           ))}
         </ScrollView>
@@ -292,9 +382,10 @@ export default function BillingTab({ shop }) {
 }
 
 function Btn({ label, onPress, solid, danger, busy, nativeID }) {
+  const { t } = useLang();
   return (
     <Pressable nativeID={nativeID} onPress={onPress} disabled={busy} style={[styles.btn, solid && styles.btnSolid, danger && styles.btnDanger, busy && { opacity: 0.6 }]}>
-      <Text style={[styles.btnText, solid && { color: "#fff" }, danger && { color: COLORS.danger }]}>{label}</Text>
+      <Text style={[styles.btnText, solid && { color: "#fff" }, danger && { color: COLORS.danger }]}>{t(label)}</Text>
     </Pressable>
   );
 }
@@ -335,6 +426,7 @@ const styles = StyleSheet.create({
   btnSolid: { backgroundColor: COLORS.terracotta, borderColor: COLORS.terracotta },
   btnDanger: { borderColor: COLORS.danger },
   btnText: { color: COLORS.green, fontWeight: "700" },
+  waiting: { backgroundColor: "#FFF3CD", color: "#856404", borderRadius: 8, padding: 8, fontWeight: "600" },
   doneBox: { backgroundColor: "#E8F5E9", borderColor: "#4CAF50", borderWidth: 2, borderRadius: 12, padding: 12, gap: 8 },
   doneTitle: { fontSize: 16, fontWeight: "800", color: "#155724" },
   histRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#F0ECE2" },

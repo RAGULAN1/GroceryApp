@@ -3,6 +3,8 @@ import { useRouter } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { LocationForm } from "./LocationPicker";
 import ShopModeChoice from "./ShopModeChoice";
+import Stars from "./Stars";
+import { useShopRating } from "../../lib/shopRatings";
 import { COLORS } from "../../constants/store";
 import { useLang } from "../../lib/i18n";
 import { kvDeliversTo, shopsFor, useMyLocation } from "../../lib/location";
@@ -12,7 +14,19 @@ import { useStoreSettings } from "../../lib/storeSettings";
 const LOGO = require("../../assets/images/logo-mark.png");
 
 /** One shop in the list. */
-export function ShopCard({ name, place, lines, onPress, logo, emoji = "🏪", nativeID, highlight }) {
+/** "★★★★☆ (12)" for a partner shop, nothing until it has ratings. */
+function ShopStars({ shopId }) {
+  const r = useShopRating(shopId);
+  if (!r.count) return null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 }}>
+      <Text style={{ fontWeight: "800", color: COLORS.text }}>{r.average}</Text>
+      <Stars value={r.average} count={r.count} size={13} />
+    </View>
+  );
+}
+
+export function ShopCard({ name, place, lines, onPress, logo, emoji = "🏪", nativeID, highlight, shopId }) {
   const { t } = useLang();
   return (
     <Pressable nativeID={nativeID} onPress={onPress} style={({ hovered }) => [styles.card, highlight && styles.cardKv, hovered && styles.cardHover]}>
@@ -22,6 +36,7 @@ export function ShopCard({ name, place, lines, onPress, logo, emoji = "🏪", na
           {name}
         </Text>
         {place ? <Text style={styles.place}>📍 {place}</Text> : null}
+        {shopId ? <ShopStars shopId={shopId} /> : null}
         {lines.filter(Boolean).map((l) => (
           <Text key={l} style={styles.line}>
             {l}
@@ -67,6 +82,7 @@ export function NearbyShops({ limit }) {
         <ShopCard
           key={s.id}
           nativeID={`shop-${s.id}`}
+          shopId={s.id}
           name={s.shopName}
           place={[s.area, s.district].filter(Boolean).join(", ")}
           lines={[

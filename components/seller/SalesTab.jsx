@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { COLORS } from "../../constants/store";
 import { fetchBills, paymentLabel, periodRange } from "../../lib/bills";
 import { formatPrice } from "../../lib/price";
+import { useLang } from "../../lib/i18n";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 const PERIODS = [
@@ -14,6 +15,7 @@ const PERIODS = [
 
 /** Seller dashboard -> 📊 Sales: counter bills + online orders for a period. */
 export default function SalesTab({ shop, orders }) {
+  const { t } = useLang();
   const [period, setPeriod] = useState("today");
   const [bills, setBills] = useState(null);
   const [from, to] = periodRange(period);
@@ -48,31 +50,31 @@ export default function SalesTab({ shop, orders }) {
       <View style={styles.row}>
         {PERIODS.map(([k, l]) => (
           <Pressable key={k} nativeID={`period-${k}`} onPress={() => setPeriod(k)} style={[styles.chip, period === k && styles.chipOn]}>
-            <Text style={[styles.chipText, period === k && { color: "#fff" }]}>{l}</Text>
+            <Text style={[styles.chipText, period === k && { color: "#fff" }]}>{t(l)}</Text>
           </Pressable>
         ))}
       </View>
       {bills === null ? <ActivityIndicator color={COLORS.green} /> : null}
       <View style={styles.grid} nativeID="sales-grid">
-        <Cell big label="Total sales" value={rs(counter + onlineTotal)} />
-        <Cell label={`Shop counter · ${paid.length} bills`} value={rs(counter)} />
-        <Cell label={`Online · ${delivered.length} delivered`} value={rs(onlineTotal)} />
-        <Cell label={`Online pending · ${pending.length}`} value={rs(pending.reduce((s, o) => s + o.total, 0))} />
+        <Cell big label={t("Total sales")} value={rs(counter + onlineTotal)} />
+        <Cell label={`${t("Shop counter")} · ${t("{n} bills", { n: paid.length })}`} value={rs(counter)} />
+        <Cell label={`${t("Online")} · ${t("{n} delivered", { n: delivered.length })}`} value={rs(onlineTotal)} />
+        <Cell label={`${t("Online pending")} · ${pending.length}`} value={rs(pending.reduce((s, o) => s + o.total, 0))} />
       </View>
       <View style={styles.card}>
-        <Text style={styles.h3}>Counter sales by payment</Text>
-        {Object.keys(byMode).length === 0 ? <Text style={styles.mu}>No counter bills.</Text> : null}
+        <Text style={styles.h3}>{t("Counter sales by payment")}</Text>
+        {Object.keys(byMode).length === 0 ? <Text style={styles.mu}>{t("No counter bills.")}</Text> : null}
         {Object.entries(byMode).map(([m, v]) => (
           <View key={m} style={styles.between}>
-            <Text>{paymentLabel(m)}</Text>
+            <Text>{t(paymentLabel(m))}</Text>
             <Text style={{ fontWeight: "800" }}>{rs(v)}</Text>
           </View>
         ))}
-        {(bills || []).some((b) => b.status === "void") ? <Text style={styles.mu}>Cancelled bills are not counted ({(bills || []).filter((b) => b.status === "void").length}).</Text> : null}
+        {(bills || []).some((b) => b.status === "void") ? <Text style={styles.mu}>{t("Cancelled bills are not counted ({n}).", { n: (bills || []).filter((b) => b.status === "void").length })}</Text> : null}
       </View>
       <View style={styles.card}>
-        <Text style={styles.h3}>Best sellers</Text>
-        {best.length === 0 ? <Text style={styles.mu}>No sales yet.</Text> : null}
+        <Text style={styles.h3}>{t("Best sellers")}</Text>
+        {best.length === 0 ? <Text style={styles.mu}>{t("No sales yet.")}</Text> : null}
         {best.map(([name, q]) => (
           <View key={name} style={styles.between}>
             <Text style={{ flex: 1 }}>{name}</Text>

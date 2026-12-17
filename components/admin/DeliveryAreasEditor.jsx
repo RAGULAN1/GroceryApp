@@ -1,3 +1,4 @@
+import { useLang } from "../../lib/i18n";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { DISTRICT_AREAS, TN_DISTRICTS, parseDeliveryAreas } from "../../lib/deliveryAreas";
@@ -9,6 +10,7 @@ const GREEN = "#1A2E1A";
  * Edits form.deliveryAreas (JSON text). Customers then pick District -> Area at checkout.
  */
 export default function DeliveryAreasEditor({ form, set }) {
+  const { t } = useLang();
   const list = parseDeliveryAreas(form.deliveryAreas);
   const [typed, setTyped] = useState({}); // district -> new area name being typed
   const save = (next) => set("deliveryAreas")(JSON.stringify(next));
@@ -21,7 +23,7 @@ export default function DeliveryAreasEditor({ form, set }) {
     const name = String(typed[district] || "").trim().replace(/\s+/g, " ");
     if (!name) return;
     update(district, (areas) => (areas.some((a) => a.toLowerCase() === name.toLowerCase()) ? areas : [...areas, name]));
-    setTyped((t) => ({ ...t, [district]: "" }));
+    setTyped((x) => ({ ...x, [district]: "" }));
   };
 
   const others = TN_DISTRICTS.filter((d) => !list.some((x) => x.district === d)).sort((a, b) =>
@@ -32,11 +34,11 @@ export default function DeliveryAreasEditor({ form, set }) {
 
   return (
     <View style={styles.box}>
-      <Text style={styles.title}>📍 Delivery areas</Text>
+      <Text style={styles.title}>📍 {t("Delivery areas")}</Text>
       <Text style={styles.hint}>
         {totalAreas
-          ? `${totalAreas} area(s) in ${list.filter((d) => d.areas.length).length} district(s). At checkout customers choose District → Area; only these can order.`
-          : "Add a district, then tap the areas you deliver to (green = delivering). Customers choose District → Area at checkout."}
+          ? t("{n} area(s) in {d} district(s). At checkout customers choose District → Area; only these can order.", { n: totalAreas, d: list.filter((x) => x.areas.length).length })
+          : t("Add a district, then tap the areas you deliver to (green = delivering). Customers choose District → Area at checkout.")}
       </Text>
 
       {list.map(({ district, areas }) => {
@@ -45,15 +47,15 @@ export default function DeliveryAreasEditor({ form, set }) {
           <View key={district} style={styles.district}>
             <View style={styles.districtHead}>
               <Text style={styles.districtName}>
-                {district} <Text style={styles.count}>({areas.length} of {all.length})</Text>
+                {district} <Text style={styles.count}>({t("{a} of {b}", { a: areas.length, b: all.length })})</Text>
               </Text>
               {all.length > 0 && (
                 <Pressable style={styles.smallBtn} onPress={() => update(district, () => (areas.length === all.length ? [] : all))}>
-                  <Text style={styles.smallBtnText}>{areas.length === all.length ? "None" : "All"}</Text>
+                  <Text style={styles.smallBtnText}>{t(areas.length === all.length ? "None" : "All")}</Text>
                 </Pressable>
               )}
               <Pressable style={[styles.smallBtn, { borderColor: "#E5B9B5" }]} onPress={() => removeDistrict(district)} accessibilityLabel={`Remove ${district}`}>
-                <Text style={[styles.smallBtnText, { color: "#B3261E" }]}>✕ Remove</Text>
+                <Text style={[styles.smallBtnText, { color: "#B3261E" }]}>✕ {t("Remove")}</Text>
               </Pressable>
             </View>
             <View style={styles.chips}>
@@ -69,21 +71,21 @@ export default function DeliveryAreasEditor({ form, set }) {
             <View style={styles.addRow}>
               <TextInput
                 style={styles.input}
-                placeholder={all.length ? "Area not in the list? Type its name" : "Type an area / town name"}
+                placeholder={t(all.length ? "Area not in the list? Type its name" : "Type an area / town name")}
                 placeholderTextColor="#aaa"
                 value={typed[district] || ""}
-                onChangeText={(v) => setTyped((t) => ({ ...t, [district]: v }))}
+                onChangeText={(v) => setTyped((x) => ({ ...x, [district]: v }))}
                 onSubmitEditing={() => addTyped(district)}
               />
               <Pressable style={styles.addBtn} onPress={() => addTyped(district)}>
-                <Text style={styles.addBtnText}>+ Add</Text>
+                <Text style={styles.addBtnText}>+ {t("Add")}</Text>
               </Pressable>
             </View>
           </View>
         );
       })}
 
-      <Text style={[styles.hint, { marginTop: 10, fontWeight: "700", color: "#444" }]}>+ Add a district</Text>
+      <Text style={[styles.hint, { marginTop: 10, fontWeight: "700", color: "#444" }]}>+ {t("Add a district")}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={styles.districtChips}>
         {others.map((d) => (
           <Pressable key={d} style={styles.chip} onPress={() => addDistrict(d)}>
@@ -94,7 +96,7 @@ export default function DeliveryAreasEditor({ form, set }) {
           </Pressable>
         ))}
       </ScrollView>
-      <Text style={styles.hint}>★ = area list ready. Other districts: type the area names yourself.</Text>
+      <Text style={styles.hint}>{t("★ = area list ready. Other districts: type the area names yourself.")}</Text>
     </View>
   );
 }

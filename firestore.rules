@@ -51,7 +51,9 @@ service cloud.firestore {
                   || isStaff('orders') || isStaff('dashboard') || isStaff('report')
                   || (signedIn() && resource.data.userId == request.auth.uid)
                   // marketplace: a partner shop sees the orders placed with it
-                  || (signedIn() && resource.data.get('shopId', '') == request.auth.uid);
+                  || (signedIn() && resource.data.get('shopId', '') == request.auth.uid)
+                  // a delivery rider sees the orders assigned to them
+                  || (isStaff('delivery') && resource.data.get('riderUid', '') == request.auth.uid);
       allow create: if signedIn()
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.status == 'Placed'
@@ -64,6 +66,11 @@ service cloud.firestore {
                             && (get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.get('openUntilMs', 0) == 0
                                 || request.time.toMillis() < get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.get('openUntilMs', 0))));
       allow update: if isAdmin() || staffCan('orders', 'edit')
+                    // the rider marks their delivery picked up / delivered
+                    || (isStaff('delivery')
+                        && resource.data.get('riderUid', '') == request.auth.uid
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pickedUpAt', 'deliveredAt', 'riderNote'])
+                        && request.resource.data.status in ['Out for Delivery', 'Delivered'])
                     // the partner shop moves its own order along and chooses who delivers
                     || (signedIn()
                         && resource.data.get('shopId', '') == request.auth.uid
@@ -238,6 +245,23 @@ service cloud.firestore {
                          && request.auth.uid == shopId
                          && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved');
       }
+    }
+
+    // Shop ratings: one per delivered partner-shop order (document id = order id), by that order's customer.
+    match /shopRatings/{orderId} {
+      allow read: if true;
+      allow create: if signedIn()
+                    && request.resource.data.keys().hasOnly(['orderId', 'shopId', 'stars', 'comment', 'name', 'createdAt', 'userId'])
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.orderId == orderId
+                    && request.resource.data.stars is int
+                    && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
+                    && request.resource.data.comment is string && request.resource.data.comment.size() <= 300
+                    && request.resource.data.shopId is string && request.resource.data.shopId.size() > 0
+                    && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+                    && get(/databases/$(database)/documents/orders/$(orderId)).data.status == 'Delivered'
+                    && get(/databases/$(database)/documents/orders/$(orderId)).data.get('shopId', '') == request.resource.data.shopId;
+      allow delete: if isAdmin();
     }
 
     // Everything else is closed.

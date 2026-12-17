@@ -29,7 +29,7 @@ import {
 } from "../lib/emailAuth";
 import { cleanMobile, googleSignIn } from "../lib/phoneAuth";
 import { withTokens } from "../lib/session";
-import { fetchMyStaffRecord } from "../lib/staff";
+import { fetchMyStaffRecord, isRiderOnly } from "../lib/staff";
 import { shopOfLogin } from "../lib/sellerAccounts";
 import BackButton from "../components/store/BackButton";
 
@@ -106,7 +106,8 @@ export default function LoginScreen() {
       );
       await AsyncStorage.removeItem("kadai_user");
       await AsyncStorage.setItem("kadai_admin", JSON.stringify(staffData));
-      router.replace("/admin");
+      // delivery riders (only "🛵 Delivery rider" ticked) get the rider screen
+      router.replace(isRiderOnly(staff.perms) ? "/rider" : "/admin");
       return "done";
     }
     // Shop owner (login created by Kadai Veedhi in Admin -> Shops) -> seller dashboard

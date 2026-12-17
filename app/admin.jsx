@@ -736,7 +736,7 @@ export default function AdminScreen() {
     { key: "customers", emoji: "👥", label: "Users" },
     { key: "report", emoji: "📈", label: "Report" },
     // partner-shop orders Kadai Veedhi delivers (staff with the Orders tab see it too)
-    { key: "pickups", emoji: "🚚", label: "Pickups", perm: "orders" },
+    { key: "pickups", emoji: "🚚", label: "Deliveries", perm: "orders" },
     { key: "shops", emoji: "🏪", label: "Shops", ownerOnly: true },
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },

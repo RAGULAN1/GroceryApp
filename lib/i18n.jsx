@@ -5,13 +5,14 @@
 //   pName(product)          -> product name in the current language (Tamil name: nameTa)
 //   catName("Millets")      -> category name in the current language
 // Missing Tamil text falls back to English, so nothing ever shows blank.
+import { SELLER_TA } from "./i18nSeller";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getCategory } from "./products";
 
 const STORAGE_KEY = "kadai_lang";
 
-const TA = {
+const TA_MAIN = {
   // Header, menus, tabs
   Home: "முகப்பு",
   "Shop All": "அனைத்து பொருட்கள்",
@@ -544,6 +545,9 @@ const TA = {
   "Thank you! We will call you on your mobile number to check your shop. After approval you can add your products.":
     "நன்றி! உங்கள் கடையைச் சரிபார்க்க உங்கள் மொபைல் எண்ணில் அழைப்போம். ஒப்புதலுக்குப் பிறகு உங்கள் பொருட்களைச் சேர்க்கலாம்.",
 };
+
+// seller dashboard words (lib/i18nSeller.js); the main list wins when a word is in both
+const TA = { ...SELLER_TA, ...TA_MAIN };
 
 const LangContext = createContext({
   lang: "en",

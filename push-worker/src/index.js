@@ -9,6 +9,8 @@
 //
 // Secrets / vars (wrangler.toml + `wrangler secret put VAPID_PRIVATE_JWK`):
 //   VAPID_PUBLIC, VAPID_PRIVATE_JWK, FIREBASE_API_KEY, PROJECT_ID, ADMIN_EMAIL, ALLOWED_ORIGINS
+//   SA_EMAIL + SA_PRIVATE_KEY (secrets): a Google service account with only "Firebase Authentication Admin",
+//   used for one thing - the owner setting a new temporary password for a seller / staff login.
 import { sendPush } from "./webpush.js";
 
 const MAX_PUSHES = 40; // Cloudflare free plan: 50 outgoing requests per call
@@ -32,6 +34,8 @@ export default {
       if (path === "/order-status") return reply(await orderStatus(ctx, body));
       if (path === "/offer") return reply(await offer(ctx, body));
       if (path === "/test") return reply(await testPush(ctx, body));
+      if (path === "/rider-assigned") return reply(await riderAssigned(ctx, body));
+      if (path === "/reset-password") return reply(await resetPassword(ctx, body));
       return reply({ error: "Unknown request" }, 404);
     } catch (e) {
       return reply({ error: String(e?.message || e) }, e?.status || 500);
@@ -101,6 +105,8 @@ async function subscribe(ctx, { subscription, role = "customer" }) {
     if (!shop || shop.status !== "approved") throw fail("Only an approved shop can get shop alerts.", 403);
   } else if (role === "admin") {
     if (!isAdmin(ctx)) throw fail("Only the owner can get admin alerts.", 403);
+  } else if (role === "rider") {
+    if (!(await isRider(ctx))) throw fail("Only delivery riders can get delivery alerts.", 403);
   } else role = "customer";
   const key = `s:${role}:${owner}:${await hashOf(s.endpoint)}`;
   await ctx.env.SUBS.put(key, "1", { metadata: { e: s.endpoint, p: s.keys.p256dh, a: s.keys.auth } });
@@ -162,7 +168,8 @@ async function orderPlaced(ctx, { orderIds }) {
       items = JSON.parse(o.items || "[]");
     } catch {}
     const count = items.reduce((n, i) => n + (Number(i.qty) || 1), 0);
-    const line = `${o.name} · ₹${o.total} · ${count} ${count === 1 ? "item" : "items"} · ${o.selectedSlot || ""}`;
+    // no customer name in notifications (they can show on a locked screen); the dashboard has the details
+    const line = `₹${o.total} · ${count} ${count === 1 ? "item" : "items"} · ${o.selectedSlot || ""}${o.area ? ` · ${o.area}` : ""}`;
     if (o.shopId) {
       const shop = await readDoc(ctx, `shops/${o.shopId}`, { asCaller: false });
       if (shopIsOpen(shop)) {
@@ -227,14 +234,88 @@ async function offer(ctx, { title, body, url = "/offers", cursor }) {
 
 /** Right after turning notifications on: a test notification to the caller's own phones (once a minute). */
 async function testPush(ctx, { role = "customer" }) {
-  const r = ["shop", "admin", "customer"].includes(role) ? role : "customer";
+  const r = ["shop", "admin", "customer", "rider"].includes(role) ? role : "customer";
   if (!(await once(ctx.env, `test:${ctx.user.uid}:${Math.floor(Date.now() / 60000)}`))) return { ok: true, sent: 0 };
   const { subs } = await subsOf(ctx.env, `s:${r}:${ctx.user.uid}:`, 5);
   const text = {
     shop: ["🔔 New-order alerts are ON", "You will get a notification for every order while your shop is open - even when the app is closed."],
     admin: ["🔔 Order alerts are ON", "You will get a notification for every new order."],
     customer: ["🔔 Notifications are ON", "We will tell you when your order is packed, on the way and delivered."],
+    rider: ["🔔 Delivery alerts are ON", "You will get a notification when a delivery is given to you."],
   }[r];
-  const sent = await pushAll(ctx.env, subs, { title: text[0], body: text[1], url: r === "shop" ? "/seller" : r === "admin" ? "/admin" : "/", tag: "kv-test" });
+  const sent = await pushAll(ctx.env, subs, { title: text[0], body: text[1], url: r === "shop" ? "/seller" : r === "admin" ? "/admin" : r === "rider" ? "/rider" : "/", tag: "kv-test" });
   return { ok: true, sent };
+}
+
+/** Is the caller an active staff member with "delivery" access? (reads their own staff record) */
+async function isRider(ctx) {
+  const res = await fetch(`${docsUrl(ctx.env)}/staff/${ctx.user.uid}?key=${ctx.env.FIREBASE_API_KEY}`, { headers: { Authorization: `Bearer ${ctx.token}` } });
+  if (!res.ok) return false;
+  const f = (await res.json()).fields || {};
+  const perms = (f.perms?.arrayValue?.values || []).map((v) => v.stringValue);
+  return f.active?.booleanValue !== false && perms.includes("delivery");
+}
+
+/** Owner / staff assigned a delivery: tell that rider (once per order + rider). */
+async function riderAssigned(ctx, { orderId }) {
+  if (!/^[A-Za-z0-9_-]{5,40}$/.test(orderId || "")) throw fail("orderId needed");
+  const o = await readDoc(ctx, `orders/${orderId}`); // only people allowed to see the order
+  if (!o || !o.riderUid) return { ok: true, sent: 0 };
+  if (o.userId === ctx.user.uid) return { ok: true, sent: 0 };
+  if (!(await once(ctx.env, `rider:${orderId}:${o.riderUid}`))) return { ok: true, sent: 0 };
+  const { subs } = await subsOf(ctx.env, `s:rider:${o.riderUid}:`, 5);
+  const from = o.shopName || "Kadai Veedhi store";
+  const sent = await pushAll(ctx.env, subs, {
+    title: `🛵 New delivery #${orderNo(orderId)}`,
+    body: `Pick up: ${from} → ${o.area || "customer"} · ${o.selectedSlot || ""}`,
+    url: "/rider",
+    tag: `rider-${orderId}`,
+  });
+  return { ok: true, sent };
+}
+
+// ---------- owner sets a new temporary password for a seller / staff login (free, no SMS) ----------
+
+const pem2der = (pem) => {
+  const b64 = String(pem).replace(/-----[^-]+-----/g, "").replace(/\\n/g, "").replace(/\s+/g, "");
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+};
+const b64url = (data) => btoa(typeof data === "string" ? data : String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** OAuth access token for the service account (Google's JWT flow, signed here with WebCrypto). */
+async function googleAccessToken(env) {
+  if (!env.SA_EMAIL || !env.SA_PRIVATE_KEY) throw fail("Password reset is not set up yet (service account key missing).", 501);
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = b64url(JSON.stringify({ iss: env.SA_EMAIL, scope: "https://www.googleapis.com/auth/identitytoolkit", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 600 }));
+  const key = await crypto.subtle.importKey("pkcs8", pem2der(env.SA_PRIVATE_KEY), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${head}.${claim}`));
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${head}.${claim}.${b64url(sig)}`,
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!j.access_token) throw fail("Could not sign in to Google for the password reset.", 502);
+  return j.access_token;
+}
+
+/** Owner only: sets a new password on a seller's or staff member's login (never the owner's own). */
+async function resetPassword(ctx, { uid, password }) {
+  if (!isAdmin(ctx)) throw fail("Only the owner can reset passwords.", 403);
+  if (!/^[A-Za-z0-9]{10,40}$/.test(uid || "")) throw fail("uid needed");
+  if (String(password || "").length < 6) throw fail("The password must be at least 6 characters.");
+  if (uid === ctx.user.uid) throw fail("Use 'Forgot password' for your own login.");
+  // only logins that belong to a shop or a staff member
+  const isShop = !!(await readDoc(ctx, `shops/${uid}`));
+  const isStaffLogin = !!(await readDoc(ctx, `staff/${uid}`));
+  if (!isShop && !isStaffLogin) throw fail("This login is not a shop or staff login.", 403);
+  const token = await googleAccessToken(ctx.env);
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${ctx.env.PROJECT_ID}/accounts:update`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ localId: uid, password: String(password) }),
+  });
+  if (!res.ok) throw fail(`Google refused the password change (${res.status}).`, 502);
+  return { ok: true };
 }

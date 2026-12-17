@@ -5,7 +5,8 @@ import { DELIVERY_MODES, SHOP_STATUS, deleteShop, fetchAllShops, setShopStatus }
 import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
 import ShopSales from "./ShopSales";
 import AddShopForm from "./AddShopForm";
-import { hasRealEmail, resetSellerPassword } from "../../lib/sellerAccounts";
+import EditShopForm from "./EditShopForm";
+import { hasRealEmail, newTempPasswordForShop, resetSellerPassword } from "../../lib/sellerAccounts";
 import { whatsappLink } from "../../lib/orderText";
 
 const GREEN = "#1A2E1A";
@@ -21,6 +22,8 @@ export default function ShopsManager({ orders = [] }) {
   const [busy, setBusy] = useState("");
   const [notes, setNotes] = useState({});
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState("");
+  const [newPw, setNewPw] = useState({}); // shop id -> new temporary password (shown once)
 
   const load = useCallback(async () => {
     try {
@@ -157,7 +160,28 @@ export default function ShopsManager({ orders = [] }) {
               maxLength={300}
             />
 
+            {newPw[x.id] ? (
+              <View style={styles.pwBox} nativeID={`newpw-${x.id}`}>
+                <Text style={styles.pwText}>🔑 New temporary password: {newPw[x.id]}</Text>
+                <Text style={styles.small}>Login ID: {String(x.mobile || "").slice(-10)} · send it to the owner now (not shown again).</Text>
+                <Btn
+                  label="💬 Send on WhatsApp"
+                  onPress={() =>
+                    Linking.openURL(
+                      whatsappLink(
+                        `🔑 ${x.shopName} - new Kadai Veedhi login\n🔗 https://kadaiveedhistore.com/signin\n📱 Login ID: ${String(x.mobile || "").slice(-10)}\n🔑 Temporary password: ${newPw[x.id]}\n(You will set your own password when you log in.)`,
+                        x.mobile,
+                      ),
+                    )
+                  }
+                />
+              </View>
+            ) : null}
+            {editing === x.id ? (
+              <EditShopForm shop={x} onSaved={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} onClose={() => setEditing("")} />
+            ) : null}
             <View style={styles.actions}>
+              {editing !== x.id ? <Btn label="✏️ Edit" onPress={() => setEditing(x.id)} /> : null}
               {phone ? (
                 <>
                   <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} />
@@ -166,7 +190,32 @@ export default function ShopsManager({ orders = [] }) {
               ) : null}
               {x.status === "approved" ? (
                 <Btn
-                  label="🔑 Password reset"
+                  label="🔑 New temporary password"
+                  busy={busy === x.id + "pw"}
+                  onPress={() =>
+                    showAlert("New temporary password?", `${x.shopName}'s old password stops working. They choose their own password at the next login.`, [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Set new password",
+                        onPress: async () => {
+                          setBusy(x.id + "pw");
+                          try {
+                            const pw = await newTempPasswordForShop(x);
+                            setNewPw((m) => ({ ...m, [x.id]: pw }));
+                          } catch (e) {
+                            showAlert("Could not reset", e.message);
+                          } finally {
+                            setBusy("");
+                          }
+                        },
+                      },
+                    ])
+                  }
+                />
+              ) : null}
+              {x.status === "approved" && hasRealEmail(x.email) ? (
+                <Btn
+                  label="✉️ Reset by email"
                   onPress={async () => {
                     try {
                       await resetSellerPassword(x);
@@ -231,6 +280,8 @@ const styles = StyleSheet.create({
   line: { color: "#333", lineHeight: 20 },
   small: { color: "#888", fontSize: 12, marginTop: 2 },
   input: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginTop: 8, color: "#222" },
+  pwBox: { backgroundColor: "#F3F7F0", borderRadius: 8, padding: 10, gap: 6, marginTop: 8 },
+  pwText: { fontSize: 16, fontWeight: "800", color: GREEN },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   btn: { borderWidth: 1, borderColor: GREEN, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, minWidth: 70, alignItems: "center" },
   btnSolid: { backgroundColor: ACCENT, borderColor: ACCENT },

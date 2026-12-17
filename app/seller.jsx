@@ -13,10 +13,14 @@ import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import { useStoreLayout } from "../hooks/use-store-layout";
+import { useLang } from "../lib/i18n";
 import { showAlert } from "../lib/alert";
 import { photoFor, useCatalog } from "../lib/catalog";
 import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
 import { changeMyPassword } from "../lib/sellerAccounts";
+import { scanBarcode } from "../lib/barcode";
+import { reduceStock } from "../lib/bills";
+import { useShopRating } from "../lib/shopRatings";
 import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { formatPrice, parsePrice } from "../lib/price";
@@ -30,6 +34,8 @@ import {
   fetchShopOrders,
   saveListing,
   saveListingPhoto,
+  GST_RATES,
+  stockOf,
   CLOSE_TIMES,
   DEFAULT_CLOSE_AT,
   isShopOpen,
@@ -51,6 +57,7 @@ const TABS = [
 /** /seller - dashboard for an approved partner shop: orders, products, shop settings. */
 export default function SellerScreen() {
   const router = useRouter();
+  const { t } = useLang();
   const loggedIn = useLoggedIn();
   const [shop, setShop] = useState(undefined);
   const [tab, setTab] = useState("orders");
@@ -86,7 +93,7 @@ export default function SellerScreen() {
   else if (shop.status !== "approved") {
     const st = SHOP_STATUS[shop.status] || SHOP_STATUS.pending;
     body = (
-      <Box title={shop.shopName} text={`${st.emoji} ${st.label}.${shop.adminNote ? ` ${shop.adminNote}` : ""} Please contact Kadai Veedhi.`}>
+      <Box title={shop.shopName} text={`${st.emoji} ${t(st.label)}.${shop.adminNote ? ` ${shop.adminNote}` : ""} ${t("Please contact Kadai Veedhi.")}`}>
         <Btn label="Contact Kadai Veedhi" onPress={() => router.push("/contact")} />
       </Box>
     );
@@ -97,12 +104,13 @@ export default function SellerScreen() {
       <>
         <View style={styles.head}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.headSmall}>Seller dashboard</Text>
+            <Text style={styles.headSmall}>{t("Seller dashboard")}</Text>
             <Text style={styles.headTitle}>{shop.shopName}</Text>
             <Text style={styles.headSmall}>📍 {[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
+            <MyRating shopId={shop.id} />
           </View>
           <Pressable nativeID="shop-as-customer" onPress={() => router.push("/")} style={styles.headBtn}>
-            <Text style={styles.headBtnText}>🛒 Shop as customer</Text>
+            <Text style={styles.headBtnText}>🛒 {t("Shop as customer")}</Text>
           </Pressable>
         </View>
         <OpenCloseBar shop={shop} onSaved={setShop} />
@@ -110,8 +118,8 @@ export default function SellerScreen() {
           {TABS.map(([k, l]) => (
             <Pressable key={k} nativeID={`seller-tab-${k}`} onPress={() => setTab(k)} style={[styles.tab, tab === k && styles.tabOn]}>
               <Text style={[styles.tabText, tab === k && { color: "#fff" }]}>
-                {l}
-                {k === "orders" && newCount ? ` (${newCount} new)` : ""}
+                {t(l)}
+                {k === "orders" && newCount ? ` (${t("{n} new", { n: newCount })})` : ""}
               </Text>
             </Pressable>
           ))}
@@ -149,6 +157,7 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numer
  * A new order rings, vibrates and shows a phone notification (lib/orderAlerts.js).
  */
 function useShopOrderFeed(shopId) {
+  const { t } = useLang();
   const [orders, setOrders] = useState(null);
   const [error, setError] = useState("");
   const seen = useRef(null); // ids already known (null until the first load)
@@ -165,8 +174,8 @@ function useShopOrderFeed(shopId) {
           const o = fresh[0];
           if (!pushOnFor("shop"))
             notify(
-            fresh.length > 1 ? `🆕 ${fresh.length} new orders` : `🆕 New order #${o.id.slice(-6).toUpperCase()}`,
-            fresh.length > 1 ? "Open Kadai Veedhi to see them." : `${o.name} · ₹${o.total} · ${o.items.length} ${o.items.length === 1 ? "item" : "items"} · ${o.selectedSlot}`,
+            fresh.length > 1 ? `🆕 ${t("{n} new orders", { n: fresh.length })}` : `🆕 ${t("New order")} #${o.id.slice(-6).toUpperCase()}`,
+            fresh.length > 1 ? t("Open Kadai Veedhi to see them.") : `₹${o.total} · ${t(o.items.length === 1 ? "{n} item" : "{n} items", { n: o.items.length })} · ${o.selectedSlot}`,
           );
         }
       }
@@ -177,6 +186,7 @@ function useShopOrderFeed(shopId) {
       setError(e.message);
       setOrders((o) => o || []);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t changes with the language only
   }, [shopId]);
 
   useEffect(() => {
@@ -196,21 +206,30 @@ function useShopOrderFeed(shopId) {
   return { orders, setOrders, error, load };
 }
 
+/** "⭐ 4.5 (12 ratings)" in the dashboard header. */
+function MyRating({ shopId }) {
+  const { t } = useLang();
+  const r = useShopRating(shopId);
+  if (!r.count) return null;
+  return <Text style={styles.headSmall}>⭐ {r.average} · {t("{n} customer ratings", { n: r.count })}</Text>;
+}
+
 /** First login with the temporary password from Kadai Veedhi: the seller sets their own password. */
 function SetPassword({ shop, onDone }) {
+  const { t } = useLang();
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const submit = async () => {
     setMsg("");
-    if (pw.length < 6) return setMsg("The password must be at least 6 characters.");
-    if (pw !== pw2) return setMsg("The two passwords are not the same.");
+    if (pw.length < 6) return setMsg(t("The password must be at least 6 characters."));
+    if (pw !== pw2) return setMsg(t("The two passwords are not the same."));
     setBusy(true);
     try {
       await changeMyPassword(pw);
       onDone(await updateMyShop({ mustChangePassword: false }));
-      showAlert("Password saved", "From now on, log in with your mobile number and this new password.");
+      showAlert(t("Password saved"), t("From now on, log in with your mobile number and this new password."));
     } catch (e) {
       setMsg(e.message);
     } finally {
@@ -219,10 +238,10 @@ function SetPassword({ shop, onDone }) {
   };
   return (
     <View style={[styles.card, { gap: 10, maxWidth: 460, alignSelf: "center", width: "100%" }]} nativeID="set-password">
-      <Text style={styles.h2}>🔑 Welcome, {shop.ownerName || shop.shopName}!</Text>
-      <Text style={styles.hint}>You logged in with a temporary password. Please set your own password now - only you will know it.</Text>
-      <TextInput nativeID="new-pw" value={pw} onChangeText={setPw} secureTextEntry placeholder="New password (6+ characters)" placeholderTextColor="#9AA096" style={styles.input} />
-      <TextInput nativeID="new-pw2" value={pw2} onChangeText={setPw2} secureTextEntry placeholder="Type it again" placeholderTextColor="#9AA096" style={styles.input} onSubmitEditing={submit} />
+      <Text style={styles.h2}>🔑 {t("Welcome, {name}!", { name: shop.ownerName || shop.shopName })}</Text>
+      <Text style={styles.hint}>{t("You logged in with a temporary password. Please set your own password now - only you will know it.")}</Text>
+      <TextInput nativeID="new-pw" value={pw} onChangeText={setPw} secureTextEntry placeholder={t("New password (6+ characters)")} placeholderTextColor="#9AA096" style={styles.input} />
+      <TextInput nativeID="new-pw2" value={pw2} onChangeText={setPw2} secureTextEntry placeholder={t("Type it again")} placeholderTextColor="#9AA096" style={styles.input} onSubmitEditing={submit} />
       {msg ? <Text style={styles.error}>{msg}</Text> : null}
       <Btn solid busy={busy} nativeID="save-pw" label="✅ Save my password" onPress={submit} />
     </View>
@@ -234,6 +253,7 @@ function SetPassword({ shop, onDone }) {
  * (they arrive even when the app is closed). The shop closes by itself at its closing time (default 8 PM).
  */
 function OpenCloseBar({ shop, onSaved }) {
+  const { t } = useLang();
   const [busy, setBusy] = useState(false);
   const [pushOn, setPushOn] = useState(false);
   const [note, setNote] = useState("");
@@ -241,8 +261,8 @@ function OpenCloseBar({ shop, onSaved }) {
   const open = isShopOpen(shop);
   useEffect(() => {
     setPushOn(pushOnFor("shop"));
-    const t = setInterval(() => tick((n) => n + 1), 60000); // shows "Closed" by itself at closing time
-    return () => clearInterval(t);
+    const timer = setInterval(() => tick((n) => n + 1), 60000); // shows "Closed" by itself at closing time
+    return () => clearInterval(timer);
   }, []);
 
   const turnOnAlerts = async () => {
@@ -261,22 +281,22 @@ function OpenCloseBar({ shop, onSaved }) {
       onSaved(await updateMyShop({ open: true, openUntilMs: openUntilFor(shop.closeAt || DEFAULT_CLOSE_AT) }));
       await turnOnAlerts();
     } catch (e) {
-      showAlert("Could not open the shop", e.message);
+      showAlert(t("Could not open the shop"), e.message);
     } finally {
       setBusy(false);
     }
   };
   const closeShop = () =>
-    showAlert("Close the shop now?", "Customers cannot order until you tap Open shop again.", [
-      { text: "No", style: "cancel" },
+    showAlert(t("Close the shop now?"), t("Customers cannot order until you tap Open shop again."), [
+      { text: t("No"), style: "cancel" },
       {
-        text: "Close",
+        text: t("Close"),
         onPress: async () => {
           setBusy(true);
           try {
             onSaved(await updateMyShop({ open: false, openUntilMs: 0 }));
           } catch (e) {
-            showAlert("Could not close the shop", e.message);
+            showAlert(t("Could not close the shop"), e.message);
           } finally {
             setBusy(false);
           }
@@ -287,15 +307,15 @@ function OpenCloseBar({ shop, onSaved }) {
   return (
     <View style={[styles.openBar, open ? styles.openBarOn : styles.openBarOff]} nativeID="open-bar">
       <View style={{ flex: 1, minWidth: 220, gap: 3 }}>
-        <Text style={styles.openTitle}>{open ? "🟢 Shop is OPEN" : "🔴 Shop is CLOSED"}</Text>
+        <Text style={styles.openTitle}>{open ? `🟢 ${t("Shop is OPEN")}` : `🔴 ${t("Shop is CLOSED")}`}</Text>
         <Text style={styles.openText}>
           {open
-            ? `Taking orders until ${new Date(Number(shop.openUntilMs) || openUntilFor(shop.closeAt)).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })} - it closes by itself, or tap Close shop.`
-            : `Tap Open shop to start taking orders today. It closes by itself at ${timeLabel(shop.closeAt)}.`}
+            ? t("Taking orders until {time} - it closes by itself, or tap Close shop.", { time: new Date(Number(shop.openUntilMs) || openUntilFor(shop.closeAt)).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) })
+            : t("Tap Open shop to start taking orders today. It closes by itself at {time}.", { time: timeLabel(shop.closeAt) })}
         </Text>
         {open ? (
           <Text style={styles.openText}>
-            {pushOn ? "🔔 New-order notifications are ON on this phone - even when the app is closed." : "🔕 Notifications are not on for this phone."}
+            {pushOn ? `🔔 ${t("New-order notifications are ON on this phone - even when the app is closed.")}` : `🔕 ${t("Notifications are not on for this phone.")}`}
           </Text>
         ) : null}
         {note ? <Text style={[styles.openText, { color: COLORS.danger }]}>{note}</Text> : null}
@@ -315,6 +335,7 @@ function OpenCloseBar({ shop, onSaved }) {
 }
 
 function OrdersTab({ shop, feed }) {
+  const { t } = useLang();
   const { orders, setOrders, error, load } = feed;
   const [show, setShow] = useState("Placed");
   const [busy, setBusy] = useState("");
@@ -327,14 +348,21 @@ function OrdersTab({ shop, feed }) {
       try {
         await updateShopOrder(o.path, changes);
         if (changes.status) pushOrderStatus(o.id);
+        // accepted: count stock down for counted items (item ids are "<shop>~<listing>" or "kv~<shop>~<listing>")
+        if (changes.status === "Processing") {
+          const listings = await fetchListings(shop.id, { signedIn: true }).catch(() => []);
+          const counted = new Set(listings.filter((l) => stockOf(l) !== null).map((l) => l.id));
+          const sold = o.items.map((it) => ({ listingId: String(it.id).split("~").pop(), qty: it.qty })).filter((i) => counted.has(i.listingId)).map((i) => ({ ...i, tracked: true }));
+          reduceStock(shop.id, sold).catch(() => {});
+        }
         setOrders((list) => list.map((x) => (x.id === o.id ? { ...x, ...changes } : x)));
       } catch (e) {
-        showAlert("Could not update", e.message);
+        showAlert(t("Could not update"), e.message);
       } finally {
         setBusy("");
       }
     };
-    if (confirmText) showAlert(confirmText, "", [{ text: "No", style: "cancel" }, { text: "Yes", onPress: run }]);
+    if (confirmText) showAlert(t(confirmText), "", [{ text: t("No"), style: "cancel" }, { text: t("Yes"), onPress: run }]);
     else run();
   };
 
@@ -344,7 +372,7 @@ function OrdersTab({ shop, feed }) {
   return (
     <View style={{ gap: 12 }}>
       <View style={styles.rowBetween}>
-        <Text style={styles.h2}>Orders</Text>
+        <Text style={styles.h2}>{t("Orders")}</Text>
         <Btn label="↻ Refresh" onPress={load} />
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -352,12 +380,12 @@ function OrdersTab({ shop, feed }) {
         {FILTERS.map(([k, l]) => (
           <Pressable key={k} onPress={() => setShow(k)} style={[styles.chip, show === k && styles.chipOn]}>
             <Text style={[styles.chipText, show === k && { color: "#fff" }]}>
-              {l} ({k === "all" ? orders.length : count(k)})
+              {t(l)} ({k === "all" ? orders.length : count(k)})
             </Text>
           </Pressable>
         ))}
       </View>
-      {shown.length === 0 ? <Text style={styles.muted}>{orders.length ? "No orders here." : "No orders yet. Add your products so customers can order."}</Text> : null}
+      {shown.length === 0 ? <Text style={styles.muted}>{orders.length ? t("No orders here.") : t("No orders yet. Add your products so customers can order.")}</Text> : null}
       {shown.map((o) => {
         const phone = String(o.phone || "").replace(/\D/g, "").slice(-10);
         const live = o.status !== "Delivered" && o.status !== "Cancelled";
@@ -368,7 +396,7 @@ function OrdersTab({ shop, feed }) {
               <Text style={styles.orderNo}>#{o.id.slice(-6).toUpperCase()}</Text>
               <Text style={styles.muted2}>{when(o.createdAt)}</Text>
             </View>
-            <Text style={styles.status}>{FILTERS.find(([k]) => k === o.status)?.[1] || o.status}{o.cancelledBy === "customer" ? " (by customer)" : ""}</Text>
+            <Text style={styles.status}>{t(FILTERS.find(([k]) => k === o.status)?.[1] || o.status)}{o.cancelledBy === "customer" ? ` (${t("by customer")})` : ""}</Text>
             <Text style={styles.line}>👤 {o.name}   📞 {o.phone}</Text>
             <Text style={styles.line}>📍 {o.address}</Text>
             <Text style={styles.line}>🕒 {o.selectedSlot}   💰 {o.paymentMethod}</Text>
@@ -379,22 +407,22 @@ function OrdersTab({ shop, feed }) {
                 </Text>
               ))}
               <Text style={styles.total}>
-                Total {formatPrice(o.total)} {o.deliveryFee ? `(incl. ${formatPrice(o.deliveryFee)} delivery)` : ""}
+                {t("Total")} {formatPrice(o.total)} {o.deliveryFee ? `(${t("incl. {fee} delivery", { fee: formatPrice(o.deliveryFee) })})` : ""}
               </Text>
             </View>
 
             {o.riderName ? (
               <Text style={styles.line}>
-                🛵 Kadai Veedhi delivery person: {o.riderName} · {o.riderPhone}
+                🛵 {t("Kadai Veedhi delivery person")}: {o.riderName} · {o.riderPhone}
               </Text>
             ) : null}
             {o.mode === "products" ? (
               <Text style={styles.hint}>
-                🚚 Ordered through Kadai Veedhi (all products){o.groupId ? " together with other shops" : ""} - Kadai Veedhi picks up and delivers. Please pack it.
+                🚚 {t(o.groupId ? "Ordered through Kadai Veedhi (all products) together with other shops - Kadai Veedhi picks up and delivers. Please pack it." : "Ordered through Kadai Veedhi (all products) - Kadai Veedhi picks up and delivers. Please pack it.")}
               </Text>
             ) : live ? (
               <>
-                <Text style={styles.label}>Who delivers this order?</Text>
+                <Text style={styles.label}>{t("Who delivers this order?")}</Text>
                 <View style={styles.chips}>
                   {Object.entries(DELIVERY_MODES).map(([k, m]) => (
                     <Pressable
@@ -403,11 +431,11 @@ function OrdersTab({ shop, feed }) {
                       onPress={() => o.deliveryBy !== k && change(o, { deliveryBy: k })}
                       style={[styles.chip, o.deliveryBy === k && styles.chipOn]}
                     >
-                      <Text style={[styles.chipText, o.deliveryBy === k && { color: "#fff" }]}>{k === "self" ? "🛵 " : "🚚 "}{m.label}</Text>
+                      <Text style={[styles.chipText, o.deliveryBy === k && { color: "#fff" }]}>{k === "self" ? "🛵 " : "🚚 "}{t(m.label)}</Text>
                     </Pressable>
                   ))}
                 </View>
-                {pickup ? <Text style={styles.hint}>Kadai Veedhi will send a delivery person to collect this order from your shop.</Text> : null}
+                {pickup ? <Text style={styles.hint}>{t("Kadai Veedhi will send a delivery person to collect this order from your shop.")}</Text> : null}
               </>
             ) : null}
 
@@ -435,6 +463,7 @@ function OrdersTab({ shop, feed }) {
 // ---------------- Products ----------------
 
 function ProductsTab({ shop }) {
+  const { t } = useLang();
   const catalog = useCatalog();
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
@@ -461,23 +490,23 @@ function ProductsTab({ shop }) {
       setList((l) => [...l.filter((x) => x.id !== saved.id), saved].sort((a, b) => String(a.name).localeCompare(String(b.name))));
       return saved;
     } catch (e) {
-      showAlert("Could not save", e.message);
+      showAlert(t("Could not save"), e.message);
       return null;
     } finally {
       setBusy("");
     }
   };
   const remove = (item) =>
-    showAlert(`Remove ${item.name}?`, "Customers will not see it any more.", [
-      { text: "Cancel", style: "cancel" },
+    showAlert(t("Remove {name}?", { name: item.name }), t("Customers will not see it any more."), [
+      { text: t("Cancel"), style: "cancel" },
       {
-        text: "Remove",
+        text: t("Remove"),
         onPress: async () => {
           try {
             await deleteListing(shop.id, item.id);
             setList((l) => l.filter((x) => x.id !== item.id));
           } catch (e) {
-            showAlert("Could not remove", e.message);
+            showAlert(t("Could not remove"), e.message);
           }
         },
       },
@@ -492,23 +521,23 @@ function ProductsTab({ shop }) {
     <View style={{ gap: 12 }}>
       <View style={styles.chips}>
         {[
-          ["mine", `🛍️ My products (${list.length})`],
+          ["mine", `🛍️ ${t("My products")} (${list.length})`],
           ["pick", "＋ Add from our list"],
           ["own", "＋ Add my own item"],
         ].map(([k, l]) => (
           <Pressable key={k} nativeID={`prod-${k}`} onPress={() => setMode(k)} style={[styles.chip, mode === k && styles.chipOn]}>
-            <Text style={[styles.chipText, mode === k && { color: "#fff" }]}>{l}</Text>
+            <Text style={[styles.chipText, mode === k && { color: "#fff" }]}>{t(l)}</Text>
           </Pressable>
         ))}
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {mode !== "own" ? (
-        <TextInput value={q} onChangeText={setQ} placeholder={mode === "pick" ? "Search our list, e.g. toor dal, sakthi" : "Search my products"} placeholderTextColor="#9AA096" style={styles.input} />
+        <TextInput value={q} onChangeText={setQ} placeholder={mode === "pick" ? t("Search our list, e.g. toor dal, sakthi") : t("Search my products")} placeholderTextColor="#9AA096" style={styles.input} />
       ) : null}
 
       {mode === "mine" ? (
         <>
-          {list.length === 0 ? <Text style={styles.muted}>No products yet. Tap &quot;＋ Add from our list&quot; to add products with photos in one tap.</Text> : null}
+          {list.length === 0 ? <Text style={styles.muted}>{t("No products yet. Tap \"＋ Add from our list\" to add products with photos in one tap.")}</Text> : null}
           {mine.map((x) => (
             <ListingRow key={x.id} shopId={shop.id} item={x} busy={busy === x.id} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
           ))}
@@ -525,10 +554,32 @@ function ProductsTab({ shop }) {
 }
 
 function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
+  const { t } = useLang();
   const [price, setPrice] = useState(String(item.price || ""));
   const [mrp, setMrp] = useState(String(item.mrp || ""));
   const [photoBusy, setPhotoBusy] = useState(false);
-  const changed = price !== String(item.price || "") || mrp !== String(item.mrp || "");
+  // stock count / barcode / GST (under "⋯ More")
+  const [more, setMore] = useState(false);
+  const [stockQty, setStockQty] = useState(item.stockQty === "" || item.stockQty == null ? "" : String(item.stockQty));
+  const [barcode, setBarcode] = useState(String(item.barcode || ""));
+  const [gstRate, setGstRate] = useState(String(item.gstRate || ""));
+  const [hsn, setHsn] = useState(String(item.hsn || ""));
+  const stockNow = stockOf(item);
+  const changed =
+    price !== String(item.price || "") ||
+    mrp !== String(item.mrp || "") ||
+    stockQty !== (item.stockQty === "" || item.stockQty == null ? "" : String(item.stockQty)) ||
+    barcode !== String(item.barcode || "") ||
+    gstRate !== String(item.gstRate || "") ||
+    hsn !== String(item.hsn || "");
+  const scan = async () => {
+    try {
+      const code = await scanBarcode({ title: t("Point the camera at the barcode"), close: t("Close") });
+      if (code) setBarcode(code);
+    } catch {
+      showAlert(t("Camera scan not available"), t("This browser cannot scan with the camera. Type the barcode number, or use a barcode scanner gun."));
+    }
+  };
   // the shop's own photo if uploaded, else our catalogue photo, else the emoji
   const photo = useProductPhoto({
     id: item.productId || item.id,
@@ -545,7 +596,7 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
       setPhotoBusy(true);
       onPhoto(await saveListingPhoto(shopId, item, data));
     } catch (e) {
-      showAlert("Could not add the photo", e.message);
+      showAlert(t("Could not add the photo"), e.message);
     } finally {
       setPhotoBusy(false);
     }
@@ -555,7 +606,7 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
     try {
       onPhoto(await saveListingPhoto(shopId, item, null));
     } catch (e) {
-      showAlert("Could not change the photo", e.message);
+      showAlert(t("Could not change the photo"), e.message);
     } finally {
       setPhotoBusy(false);
     }
@@ -568,11 +619,11 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
           {photoBusy ? <ActivityIndicator color={COLORS.green} /> : photo ? <Image source={photo} style={{ width: 52, height: 52, borderRadius: 8 }} /> : <Text style={{ fontSize: 28 }}>{item.emoji || "🛒"}</Text>}
         </View>
         <Pressable nativeID={`photo-${item.id}`} onPress={upload} disabled={photoBusy}>
-          <Text style={styles.photoLink}>📷 {item.imageV ? "Change" : "My photo"}</Text>
+          <Text style={styles.photoLink}>📷 {t(item.imageV ? "Change" : "My photo")}</Text>
         </Pressable>
         {item.imageV ? (
           <Pressable nativeID={`photo-reset-${item.id}`} onPress={useOurs} disabled={photoBusy}>
-            <Text style={styles.photoLink}>{hasOurPhoto ? "Use our photo" : "Remove"}</Text>
+            <Text style={styles.photoLink}>{t(hasOurPhoto ? "Use our photo" : "Remove")}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -580,36 +631,70 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
         <Text style={styles.prodName}>{item.name}</Text>
         <Text style={styles.muted2}>
           {item.unit} · {item.category}
+          {stockNow !== null ? (
+            <Text style={stockNow <= 5 ? { color: COLORS.danger, fontWeight: "800" } : null}> · {t("Stock")}: {stockNow}</Text>
+          ) : null}
         </Text>
         <View style={styles.chips}>
           <View style={styles.priceBox}>
-            <Text style={styles.priceLabel}>Price ₹</Text>
+            <Text style={styles.priceLabel}>{t("Price")} ₹</Text>
             <TextInput value={price} onChangeText={(v) => setPrice(v.replace(/[^\d.]/g, ""))} keyboardType="numeric" style={[styles.priceInput, bad && { borderColor: COLORS.danger }]} />
           </View>
           <View style={styles.priceBox}>
             <Text style={styles.priceLabel}>MRP ₹</Text>
             <TextInput value={mrp} onChangeText={(v) => setMrp(v.replace(/[^\d.]/g, ""))} keyboardType="numeric" placeholder="-" style={styles.priceInput} />
           </View>
-          {changed ? <Btn solid busy={busy} label="💾 Save" onPress={() => !bad && onSave({ ...item, price, mrp })} /> : null}
+          {changed ? <Btn solid busy={busy} label="💾 Save" nativeID={`save-${item.id}`} onPress={() => !bad && onSave({ ...item, price, mrp, stockQty, barcode: barcode.trim(), gstRate, hsn: hsn.trim() })} /> : null}
         </View>
         <View style={styles.chips}>
-          <Toggle label={item.inStock === false ? "Out of stock" : "In stock"} value={item.inStock !== false} onChange={(v) => onSave({ ...item, price: item.price, inStock: v })} />
-          <Toggle label={item.active === false ? "Hidden" : "Shown"} value={item.active !== false} onChange={(v) => onSave({ ...item, active: v })} />
+          <Toggle label={t(item.inStock === false ? "Out of stock" : "In stock")} value={item.inStock !== false} onChange={(v) => onSave({ ...item, price: item.price, inStock: v })} />
+          <Toggle label={t(item.active === false ? "Hidden" : "Shown")} value={item.active !== false} onChange={(v) => onSave({ ...item, active: v })} />
           <Btn danger label="🗑 Remove" onPress={onRemove} />
+          <Pressable nativeID={`more-${item.id}`} onPress={() => setMore(!more)}>
+            <Text style={styles.photoLink}>⋯ {t("Stock, barcode, GST")}</Text>
+          </Pressable>
         </View>
+        {more ? (
+          <View style={styles.moreBox}>
+            <View style={styles.chips}>
+              <View style={styles.priceBox}>
+                <Text style={styles.priceLabel}>{t("Stock")}</Text>
+                <TextInput nativeID={`stock-${item.id}`} value={stockQty} onChangeText={(v) => setStockQty(v.replace(/[^\d]/g, ""))} keyboardType="number-pad" placeholder={t("not counted")} placeholderTextColor="#aaa" style={[styles.priceInput, { width: 110 }]} />
+              </View>
+              <View style={styles.priceBox}>
+                <Text style={styles.priceLabel}>{t("Barcode")}</Text>
+                <TextInput nativeID={`barcode-${item.id}`} value={barcode} onChangeText={setBarcode} keyboardType="number-pad" placeholder="890..." placeholderTextColor="#aaa" style={[styles.priceInput, { width: 150 }]} />
+                <Pressable onPress={scan}>
+                  <Text style={styles.photoLink}>📷</Text>
+                </Pressable>
+              </View>
+            </View>
+            <View style={styles.chips}>
+              <Text style={styles.priceLabel}>GST %</Text>
+              {["", ...GST_RATES].map((r) => (
+                <Pressable key={r || "none"} onPress={() => setGstRate(r)} style={[styles.chipSm, gstRate === r && styles.chipOn]}>
+                  <Text style={[styles.chipSmText, gstRate === r && { color: "#fff" }]}>{r === "" ? t("No GST") : `${r}%`}</Text>
+                </Pressable>
+              ))}
+              {gstRate ? <TextInput value={hsn} onChangeText={setHsn} placeholder="HSN" placeholderTextColor="#aaa" style={[styles.priceInput, { width: 90 }]} maxLength={8} /> : null}
+            </View>
+            <Text style={styles.hint}>{t("Stock: leave empty if you don't count stock. It goes down by itself with every bill and accepted order.")}</Text>
+          </View>
+        ) : null}
       </View>
     </View>
   );
 }
 
 function PickFromCatalog({ catalog, q, added, busy, onAdd }) {
+  const { t } = useLang();
   const results = useMemo(() => {
     const list = q ? catalog.filter((p) => `${p.name} ${p.nameTa || ""} ${p.category}`.toLowerCase().includes(q)) : catalog;
     return list.slice(0, 40);
   }, [catalog, q]);
   return (
     <View style={{ gap: 8 }}>
-      <Text style={styles.hint}>Tap Add - it is added with our price. Then change the price to yours in &quot;My products&quot;.</Text>
+      <Text style={styles.hint}>{t("Tap Add - it is added with our price. Then change the price to yours in \"My products\".")}</Text>
       {results.map((p) => {
         const photo = photoFor(p);
         const has = added.has(p.id);
@@ -622,35 +707,36 @@ function PickFromCatalog({ catalog, q, added, busy, onAdd }) {
                 {p.unit} · {formatPrice(p.price)}
               </Text>
             </View>
-            {has ? <Text style={styles.added}>✓ Added</Text> : <Btn solid busy={busy === p.id} label="＋ Add" nativeID={`pick-${p.id}`} onPress={() => onAdd(p)} />}
+            {has ? <Text style={styles.added}>✓ {t("Added")}</Text> : <Btn solid busy={busy === p.id} label="＋ Add" nativeID={`pick-${p.id}`} onPress={() => onAdd(p)} />}
           </View>
         );
       })}
-      {results.length === 0 ? <Text style={styles.muted}>Not in our list. Use &quot;＋ Add my own item&quot;.</Text> : null}
+      {results.length === 0 ? <Text style={styles.muted}>{t("Not in our list. Use \"＋ Add my own item\".")}</Text> : null}
     </View>
   );
 }
 
 function OwnItemForm({ busy, onSave }) {
+  const { t } = useLang();
   const [f, setF] = useState({ name: "", unit: "", price: "", mrp: "", category: "", emoji: "🛒" });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const submit = () => {
-    if (f.name.trim().length < 2) return showAlert("Name needed", "Type the product name.");
-    if (!(parsePrice(f.price) > 0)) return showAlert("Price needed", "Type the price in rupees.");
-    if (!f.category) return showAlert("Category needed", "Choose a category.");
+    if (f.name.trim().length < 2) return showAlert(t("Name needed"), t("Type the product name."));
+    if (!(parsePrice(f.price) > 0)) return showAlert(t("Price needed"), t("Type the price in rupees."));
+    if (!f.category) return showAlert(t("Category needed"), t("Choose a category."));
     onSave({ ...f, productId: "", inStock: true, active: true });
   };
   return (
     <View style={[styles.card, { gap: 8 }]}>
-      <Text style={styles.h2}>Add my own item</Text>
-      <TextInput nativeID="own-name" value={f.name} onChangeText={set("name")} placeholder="Product name *  e.g. Home-made Murukku" placeholderTextColor="#9AA096" style={styles.input} maxLength={80} />
-      <TextInput value={f.unit} onChangeText={set("unit")} placeholder="Pack size  e.g. 250 g" placeholderTextColor="#9AA096" style={styles.input} maxLength={30} />
+      <Text style={styles.h2}>{t("Add my own item")}</Text>
+      <TextInput nativeID="own-name" value={f.name} onChangeText={set("name")} placeholder={t("Product name *  e.g. Home-made Murukku")} placeholderTextColor="#9AA096" style={styles.input} maxLength={80} />
+      <TextInput value={f.unit} onChangeText={set("unit")} placeholder={t("Pack size  e.g. 250 g")} placeholderTextColor="#9AA096" style={styles.input} maxLength={30} />
       <View style={styles.chips}>
-        <TextInput nativeID="own-price" value={f.price} onChangeText={(v) => set("price")(v.replace(/[^\d.]/g, ""))} placeholder="Price ₹ *" keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
+        <TextInput nativeID="own-price" value={f.price} onChangeText={(v) => set("price")(v.replace(/[^\d.]/g, ""))} placeholder={`${t("Price")} ₹ *`} keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
         <TextInput value={f.mrp} onChangeText={(v) => set("mrp")(v.replace(/[^\d.]/g, ""))} placeholder="MRP ₹" keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
         <TextInput value={f.emoji} onChangeText={set("emoji")} placeholder="Emoji" placeholderTextColor="#9AA096" style={[styles.input, { width: 70 }]} maxLength={4} />
       </View>
-      <SelectBox nativeID="own-category" title="Category" value={f.category} options={CATEGORIES.map((c) => c.name)} onChange={set("category")} placeholder="Category *" />
+      <SelectBox nativeID="own-category" title={t("Category")} value={f.category} options={CATEGORIES.map((c) => c.name)} onChange={set("category")} placeholder={`${t("Category")} *`} />
       <Btn solid busy={busy} label="Save item" nativeID="own-save" onPress={submit} />
     </View>
   );
@@ -659,6 +745,7 @@ function OwnItemForm({ busy, onSave }) {
 // ---------------- Shop settings ----------------
 
 function ShopTab({ shop, onSaved }) {
+  const { t } = useLang();
   const { isWide } = useStoreLayout();
   const [f, setF] = useState(() => ({
     shopName: shop.shopName || "",
@@ -684,9 +771,9 @@ function ShopTab({ shop, onSaved }) {
     try {
       const saved = await updateMyShop(changes);
       onSaved(saved);
-      showAlert("Saved", "Your shop settings are saved.");
+      showAlert(t("Saved"), t("Your shop settings are saved."));
     } catch (e) {
-      showAlert("Could not save", e.message);
+      showAlert(t("Could not save"), e.message);
     } finally {
       setBusy(false);
     }
@@ -694,33 +781,33 @@ function ShopTab({ shop, onSaved }) {
 
   const num = (k, label, hint) => (
     <View style={[{ gap: 4 }, isWide && { flex: 1 }]}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label}>{t(label)}</Text>
       <TextInput value={String(f[k] ?? "")} onChangeText={(v) => set(k)(v.replace(/\D/g, ""))} keyboardType="number-pad" style={styles.input} placeholder="0" placeholderTextColor="#9AA096" />
-      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+      {hint ? <Text style={styles.hint}>{t(hint)}</Text> : null}
     </View>
   );
 
   return (
     <View style={{ gap: 14 }}>
       <View style={[styles.card, { gap: 8 }]} nativeID="shop-details">
-        <Text style={styles.h2}>🏪 Shop details</Text>
-        <Text style={styles.hint}>Shown to customers and printed on your bills. Login ID (mobile): {shop.mobile}</Text>
+        <Text style={styles.h2}>🏪 {t("Shop details")}</Text>
+        <Text style={styles.hint}>{t("Shown to customers and printed on your bills. Login ID (mobile): {mobile}", { mobile: shop.mobile })}</Text>
         <View style={[{ gap: 8 }, isWide && { flexDirection: "row" }]}>
-          <TextInput nativeID="det-shopName" value={f.shopName} onChangeText={set("shopName")} placeholder="Shop name" placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} maxLength={80} />
-          <TextInput value={f.ownerName} onChangeText={set("ownerName")} placeholder="Owner name" placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} maxLength={60} />
+          <TextInput nativeID="det-shopName" value={f.shopName} onChangeText={set("shopName")} placeholder={t("Shop name")} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} maxLength={80} />
+          <TextInput value={f.ownerName} onChangeText={set("ownerName")} placeholder={t("Owner name")} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} maxLength={60} />
         </View>
-        <TextInput value={f.address} onChangeText={set("address")} placeholder="Shop address" placeholderTextColor="#9AA096" style={styles.input} />
+        <TextInput value={f.address} onChangeText={set("address")} placeholder={t("Shop address")} placeholderTextColor="#9AA096" style={styles.input} />
         <View style={[{ gap: 8 }, isWide && { flexDirection: "row" }]}>
-          <TextInput value={f.pincode} onChangeText={(v) => set("pincode")(v.replace(/\D/g, ""))} placeholder="Pincode" keyboardType="number-pad" maxLength={6} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
-          <TextInput value={f.fssai} onChangeText={(v) => set("fssai")(v.replace(/\D/g, ""))} placeholder="FSSAI no. (14 digits)" keyboardType="number-pad" maxLength={14} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
-          <TextInput value={f.gstin} onChangeText={(v) => set("gstin")(v.toUpperCase())} placeholder="GSTIN (optional)" maxLength={15} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
+          <TextInput value={f.pincode} onChangeText={(v) => set("pincode")(v.replace(/\D/g, ""))} placeholder={t("Pincode")} keyboardType="number-pad" maxLength={6} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
+          <TextInput value={f.fssai} onChangeText={(v) => set("fssai")(v.replace(/\D/g, ""))} placeholder={t("FSSAI no. (14 digits)")} keyboardType="number-pad" maxLength={14} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
+          <TextInput value={f.gstin} onChangeText={(v) => set("gstin")(v.toUpperCase())} placeholder={t("GSTIN (optional)")} maxLength={15} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
         </View>
-        <TextInput value={f.about} onChangeText={set("about")} placeholder="About your shop (shown to customers)" placeholderTextColor="#9AA096" style={styles.input} maxLength={300} />
+        <TextInput value={f.about} onChangeText={set("about")} placeholder={t("About your shop (shown to customers)")} placeholderTextColor="#9AA096" style={styles.input} maxLength={300} />
       </View>
 
       <View style={[styles.card, { gap: 8 }]}>
-        <Text style={styles.h2}>🕗 Closing time</Text>
-        <Text style={styles.hint}>After you tap Open shop, the shop closes by itself at this time every day.</Text>
+        <Text style={styles.h2}>🕗 {t("Closing time")}</Text>
+        <Text style={styles.hint}>{t("After you tap Open shop, the shop closes by itself at this time every day.")}</Text>
         <View style={styles.chips}>
           {CLOSE_TIMES.map((tm) => (
             <Pressable key={tm} nativeID={`close-${tm}`} onPress={() => set("closeAt")(tm)} style={[styles.chip, f.closeAt === tm && styles.chipOn]}>
@@ -731,12 +818,12 @@ function ShopTab({ shop, onSaved }) {
       </View>
 
       <View style={[styles.card, { gap: 10 }]}>
-        <Text style={styles.h2}>Delivery</Text>
-        <Text style={styles.label}>Usually, who delivers?</Text>
+        <Text style={styles.h2}>{t("Delivery")}</Text>
+        <Text style={styles.label}>{t("Usually, who delivers?")}</Text>
         <View style={styles.chips}>
           {Object.entries(DELIVERY_MODES).map(([k, m]) => (
             <Pressable key={k} onPress={() => set("defaultDelivery")(k)} style={[styles.chip, f.defaultDelivery === k && styles.chipOn]}>
-              <Text style={[styles.chipText, f.defaultDelivery === k && { color: "#fff" }]}>{k === "self" ? "🛵 " : "🚚 "}{m.label}</Text>
+              <Text style={[styles.chipText, f.defaultDelivery === k && { color: "#fff" }]}>{k === "self" ? "🛵 " : "🚚 "}{t(m.label)}</Text>
             </Pressable>
           ))}
         </View>
@@ -745,13 +832,13 @@ function ShopTab({ shop, onSaved }) {
           {num("freeDeliveryAbove", "Free delivery above ₹", "Empty = never free")}
           {num("minOrder", "Minimum order ₹", "Empty = no minimum")}
         </View>
-        <Text style={styles.label}>Delivery time</Text>
-        <TextInput value={f.deliveryTime} onChangeText={set("deliveryTime")} placeholder="e.g. Same day / 2 hours" placeholderTextColor="#9AA096" style={styles.input} maxLength={40} />
+        <Text style={styles.label}>{t("Delivery time")}</Text>
+        <TextInput value={f.deliveryTime} onChangeText={set("deliveryTime")} placeholder={t("e.g. Same day / 2 hours")} placeholderTextColor="#9AA096" style={styles.input} maxLength={40} />
       </View>
 
       <View style={[styles.card, { gap: 6 }]}>
-        <Text style={styles.h2}>📍 Areas you deliver to</Text>
-        <Text style={styles.hint}>Customers in these areas see your shop. If you choose none, only your own area ({shop.area}) is used.</Text>
+        <Text style={styles.h2}>📍 {t("Areas you deliver to")}</Text>
+        <Text style={styles.hint}>{t("Customers in these areas see your shop. If you choose none, only your own area ({area}) is used.", { area: shop.area })}</Text>
         <DeliveryAreasEditor form={f} set={set} />
       </View>
 
@@ -766,19 +853,21 @@ function ShopTab({ shop, onSaved }) {
 // ---------------- small parts ----------------
 
 function Box({ title, text, children }) {
+  const { t } = useLang();
   return (
     <View style={[styles.card, { alignItems: "center", gap: 8, paddingVertical: 26 }]}>
-      <Text style={styles.h2}>{title}</Text>
-      <Text style={[styles.muted, { marginVertical: 0 }]}>{text}</Text>
+      <Text style={styles.h2}>{t(title)}</Text>
+      <Text style={[styles.muted, { marginVertical: 0 }]}>{t(text)}</Text>
       <View style={styles.chips}>{children}</View>
     </View>
   );
 }
 
 function Btn({ label, onPress, solid, danger, busy, nativeID }) {
+  const { t } = useLang();
   return (
     <Pressable nativeID={nativeID} onPress={onPress} disabled={busy} style={[styles.btn, solid && styles.btnSolid, danger && styles.btnDanger, busy && { opacity: 0.6 }]}>
-      {busy ? <ActivityIndicator size="small" color={solid ? "#fff" : COLORS.green} /> : <Text style={[styles.btnText, solid && { color: "#fff" }, danger && { color: COLORS.danger }]}>{label}</Text>}
+      {busy ? <ActivityIndicator size="small" color={solid ? "#fff" : COLORS.green} /> : <Text style={[styles.btnText, solid && { color: "#fff" }, danger && { color: COLORS.danger }]}>{t(label)}</Text>}
     </Pressable>
   );
 }
@@ -837,6 +926,9 @@ const styles = StyleSheet.create({
   openText: { color: COLORS.text, lineHeight: 19 },
   alertBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, backgroundColor: "#FFF3CD", borderWidth: 1, borderColor: "#F0D78C", borderRadius: 12, padding: 12 },
   alertText: { flex: 1, minWidth: 220, color: COLORS.text, lineHeight: 19 },
+  moreBox: { backgroundColor: COLORS.cream, borderRadius: 10, padding: 10, gap: 8 },
+  chipSm: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: "#fff" },
+  chipSmText: { color: COLORS.text, fontSize: 12, fontWeight: "600" },
   photoLink: { color: COLORS.terracotta, fontWeight: "700", fontSize: 12 },
   toggle: { flexDirection: "row", alignItems: "center", gap: 6 },
   toggleText: { color: COLORS.text, fontSize: 13 },

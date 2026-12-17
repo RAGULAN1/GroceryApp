@@ -1,3 +1,4 @@
+import RateShop from "../../components/store/RateShop";
 import { fetchMyShop } from "../../lib/shops";
 import { orderBill, printBill, shopHeader } from "../../lib/billPrint";
 import { useStoreSettings } from "../../lib/storeSettings";
@@ -380,6 +381,7 @@ export default function AccountScreen() {
                       >
                         <Text style={styles.billText}>🧾 {t("Bill / Save PDF")}</Text>
                       </Pressable>
+                      {order.status === "Delivered" && order.shopId ? <RateShop order={order} customerName={order.name} /> : null}
                       {order.status === "Placed" ? (
                         <Pressable onPress={() => cancelOrder(order)} style={styles.cancelBtn}>
                           <Text style={styles.cancelText}>{t("Cancel order")}</Text>

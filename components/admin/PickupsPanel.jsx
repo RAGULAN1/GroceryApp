@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
-import { pushOrderStatus } from "../../lib/push";
+import { pushOrderStatus, pushRiderAssigned } from "../../lib/push";
+import { fetchStaffList } from "../../lib/staff";
 import { FIREBASE_API_KEY, authFetch } from "../../lib/session";
 import { fetchAllShops } from "../../lib/shops";
 import { saveStoreSettings, useStoreSettings } from "../../lib/storeSettings";
@@ -22,8 +23,9 @@ export function parsePeople(raw) {
 }
 
 /**
- * Admin -> 🚚 Pickups: partner-shop orders that Kadai Veedhi delivers.
- * Assign a delivery person, send them the pickup + drop details on WhatsApp, mark picked up / delivered.
+ * Admin -> 🚚 Deliveries: every order Kadai Veedhi delivers - our own store's orders and partner-shop
+ * pickups. Assign a delivery person (riders with a login see it in their rider screen /rider and get a
+ * notification), or send the details on WhatsApp; mark picked up / delivered.
  */
 export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEditPeople = true }) {
   const settings = useStoreSettings();
@@ -34,16 +36,29 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
   const [local, setLocal] = useState({}); // order name -> changed fields (until the next refresh)
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
+  const [from, setFrom] = useState("all"); // all | store | shops
+  const [riders, setRiders] = useState([]); // staff logins with "🛵 Delivery rider" access
 
   useEffect(() => {
     fetchAllShops()
       .then((list) => setShops(Object.fromEntries(list.map((s) => [s.id, s]))))
       .catch(() => {});
+    fetchStaffList()
+      .then((list) => setRiders(list.filter((s) => s.active && s.perms.includes("delivery"))))
+      .catch(() => {}); // only the owner can list staff
   }, []);
 
+  // our own store's orders + partner orders that Kadai Veedhi picks up
+  const kvDelivers = (o) => !v(o.fields, "shopId") || (v(o.fields, "deliveryBy") || "self") === "kadai";
   const pickups = orders
-    .filter((o) => v(o.fields, "shopId") && (v(o.fields, "deliveryBy") || "self") === "kadai")
+    .filter(kvDelivers)
+    .filter((o) => from === "all" || (from === "store" ? !v(o.fields, "shopId") : !!v(o.fields, "shopId")))
     .map((o) => ({ ...o, f: { ...o.fields, ...(local[o.name] || {}) } }));
+  // riders with the app first, then people without a login (WhatsApp only)
+  const assignable = [
+    ...riders.map((r) => ({ name: r.name, phone: String(r.phone || "").replace(/\D/g, "").slice(-10), uid: r.uid })),
+    ...people.filter((p) => !riders.some((r) => String(r.phone || "").replace(/\D/g, "").endsWith(p.phone))).map((p) => ({ ...p, uid: "" })),
+  ];
   const isOpen = (o) => !["Delivered", "Cancelled"].includes(v(o.f, "status"));
   const shown = pickups.filter((o) =>
     show === "open" ? isOpen(o) : show === "unassigned" ? isOpen(o) && !v(o.f, "riderName") : show === "done" ? !isOpen(o) : true,
@@ -62,6 +77,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error?.message || `Error ${res.status}`);
       setLocal((l) => ({ ...l, [o.name]: { ...(l[o.name] || {}), ...body } }));
       if (fields.status) pushOrderStatus(o.name); // tell the customer
+      if (fields.riderUid) pushRiderAssigned(o.name); // tell the rider
     } catch (e) {
       showAlert("Could not update", e.message);
     } finally {
@@ -95,8 +111,8 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
     return [
       `🚚 Kadai Veedhi pickup - Order #${o.name.split("/").pop().slice(-6).toUpperCase()}`,
       "",
-      `📦 PICK UP from: ${v(f, "shopName")}`,
-      shop ? `${shop.address}, ${shop.area}, ${shop.district}` : "",
+      `📦 PICK UP from: ${v(f, "shopName") || settings.shopName || "Kadai Veedhi store"}`,
+      shop ? `${shop.address}, ${shop.area}, ${shop.district}` : v(f, "shopId") ? "" : settings.address || "",
       shop?.mobile ? `Shop phone: ${shop.mobile}` : "",
       "",
       `🏠 DELIVER to: ${v(f, "name")} - ${v(f, "phone")}`,
@@ -115,20 +131,27 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
   return (
     <View style={{ gap: 12 }}>
       <View style={styles.head}>
-        <Text style={styles.title}>🚚 Pickups from shops</Text>
+        <Text style={styles.title}>🚚 Deliveries</Text>
         <Pressable onPress={onRefresh} style={styles.btn}>
           <Text style={styles.btnText}>↻ Refresh</Text>
         </Pressable>
       </View>
       <Text style={styles.help}>
-        Orders from partner shops that Kadai Veedhi delivers: the shop chose &quot;Kadai Veedhi picks up&quot;, or the customer ordered in &quot;Kadai Veedhi - all products&quot;.
-        Choose a delivery person, send them the details on WhatsApp, then mark Picked up and Delivered.
+        Everything Kadai Veedhi delivers: our own store&apos;s orders, and partner-shop orders we pick up. Choose a delivery person. Riders with a login (📱 -
+        create them in Staff with &quot;🛵 Delivery rider&quot;) see it in their rider screen and get a notification; for others, send the details on WhatsApp.
       </Text>
 
       <View style={styles.card}>
         <Text style={styles.sub}>Delivery people</Text>
         <View style={styles.wrapRow}>
-          {people.length === 0 ? <Text style={styles.muted}>None yet - add your delivery people below.</Text> : null}
+          {riders.map((r) => (
+            <View key={r.uid} style={[styles.person, { backgroundColor: "#E8F1E4" }]}>
+              <Text style={styles.personText}>
+                🛵 {r.name} · {r.phone} · 📱 app
+              </Text>
+            </View>
+          ))}
+          {people.length === 0 && riders.length === 0 ? <Text style={styles.muted}>None yet - add riders in Staff (with the app) or below (WhatsApp only).</Text> : null}
           {people.map((p, i) => (
             <View key={p.phone + i} style={styles.person}>
               <Text style={styles.personText}>
@@ -154,6 +177,15 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
       </View>
 
       <FilterPanel>
+        <FRow label="From:">
+          {[
+            ["all", "All"],
+            ["store", "🏬 Our store"],
+            ["shops", "🏪 Partner shops"],
+          ].map(([k, l]) => (
+            <FChip key={k} label={l} active={from === k} onPress={() => setFrom(k)} />
+          ))}
+        </FRow>
         <FRow label="Show:">
           {[
             ["open", `To do (${pickups.filter(isOpen).length})`],
@@ -166,7 +198,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
         </FRow>
       </FilterPanel>
 
-      {shown.length === 0 ? <Text style={styles.empty}>No pickups here.</Text> : null}
+      {shown.length === 0 ? <Text style={styles.empty}>No deliveries here.</Text> : null}
       {shown.map((o) => {
         const f = o.f;
         const shop = shops[v(f, "shopId")];
@@ -185,7 +217,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
               {v(f, "mode") === "products" ? " · ordered in Kadai Veedhi - all products" : ""}
             </Text>
             <Text style={styles.line}>
-              📦 <Text style={{ fontWeight: "800" }}>Pick up:</Text> {v(f, "shopName")}
+              📦 <Text style={{ fontWeight: "800" }}>Pick up:</Text> {v(f, "shopName") || `🏬 ${settings.shopName || "Kadai Veedhi"} (our store)`}
               {shop ? ` - ${shop.address}, ${shop.area}, ${shop.district} · 📞 ${shop.mobile}` : ""}
             </Text>
             <Text style={styles.line}>
@@ -195,12 +227,19 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
               💰 ₹{v(f, "total")} · {v(f, "paymentMethod")}
             </Text>
             {v(f, "groupId") ? <Text style={styles.group}>🧺 Part of a {v(f, "groupSize")}-shop order (group {v(f, "groupId")}) - deliver all parts together</Text> : null}
-            <Text style={[styles.line, { marginTop: 4 }]}>🛵 Delivery person: {rider ? `${rider} (${riderPhone})` : "not chosen"}</Text>
+            <Text style={[styles.line, { marginTop: 4 }]}>
+              🛵 Delivery person: {rider ? `${rider} (${riderPhone})${v(f, "riderUid") ? " · 📱 sees it in the rider app" : ""}` : "not chosen"}
+            </Text>
 
             {canEdit && status !== "Delivered" && status !== "Cancelled" ? (
               <View style={styles.wrapRow}>
-                {people.map((p) => (
-                  <FChip key={p.phone} label={`🛵 ${p.name}`} active={rider === p.name && riderPhone === p.phone} onPress={() => patch(o, { riderName: p.name, riderPhone: p.phone, assignedAt: new Date().toISOString() })} />
+                {assignable.map((p) => (
+                  <FChip
+                    key={p.uid || p.phone}
+                    label={`🛵 ${p.name}${p.uid ? " 📱" : ""}`}
+                    active={rider === p.name && riderPhone === p.phone}
+                    onPress={() => patch(o, { riderName: p.name, riderPhone: p.phone, riderUid: p.uid, assignedAt: new Date().toISOString() })}
+                  />
                 ))}
               </View>
             ) : null}

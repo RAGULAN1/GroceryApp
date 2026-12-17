@@ -7,6 +7,8 @@ import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import { useLang } from "../lib/i18n";
 import { useMyLocation } from "../lib/location";
+import { useShopRating } from "../lib/shopRatings";
+import Stars from "../components/store/Stars";
 import { DELIVERY_MODES, isShopOpen, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
 
 /** /shop?id=<shopId> - one partner shop and its products. */
@@ -19,6 +21,7 @@ export default function ShopScreen() {
   const [items, setItems] = useState([]);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
+  const rating = useShopRating(shop?.id);
 
   useEffect(() => {
     if (!id) return;
@@ -72,6 +75,12 @@ export default function ShopScreen() {
             {Number(shop.minOrder) > 0 ? `  ·  ${t("Min order")} ₹${Number(shop.minOrder)}` : ""}
           </Text>
           <Text style={styles.headLine}>{shop.defaultDelivery === "kadai" ? `🚚 ${t("Delivered by Kadai Veedhi")}` : `🛵 ${t(DELIVERY_MODES.self.short)}`}</Text>
+          {rating.count ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 }} nativeID="shop-rating">
+              <Text style={{ color: "#fff", fontWeight: "800" }}>{rating.average}</Text>
+              <Stars value={rating.average} count={rating.count} size={15} />
+            </View>
+          ) : null}
           {shop.about ? <Text style={styles.about}>{shop.about}</Text> : null}
         </View>
         {closed ? <Text style={styles.warn}>🔒 {t("This shop is closed now. You can look, but orders are not taken.")}</Text> : null}
@@ -99,6 +108,23 @@ export default function ShopScreen() {
             <ProductGrid products={shown} />
           </View>
         )}
+        {rating.list.some((r) => r.comment) ? (
+          <View style={styles.reviews} nativeID="shop-reviews">
+            <Text style={styles.h2}>{t("What customers say")}</Text>
+            {rating.list
+              .filter((r) => r.comment)
+              .slice(0, 10)
+              .map((r) => (
+                <View key={r.id} style={styles.review}>
+                  <Stars value={r.stars} size={13} />
+                  <Text style={styles.reviewText}>{r.comment}</Text>
+                  <Text style={styles.reviewBy}>
+                    - {r.name || t("Customer")}, {new Date(r.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                  </Text>
+                </View>
+              ))}
+          </View>
+        ) : null}
       </>
     );
   }
@@ -127,4 +153,8 @@ const styles = StyleSheet.create({
   muted: { color: COLORS.muted, textAlign: "center", marginVertical: 10 },
   btn: { backgroundColor: COLORS.terracotta, borderRadius: 10, paddingVertical: 11, paddingHorizontal: 18, marginTop: 12 },
   btnText: { color: "#fff", fontWeight: "800" },
+  reviews: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 14, gap: 10, marginTop: 8 },
+  review: { gap: 3, borderTopWidth: 1, borderTopColor: "#F0ECE2", paddingTop: 8 },
+  reviewText: { color: COLORS.text, lineHeight: 20 },
+  reviewBy: { color: COLORS.muted, fontSize: 12 },
 });

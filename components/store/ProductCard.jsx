@@ -31,6 +31,7 @@ export function toCartItem(product) {
     image: product.image,
     ...(product.productId ? { productId: product.productId, variant: product.variant } : {}),
     ...(product.shopId ? { shopId: product.shopId, shopName: product.shopName, via: product.via } : {}),
+    ...(product.gstRate ? { gstRate: product.gstRate, hsn: product.hsn } : {}),
   };
 }
 

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
-import { ROLE_PRESETS, STAFF_ACTIONS, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
+import { makeTempPassword } from "../../lib/sellerAccounts";
+import { resetLoginPassword } from "../../lib/push";
+import { ROLE_PRESETS, STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -50,7 +52,9 @@ export default function StaffManager() {
   const save = async () => {
     const e = editing;
     if (!e.name.trim()) return showAlert("Name needed", "Please type the staff member's name.");
-    if (!e.email.trim() || !e.email.includes("@")) return showAlert("Email needed", "Please type a valid email - they use it to log in.");
+    const mob = String(e.phone || "").replace(/\D/g, "").slice(-10);
+    if (isNew && !e.email.trim() && !/^[6-9]\d{9}$/.test(mob)) return showAlert("Login needed", "Type an email, or a 10-digit mobile number - they log in with it.");
+    if (e.email.trim() && !e.email.includes("@")) return showAlert("Email", "That email address is not valid.");
     if (isNew && (e.password || "").length < 6) return showAlert("Password", "Password must be at least 6 characters.");
     if (!e.perms.some((k) => STAFF_PERMS.some((p) => p.key === k))) return showAlert("Choose access", "Tick at least one tab this person can use.");
     setBusy("save");
@@ -59,7 +63,7 @@ export default function StaffManager() {
         await createStaff(e);
         showAlert(
           "Staff login created ✓",
-          `${e.name} can now log in at kadaiveedhistore.com/login-screen\n\nEmail: ${e.email.trim()}\nPassword: the one you typed\n\nPlease give them the password privately.`,
+          `${e.name} can now log in at kadaiveedhistore.com/signin\n\nLogin: ${e.email.trim() || mob}\nPassword: the one you typed\n\nPlease give them the password privately.`,
         );
       } else {
         await saveStaff(e);
@@ -103,6 +107,25 @@ export default function StaffManager() {
       },
     ]);
 
+  // no email (e.g. riders): the owner sets a new temporary password and gives it to them
+  const [tempPw, setTempPw] = useState("");
+  const newTempPassword = (s) =>
+    showAlert("New temporary password?", `${s.name}'s old password stops working.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Set new password",
+        onPress: async () => {
+          try {
+            const pw = makeTempPassword();
+            await resetLoginPassword(s.uid, pw);
+            setTempPw(pw);
+          } catch (err) {
+            showAlert("Could not reset", err.message);
+          }
+        },
+      },
+    ]);
+
   const remove = (s) =>
     showAlert("Remove staff", `Remove ${s.name}? They will not be able to open Admin any more.`, [
       { text: "Cancel", style: "cancel" },
@@ -133,7 +156,7 @@ export default function StaffManager() {
         <View style={styles.card}>
           <Label>Name *</Label>
           <TextInput style={styles.input} value={editing.name} onChangeText={(v) => change("name", v)} placeholder="e.g. Murugan" placeholderTextColor="#aaa" />
-          <Label>Login email *</Label>
+          <Label>Login email (or leave empty - the mobile number below becomes the login)</Label>
           <TextInput
             style={[styles.input, !isNew && styles.inputLocked]}
             value={editing.email}
@@ -230,9 +253,15 @@ export default function StaffManager() {
         </View>
         {!isNew ? (
           <View style={styles.btnRow}>
-            <Pressable style={styles.editBtn} onPress={() => resetPassword(editing)}>
-              <Text style={styles.editText}>🔑 Send password reset email</Text>
+            {!String(editing.email).endsWith(`@${STAFF_EMAIL_DOMAIN}`) ? (
+              <Pressable style={styles.editBtn} onPress={() => resetPassword(editing)}>
+                <Text style={styles.editText}>✉️ Send password reset email</Text>
+              </Pressable>
+            ) : null}
+            <Pressable nativeID="staff-newpw" style={styles.editBtn} onPress={() => newTempPassword(editing)}>
+              <Text style={styles.editText}>🔑 New temporary password</Text>
             </Pressable>
+            {tempPw ? <Text style={{ fontWeight: "800", color: "#1A2E1A", alignSelf: "center" }}>New password: {tempPw} (give it to them now)</Text> : null}
             <Pressable style={styles.delBtn} onPress={() => remove(editing)}>
               <Text style={styles.delText}>🗑 Remove</Text>
             </Pressable>
@@ -248,8 +277,8 @@ export default function StaffManager() {
     <View style={styles.wrap}>
       <Text style={styles.title}>🧑‍💼 Staff logins</Text>
       <Text style={styles.sub}>
-        Create logins for workers and office staff. Each person logs in on the normal login page with their own email and password,
-        and sees only the Admin tabs you tick.
+        Create logins for workers, office staff and delivery riders. Each person logs in at kadaiveedhistore.com/signin with their email (or
+        mobile number) and password, and sees only the Admin tabs you tick. Riders (only &quot;🛵 Delivery rider&quot; ticked) get the rider screen.
       </Text>
       <Pressable style={styles.createBtn} onPress={() => setEditing({ ...EMPTY, perms: [...EMPTY.perms] })}>
         <Text style={styles.createText}>➕ Create staff login</Text>

@@ -64,6 +64,7 @@ export function CartProvider({ children }) {
     ...(product.comboItems ? { comboItems: product.comboItems } : {}),
     // marketplace: which shop sells it (none = Kadai Veedhi's own shop)
     ...(isPartnerShop(product.shopId) ? { shopId: product.shopId, shopName: product.shopName || "", via: product.via === "products" ? "products" : "shop" } : {}),
+    ...(product.gstRate ? { gstRate: product.gstRate, hsn: product.hsn || "" } : {}),
     qty,
   });
 
