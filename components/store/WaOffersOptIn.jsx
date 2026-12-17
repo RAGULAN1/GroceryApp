@@ -4,14 +4,14 @@ import { COLORS } from "../../constants/store";
 import { useLang } from "../../lib/i18n";
 import { getWaOffers, setWaOffers } from "../../lib/waOffers";
 
-/** "☐ Send me offers on WhatsApp" - the customer's own choice (off unless they tick it). */
+/** "☐ Send me offers on WhatsApp" - on by default; the customer can untick it. */
 export default function WaOffersOptIn({ style }) {
   const { t } = useLang();
   const [on, setOn] = useState(null);
   useEffect(() => {
     getWaOffers()
       .then(setOn)
-      .catch(() => setOn(false));
+      .catch(() => setOn(true));
   }, []);
   if (on === null) return null;
   const toggle = () => setWaOffers(!on).then(setOn).catch(() => {});
