@@ -36,6 +36,9 @@ import { orderCopyText, whatsappLink } from "../lib/orderText";
 import { billText, orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
 import { reduceKvStock } from "../lib/kvStock";
+import { CREDIT_METHOD, addEntry } from "../lib/credit";
+import CreditPanel from "../components/admin/CreditPanel";
+import DailyPrices from "../components/admin/DailyPrices";
 import { useStoreSettings } from "../lib/storeSettings";
 import { SITE_URL } from "../constants/store";
 import { Image } from "expo-image";
@@ -61,6 +64,7 @@ export default function AdminScreen() {
   const router = useRouter();
   const [orders, setOrders] = useState([]);
   const [openUser, setOpenUser] = useState(""); // customer whose order history is open
+  const [pricesMode, setPricesMode] = useState("all"); // Prices tab: "daily" (⚡ Today's prices) or "all"
   const storeSettings = useStoreSettings(); // shop details for bills
   const [adminProducts, setAdminProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -332,7 +336,9 @@ export default function AdminScreen() {
       // accepting one of our own orders counts its products' stock down (once - "stockCounted")
       const ord = orders.find((o) => o.name === orderPath);
       const countStock = newStatus === "Processing" && ord && !ord.fields?.shopId?.stringValue && !ord.fields?.stockCounted?.booleanValue;
-      const fields = { status: { stringValue: newStatus }, ...(countStock ? { stockCounted: { booleanValue: true } } : {}) };
+      // accepting a "Credit book" order adds it to the family's credit book (once - "creditRecorded")
+      const addCredit = newStatus === "Processing" && ord && ord.fields?.paymentMethod?.stringValue === CREDIT_METHOD && !ord.fields?.creditRecorded?.booleanValue;
+      const fields = { status: { stringValue: newStatus }, ...(countStock ? { stockCounted: { booleanValue: true } } : {}), ...(addCredit ? { creditRecorded: { booleanValue: true } } : {}) };
       const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
       const res = await authFetch(
         `https://firestore.googleapis.com/v1/${orderPath}?${mask}&key=${FIREBASE_API_KEY}`,
@@ -342,6 +348,9 @@ export default function AdminScreen() {
           body: JSON.stringify({ fields }),
         }
       );
+      if (res.ok && addCredit) {
+        await addEntry(ord.fields.userId.stringValue, { type: "purchase", amount: parseInt(ord.fields?.total?.integerValue) || 0, orderId: orderPath.split("/").pop() }).catch((e) => showAlert("Credit book", `Could not add to the credit book: ${e.message}`));
+      }
       if (res.ok && countStock) {
         let items = [];
         try { items = JSON.parse(ord.fields?.items?.stringValue || "[]"); } catch {}
@@ -766,6 +775,7 @@ export default function AdminScreen() {
     { key: "report", emoji: "📈", label: "Report" },
     // partner-shop orders Kadai Veedhi delivers (staff with the Orders tab see it too)
     { key: "pickups", emoji: "🚚", label: "Deliveries", perm: "orders" },
+    { key: "credit", emoji: "📒", label: "Credit", ownerOnly: true },
     { key: "shops", emoji: "🏪", label: "Shops", ownerOnly: true },
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
@@ -1946,7 +1956,24 @@ export default function AdminScreen() {
           {adminInfo && canSee(activeTab) && activeTab === "dashboard" && renderDashboard()}
           {canSee(activeTab) && activeTab === "orders" && renderOrders()}
           {canSee(activeTab) && activeTab === "products" && renderProducts()}
-          {canSee(activeTab) && activeTab === "prices" && <PriceEditor products={allProducts} onSaved={fetchAdminProducts} readOnly={!canEdit} />}
+          {canSee(activeTab) && activeTab === "prices" && (
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+                {[["daily", "⚡ Today's prices"], ["all", "💰 All prices"]].map(([k, l]) => (
+                  <TouchableOpacity key={k} nativeID={`prices-${k}`} onPress={() => setPricesMode(k)} style={{ borderWidth: 1, borderColor: "#1A2E1A", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: pricesMode === k ? "#1A2E1A" : "#fff" }}>
+                    <Text style={{ fontWeight: "800", color: pricesMode === k ? "#fff" : "#1A2E1A" }}>{l}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {pricesMode === "daily" ? (
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  <DailyPrices products={everyProduct} onSaved={fetchAdminProducts} readOnly={!canEdit} />
+                </ScrollView>
+              ) : (
+                <PriceEditor products={allProducts} onSaved={fetchAdminProducts} readOnly={!canEdit} />
+              )}
+            </View>
+          )}
           {canSee(activeTab) && activeTab === "combos" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {isOwner ? <NotifyPanel /> : null}
@@ -1964,6 +1991,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "pickups" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <PickupsPanel orders={orders} onRefresh={fetchOrders} canEdit={isOwner || canEdit} canEditPeople={isOwner} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "credit" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <CreditPanel customers={customers} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "shops" && (

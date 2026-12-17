@@ -121,9 +121,9 @@ Build the three quick wins first, then the core features, then the bigger featur
 
 ### Phase 1: Quick wins for the first version
 
-- [ ] Credit book with automatic WhatsApp reminders in Tamil and a UPI payment link on the due date
-- [ ] One-screen daily price update for vegetables, eggs and oil
-- [ ] Monthly list reminder that lets the customer reorder with one tap on their usual date
+- [x] Credit book with automatic WhatsApp reminders in Tamil and a UPI payment link on the due date
+- [x] One-screen daily price update for vegetables, eggs and oil
+- [x] Monthly list reminder that lets the customer reorder with one tap on their usual date
 
 ### Phase 2: Core features that set you apart
 
@@ -193,7 +193,7 @@ These tasks were always free: daily price update, loose items by weight, offline
 - [x] Host the website on the free .web.app address
 - [ ] Add wa.me WhatsApp links for credit reminders and distributor orders
 - [x] Add UPI links and QR codes with a “mark as paid” button
-- [ ] Set up Firebase push notifications for monthly list reminders
+- [x] Set up Firebase push notifications for monthly list reminders
 - [ ] Add Tamil voice input using the phone’s speech-to-text
 - [ ] Create the shop’s free Google Business Profile
 - [ ] Buy the domain and Play Store account once the first shops pay

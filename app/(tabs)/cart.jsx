@@ -1,3 +1,4 @@
+import { SaveAsMonthlyList } from "../../components/store/MonthlyList";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -76,6 +77,9 @@ export default function CartScreen() {
       ) : (
         <Text style={styles.note}>{t("Choose your delivery slot on the next step.")}</Text>
       )}
+      <View style={{ marginTop: 12 }}>
+        <SaveAsMonthlyList items={cartItems} />
+      </View>
     </View>
   );
 

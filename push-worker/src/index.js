@@ -16,6 +16,10 @@ import { sendPush } from "./webpush.js";
 const MAX_PUSHES = 40; // Cloudflare free plan: 50 outgoing requests per call
 
 export default {
+  // free daily timer (wrangler.toml [triggers]): monthly-list reminders, a few each run
+  async scheduled(event, env) {
+    await monthlyReminders(env).catch(() => {});
+  },
   async fetch(request, env) {
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -36,6 +40,7 @@ export default {
       if (path === "/test") return reply(await testPush(ctx, body));
       if (path === "/rider-assigned") return reply(await riderAssigned(ctx, body));
       if (path === "/reset-password") return reply(await resetPassword(ctx, body));
+      if (path === "/monthly-reminder") return reply(await saveMonthlyReminder(ctx, body));
       return reply({ error: "Unknown request" }, 404);
     } catch (e) {
       return reply({ error: String(e?.message || e) }, e?.status || 500);
@@ -318,4 +323,42 @@ async function resetPassword(ctx, { uid, password }) {
   });
   if (!res.ok) throw fail(`Google refused the password change (${res.status}).`, 502);
   return { ok: true };
+}
+
+// ---------- monthly list reminders (PLAN.md Phase 1) ----------
+// KV "r:<day>:<uid>" = remind on that day of the month; "rd:<uid>" = the customer's current day.
+
+async function saveMonthlyReminder(ctx, { day }) {
+  const d = Math.round(Number(day));
+  if (!(d >= 1 && d <= 28)) throw fail("day must be 1-28");
+  const old = await ctx.env.SUBS.get(`rd:${ctx.user.uid}`);
+  if (old && old !== String(d)) await ctx.env.SUBS.delete(`r:${old}:${ctx.user.uid}`);
+  await ctx.env.SUBS.put(`r:${d}:${ctx.user.uid}`, "1");
+  await ctx.env.SUBS.put(`rd:${ctx.user.uid}`, String(d));
+  return { ok: true, day: d };
+}
+
+/** Runs from the daily timer: reminds today's customers (India date), up to 35 per run. */
+async function monthlyReminders(env) {
+  const india = new Date(Date.now() + 5.5 * 3600 * 1000);
+  const day = india.getUTCDate();
+  const date = india.toISOString().slice(0, 10);
+  const list = await env.SUBS.list({ prefix: `r:${day}:`, limit: 200 });
+  let pushes = 0;
+  for (const k of list.keys) {
+    if (pushes >= 35) break; // stay inside the free plan's limit; the next run continues
+    const uid = k.name.split(":")[2];
+    if (await env.SUBS.get(`rs:${date}:${uid}`)) continue;
+    await env.SUBS.put(`rs:${date}:${uid}`, "1", { expirationTtl: 3 * 86400 });
+    const { subs } = await subsOf(env, `s:customer:${uid}:`, 3);
+    if (!subs.length) continue;
+    pushes += subs.length;
+    await pushAll(env, subs, {
+      title: "📝 மாதப் பட்டியல் / Monthly list",
+      body: "உங்கள் மாதாந்திர மளிகைப் பட்டியலை ஆர்டர் செய்யும் நாள் இன்று. Tap to order your monthly list in one go.",
+      url: "/login?list=1",
+      tag: "monthly-list",
+    });
+  }
+  return pushes;
 }

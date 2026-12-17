@@ -57,6 +57,10 @@ service cloud.firestore {
       allow create: if signedIn()
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.status == 'Placed'
+                    // "Credit book" only for families the owner approved
+                    && (request.resource.data.get('paymentMethod', '') != 'Credit book'
+                        || (exists(/databases/$(database)/documents/credit/$(request.auth.uid))
+                            && get(/databases/$(database)/documents/credit/$(request.auth.uid)).data.active == true))
                     // an order for a partner shop only while that shop is approved and open
                     && (!('shopId' in request.resource.data)
                         || (exists(/databases/$(database)/documents/shops/$(request.resource.data.shopId))
@@ -262,6 +266,23 @@ service cloud.firestore {
                     && get(/databases/$(database)/documents/orders/$(orderId)).data.status == 'Delivered'
                     && get(/databases/$(database)/documents/orders/$(orderId)).data.get('shopId', '') == request.resource.data.shopId;
       allow delete: if isAdmin();
+    }
+
+    // Credit book (khata): only the owner opens books and records purchases / payments;
+    // each customer can read their own book and its entries.
+    match /credit/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow write: if isAdmin();
+      match /entries/{entryId} {
+        allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+        allow write: if isAdmin();
+      }
+    }
+
+    // A customer's saved lists (e.g. the monthly list): only that customer; the owner may read.
+    match /users/{uid}/lists/{listId} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read: if isAdmin();
     }
 
     // Everything else is closed.

@@ -1,3 +1,4 @@
+import { MonthlyListBanner } from "../../components/store/MonthlyList";
 import { useRouter } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import CategoryRow from "../../components/store/CategoryRow";
@@ -144,6 +145,7 @@ export default function HomeScreen() {
         <SectionHeader title={t("🛍️ Start shopping")} subtitle={t("Choose your area, then shop by shop or from Kadai Veedhi")} />
         <View style={{ gap: 10 }}>
           <LocationBar />
+          <MonthlyListBanner />
           <StartShopping />
         </View>
       </View>

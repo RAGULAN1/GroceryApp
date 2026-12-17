@@ -54,6 +54,8 @@ Disallow: /login-screen
 Disallow: /search
 Disallow: /order-confirmed
 Disallow: /seller
+Disallow: /pay
+Disallow: /rider
 Disallow: /shop?
 
 Sitemap: ${SITE_URL}/sitemap.xml

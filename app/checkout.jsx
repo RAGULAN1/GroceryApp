@@ -19,6 +19,7 @@ import SelectBox from "../components/store/SelectBox";
 import { partsOf, useOrderShop } from "../lib/orderShop";
 import { deliveryDays, shortDate, ymd } from "../lib/deliveryDay";
 import { isUpiOrder, validUpiId } from "../lib/upi";
+import { CREDIT_METHOD, fetchBook } from "../lib/credit";
 import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
 import { useMyLocation } from "../lib/location";
@@ -86,7 +87,22 @@ export default function CheckoutScreen() {
   const pickupPlace = orderShop.partner && orderShop.shop
     ? { name: orderShop.shop.shopName, address: [orderShop.shop.address, orderShop.shop.area, orderShop.shop.district].filter(Boolean).join(", "), phone: orderShop.shop.mobile }
     : { name: settings.shopName || "Kadai Veedhi", address: settings.address, phone: settings.phone };
-  const paymentMethods = paymentMethodsOf(settings);
+  // 📒 Credit book (pay later): only for families the owner approved, Kadai Veedhi's own orders, within the limit
+  const [book, setBook] = useState(null);
+  useEffect(() => {
+    AsyncStorage.getItem("kadai_user")
+      .then((raw) => JSON.parse(raw || "{}").uid)
+      .then((uid) => (uid ? fetchBook(uid) : null))
+      .then(setBook)
+      .catch(() => setBook(null));
+  }, []);
+  const creditRoom = book?.active ? book.limit - book.balance : 0;
+  const paymentMethods = [
+    ...paymentMethodsOf(settings),
+    ...(book?.active && !orderShop.partner && !orderShop.mixed
+      ? [{ id: CREDIT_METHOD, label: "Credit book (pay later)", icon: "📒", note: `${t("Balance")} ₹${book.balance} · ${t("Limit")} ₹${book.limit}` }]
+      : []),
+  ];
   const [chosenPayment, setPaymentMethod] = useState("");
   // The chosen method, or the first one the shop accepts.
   const paymentMethod = paymentMethods.some((m) => m.id === chosenPayment) ? chosenPayment : paymentMethods[0].id;
@@ -256,6 +272,10 @@ export default function CheckoutScreen() {
         { text: t("Continue without pin"), style: "cancel" },
         { text: t("🗺️ Add pin"), onPress: () => setShowMap(true) },
       ]);
+      return;
+    }
+    if (paymentMethod === CREDIT_METHOD && total > creditRoom) {
+      showAlert(t("Credit limit"), t("This order is more than your credit limit allows (₹{room} left). Please choose another payment.", { room: Math.max(0, creditRoom) }));
       return;
     }
     if (orderShop.loading) {

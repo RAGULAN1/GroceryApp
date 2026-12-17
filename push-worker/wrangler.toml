@@ -5,6 +5,10 @@ name = "kadai-push"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
+# Free daily timer for monthly-list reminders: every 10 min, 03:00-05:50 UTC (8:30-11:20 AM India)
+[triggers]
+crons = ["*/10 3-5 * * *"]
+
 [vars]
 VAPID_PUBLIC = "BGE6osxtQawUqB9pp-8D-R1s2digoKGpPwNAdx65jVEOx7vufqW51Ya7ZvqTLmKUGhyqek1DSR_DlxOupvYP3zU"
 FIREBASE_API_KEY = "AIzaSyAsJs5DYiCone1Nvo4mDem9mWvt-3ZZZLQ"
