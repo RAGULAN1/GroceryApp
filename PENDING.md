@@ -41,6 +41,7 @@ Other:
 - [ ] Play Store app: ₹2,100 one-time Google developer fee (the website already installs as an app for free)
 - [ ] SMS OTP login: needs the paid Firebase plan (now: password login or Continue with Google)
 - [ ] Online payment gateway: on hold (now: cash, UPI link/QR, credit book)
+- [ ] Split payment (owner's request, 18 Dec 2026): when Kadai Veedhi delivers a shop's order, one payment splits by itself - products amount to the shop's bank, delivery charge to Kadai Veedhi (e.g. ₹550 = ₹500 shop + ₹50 Kadai Veedhi). Needs a gateway with split/route (Razorpay Route or Cashfree Easy Split): about 2% per online payment plus a possible split fee, business KYC for Kadai Veedhi and each shop, and a small server program. When the shop's own boy delivers, the whole amount goes to the shop.
 
 ## 5. Small things to know
 
