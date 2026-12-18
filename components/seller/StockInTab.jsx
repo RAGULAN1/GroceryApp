@@ -1,0 +1,236 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { COLORS } from "../../constants/store";
+import { useLang } from "../../lib/i18n";
+import { showAlert } from "../../lib/alert";
+import { addStock } from "../../lib/bills";
+import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
+import { ensureCodes, findByCode, linkBarcode, showCode } from "../../lib/productCodes";
+import { fetchListings, stockOf } from "../../lib/shops";
+
+const looksLikeBarcode = (v) => /^\d{6,14}$/.test(String(v || "").trim());
+
+/**
+ * Shop app -> Billing -> 📦 Add stock: when new stock comes in, scan the packet's barcode (camera or
+ * scanner gun) or type the product code (#MA01) / name, type how many came, and add them to the stock.
+ * A barcode not known yet can be linked to a product once - after that every scan finds it.
+ */
+export default function StockInTab({ shop }) {
+  const { t } = useLang();
+  const [list, setList] = useState(null);
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState(null); // the product to add stock to
+  const [newCode, setNewCode] = useState(""); // a barcode no product has yet
+  const [linkQ, setLinkQ] = useState("");
+  const [qty, setQty] = useState("1");
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState([]); // added in this visit
+  const searchRef = useRef(null);
+
+  useEffect(() => {
+    fetchListings(shop.id, { signedIn: true })
+      .then((l) => ensureCodes(shop.id, l))
+      .then(setList)
+      .catch((e) => {
+        setList([]);
+        showAlert(t("Could not load"), e.message);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per shop
+  }, [shop.id]);
+
+  const sq = q.trim().toLowerCase();
+  const matches = useMemo(
+    () => (sq && !looksLikeBarcode(sq) ? (list || []).filter((p) => `${p.name} ${p.nameTa || ""} ${p.code || ""}`.toLowerCase().includes(sq.replace(/^#/, ""))).slice(0, 8) : []),
+    [list, sq],
+  );
+  const lq = linkQ.trim().toLowerCase();
+  const linkMatches = useMemo(() => (lq ? (list || []).filter((p) => `${p.name} ${p.nameTa || ""} ${p.code || ""}`.toLowerCase().includes(lq.replace(/^#/, ""))).slice(0, 8) : []), [list, lq]);
+
+  const choose = (p) => {
+    setPicked(p);
+    setNewCode("");
+    setQ("");
+    setQty("1");
+  };
+  /** barcode / code typed, scanned or from the scanner gun */
+  const lookup = (text) => {
+    const v = String(text || "").trim();
+    if (!v) return;
+    const p = findByCode(list, v);
+    if (p) return choose(p);
+    if (looksLikeBarcode(v)) {
+      setPicked(null);
+      setNewCode(v);
+      setLinkQ("");
+      setQ("");
+      return;
+    }
+    if (matches.length === 1) choose(matches[0]);
+  };
+  const scan = async () => {
+    try {
+      const code = await scanBarcode({ title: t("Point the camera at the barcode"), close: t("Close") });
+      if (code) lookup(code);
+    } catch {
+      showAlert(t("Camera scan not available"), t("This browser cannot scan with the camera. Type the barcode number, or use a barcode scanner gun."));
+    }
+  };
+  const link = async (p) => {
+    setBusy(true);
+    try {
+      await linkBarcode(shop.id, p.id, newCode);
+      const updated = { ...p, barcode: newCode };
+      setList((l) => l.map((x) => (x.id === p.id ? updated : x)));
+      choose(updated);
+    } catch (e) {
+      showAlert(t("Could not save"), e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    const n = Number(qty);
+    if (!(n > 0)) return showAlert(t("How many?"), t("Type how many came in."));
+    setBusy(true);
+    try {
+      const now = await addStock(shop.id, picked.id, n);
+      setList((l) => l.map((x) => (x.id === picked.id ? { ...x, stockQty: now } : x)));
+      setLog((g) => [{ id: `${picked.id}-${Date.now()}`, name: picked.name, code: picked.code, qty: n, now }, ...g].slice(0, 30));
+      setPicked(null);
+      setQty("1");
+      searchRef.current?.focus?.();
+    } catch (e) {
+      showAlert(t("Could not save"), e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (list === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 30 }} />;
+  const stockNow = picked ? stockOf(picked) : null;
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={styles.card}>
+        <Text style={styles.h2}>📦 {t("Add stock")}</Text>
+        <Text style={styles.muted}>{t("Scan the barcode on the packet, or type the product code (#MA01) or name.")}</Text>
+        <View style={styles.row}>
+          <TextInput
+            ref={searchRef}
+            nativeID="stock-search"
+            value={q}
+            onChangeText={setQ}
+            onSubmitEditing={() => lookup(q)}
+            placeholder={t("Barcode, code (#MA01) or name")}
+            placeholderTextColor="#9AA096"
+            autoCapitalize="characters"
+            style={[styles.input, { flex: 1 }]}
+          />
+          {cameraScanSupported() ? (
+            <Pressable nativeID="stock-scan" onPress={scan} style={styles.btn}>
+              <Text style={styles.btnText}>📷 {t("Scan")}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable nativeID="stock-find" onPress={() => lookup(q)} style={styles.btn}>
+            <Text style={styles.btnText}>🔍</Text>
+          </Pressable>
+        </View>
+        {matches.map((p) => (
+          <Pressable key={p.id} nativeID={`stock-pick-${p.id}`} onPress={() => choose(p)} style={styles.pickRow}>
+            <Text style={styles.code}>{showCode(p.code)}</Text>
+            <Text style={{ flex: 1 }}>{p.emoji || "🛒"} {p.name} <Text style={styles.muted}>{p.unit}</Text></Text>
+            <Text style={styles.muted}>{stockOf(p) !== null ? `${t("Stock")}: ${stockOf(p)}` : ""}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {newCode ? (
+        <View style={[styles.card, { borderColor: "#E0B400" }]} nativeID="stock-new-code">
+          <Text style={styles.h3}>🆕 {t("New barcode {code}", { code: newCode })}</Text>
+          <Text style={styles.muted}>{t("Which product is this? Choose it once - next time the scan finds it.")}</Text>
+          <TextInput nativeID="stock-link-search" value={linkQ} onChangeText={setLinkQ} placeholder={t("Search my products")} placeholderTextColor="#9AA096" style={styles.input} />
+          {linkMatches.map((p) => (
+            <Pressable key={p.id} nativeID={`stock-link-${p.id}`} disabled={busy} onPress={() => link(p)} style={styles.pickRow}>
+              <Text style={styles.code}>{showCode(p.code)}</Text>
+              <Text style={{ flex: 1 }}>{p.emoji || "🛒"} {p.name} <Text style={styles.muted}>{p.unit}</Text></Text>
+              <Text style={styles.linkText}>{t("This one")}</Text>
+            </Pressable>
+          ))}
+          <Text style={styles.muted}>{t("Not in your list? Add it in My products first.")}</Text>
+          <Pressable onPress={() => setNewCode("")}>
+            <Text style={styles.linkText}>✕ {t("Cancel")}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {picked ? (
+        <View style={[styles.card, { borderColor: COLORS.green }]} nativeID="stock-picked">
+          <Text style={styles.h3}>
+            <Text style={styles.code}>{showCode(picked.code)} </Text>
+            {picked.emoji || "🛒"} {picked.name} <Text style={styles.muted}>{picked.unit}</Text>
+          </Text>
+          <Text style={styles.muted} nativeID="stock-now">
+            {stockNow !== null ? t("Stock now: {n}", { n: stockNow }) : t("Stock is not counted yet - it starts counting from this number.")}
+          </Text>
+          <Text style={styles.label}>{t("How many came in?")}</Text>
+          <View style={styles.row}>
+            <Pressable onPress={() => setQty(String(Math.max(1, (Number(qty) || 0) - 1)))} style={styles.qtyBtn}>
+              <Text style={styles.qtyBtnText}>−</Text>
+            </Pressable>
+            <TextInput nativeID="stock-qty" value={qty} onChangeText={(v) => setQty(v.replace(/[^\d.]/g, "").slice(0, 7))} keyboardType="numeric" selectTextOnFocus style={[styles.input, styles.qtyInput]} />
+            <Pressable onPress={() => setQty(String((Number(qty) || 0) + 1))} style={styles.qtyBtn}>
+              <Text style={styles.qtyBtnText}>+</Text>
+            </Pressable>
+            {[6, 10, 12, 24, 50].map((n) => (
+              <Pressable key={n} onPress={() => setQty(String(n))} style={[styles.chip, Number(qty) === n && styles.chipOn]}>
+                <Text style={[styles.chipText, Number(qty) === n && { color: "#fff" }]}>{n}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.row}>
+            <Pressable nativeID="stock-add" disabled={busy} onPress={save} style={[styles.btn, styles.btnSolid, busy && { opacity: 0.6 }]}>
+              {busy ? <ActivityIndicator color="#fff" size="small" /> : <Text style={[styles.btnText, { color: "#fff" }]}>➕ {t("Add {n} to stock", { n: Number(qty) || 0 })}</Text>}
+            </Pressable>
+            <Pressable onPress={() => setPicked(null)} style={styles.btn}>
+              <Text style={styles.btnText}>{t("Cancel")}</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {log.length ? (
+        <View style={styles.card} nativeID="stock-log">
+          <Text style={styles.h3}>✅ {t("Added now")}</Text>
+          {log.map((g) => (
+            <Text key={g.id} style={styles.logLine}>
+              {showCode(g.code)} {g.name}: +{g.qty} → {t("Stock")} {Number.isFinite(g.now) ? g.now : "-"}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1.5, borderColor: COLORS.border, padding: 14, gap: 8 },
+  h2: { fontSize: 18, fontWeight: "900", color: COLORS.text },
+  h3: { fontSize: 16, fontWeight: "800", color: COLORS.text },
+  muted: { color: COLORS.muted, fontSize: 13 },
+  label: { fontWeight: "800", color: COLORS.text, marginTop: 4 },
+  row: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
+  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#fff", color: COLORS.text, fontSize: 15, minWidth: 0 },
+  qtyInput: { width: 90, textAlign: "center", fontWeight: "900", fontSize: 18 },
+  btn: { borderWidth: 1.5, borderColor: COLORS.green, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, alignItems: "center", justifyContent: "center" },
+  btnSolid: { backgroundColor: COLORS.green },
+  btnText: { color: COLORS.green, fontWeight: "800" },
+  pickRow: { flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 9, borderTopWidth: 1, borderTopColor: COLORS.border },
+  code: { color: COLORS.terracotta, fontWeight: "900", minWidth: 52 },
+  linkText: { color: COLORS.green, fontWeight: "800" },
+  qtyBtn: { width: 40, height: 40, borderRadius: 10, borderWidth: 1.5, borderColor: COLORS.green, alignItems: "center", justifyContent: "center" },
+  qtyBtnText: { fontSize: 20, fontWeight: "900", color: COLORS.green },
+  chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
+  chipOn: { backgroundColor: COLORS.green, borderColor: COLORS.green },
+  chipText: { fontWeight: "800", color: COLORS.text },
+  logLine: { color: COLORS.text },
+});

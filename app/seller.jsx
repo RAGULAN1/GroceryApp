@@ -7,6 +7,7 @@ import AppShell from "../components/admin/AppShell";
 import { LanguageToggle } from "../components/store/SiteHeader";
 import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
 import BillingTab from "../components/seller/BillingTab";
+import StockInTab from "../components/seller/StockInTab";
 import SalesTab from "../components/seller/SalesTab";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
@@ -22,6 +23,7 @@ import { photoFor, useCatalog } from "../lib/catalog";
 import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
 import { changeMyPassword } from "../lib/sellerAccounts";
 import { scanBarcode } from "../lib/barcode";
+import { cleanCode, ensureCodes, nextCode, showCode } from "../lib/productCodes";
 import { reduceStock } from "../lib/bills";
 import { useShopRating } from "../lib/shopRatings";
 import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
@@ -119,6 +121,7 @@ export function SellerScreen() {
         <OpenCloseBar shop={shop} onSaved={setShop} />
         {tab === "orders" && <OrdersTab shop={shop} feed={feed} />}
         {tab === "billing" && <BillingTab shop={shop} />}
+        {tab === "stock" && <StockInTab shop={shop} />}
         {tab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
         {tab === "products" && <ProductsTab shop={shop} />}
         {tab === "shop" && <ShopTab shop={shop} onSaved={setShop} />}
@@ -147,6 +150,7 @@ export function SellerScreen() {
       icon: "calculator-outline",
       items: [
         { key: "billing", label: t("Counter billing"), icon: "cash-outline" },
+        { key: "stock", label: t("Add stock"), icon: "cube-outline" },
         { key: "sales", label: t("Sales & bills"), icon: "stats-chart-outline" },
       ],
     },
@@ -540,7 +544,8 @@ function ProductsTab({ shop }) {
 
   const load = useCallback(async () => {
     try {
-      setList(await fetchListings(shop.id, { signedIn: true }));
+      // every product gets its short code (#MA01) the first time
+      setList(await ensureCodes(shop.id, await fetchListings(shop.id, { signedIn: true })));
     } catch (e) {
       setError(e.message);
       setList([]);
@@ -553,7 +558,10 @@ function ProductsTab({ shop }) {
   const save = async (item) => {
     setBusy(item.id || item.productId || "new");
     try {
-      const saved = await saveListing(shop.id, item);
+      // a new product gets the next code of its category (#MA01, #MA02 ...)
+      const old = list.find((x) => x.id === (item.id || item.productId));
+      const code = item.code || old?.code || nextCode(list, item.category);
+      const saved = await saveListing(shop.id, { ...item, code, createdAt: item.createdAt || old?.createdAt || new Date().toISOString() });
       setList((l) => [...l.filter((x) => x.id !== saved.id), saved].sort((a, b) => String(a.name).localeCompare(String(b.name))));
       return saved;
     } catch (e) {
@@ -581,7 +589,8 @@ function ProductsTab({ shop }) {
 
   if (list === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 30 }} />;
   const sq = q.trim().toLowerCase();
-  const mine = list.filter((x) => !sq || String(x.name).toLowerCase().includes(sq));
+  const sqCode = cleanCode(sq);
+  const mine = list.filter((x) => !sq || String(x.name).toLowerCase().includes(sq) || (sqCode && x.code === sqCode) || String(x.barcode || "") === sq);
   const added = new Set(list.map((x) => x.productId).filter(Boolean));
   // stock 5 or less (only items whose stock is counted) -> purchase list for the distributor
   const lowItems = list.filter((x) => x.active !== false && stockOf(x) !== null && stockOf(x) <= 5);
@@ -731,7 +740,10 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
         ) : null}
       </View>
       <View style={{ flex: 1, gap: 6, minWidth: 180 }}>
-        <Text style={styles.prodName}>{item.name}</Text>
+        <Text style={styles.prodName}>
+          {item.code ? <Text style={styles.codeTag} nativeID={`code-${item.id}`}>{showCode(item.code)} </Text> : null}
+          {item.name}
+        </Text>
         <Text style={styles.muted2}>
           {item.unit} · {item.category}
           {stockNow !== null ? (
@@ -1000,6 +1012,7 @@ function Toggle({ label, value, onChange }) {
 }
 
 const styles = StyleSheet.create({
+  codeTag: { color: COLORS.terracotta, fontWeight: "900" },
   plainHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
   plainTitle: { fontSize: 22, fontWeight: "900", color: COLORS.green },
   lowBox: { backgroundColor: "#FFF3CD", borderColor: "#F0D78C", borderWidth: 1, borderRadius: 12, padding: 10, gap: 3 },

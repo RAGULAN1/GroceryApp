@@ -6,6 +6,7 @@ import { useLang } from "../../lib/i18n";
 import { showAlert } from "../../lib/alert";
 import { PAYMENT_MODES, billLabel, billTotals, fetchBills, offlineBills, paymentLabel, periodRange, saveBill, syncOfflineBills, voidBill } from "../../lib/bills";
 import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
+import { cleanCode, ensureCodes, findByCode, showCode } from "../../lib/productCodes";
 import { PAPERS, billText, getPaper, printBill, setPaper, shopHeader } from "../../lib/billPrint";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
@@ -59,6 +60,7 @@ export default function BillingTab({ shop }) {
   const cacheKey = `kv_listings_${shop.id}`;
   useEffect(() => {
     fetchListings(shop.id, { signedIn: true })
+      .then((l) => ensureCodes(shop.id, l)) // every product gets its short code (#MA01)
       .then((l) => {
         const list = l.filter((x) => x.active !== false);
         setProducts(list);
@@ -103,7 +105,12 @@ export default function BillingTab({ shop }) {
   }, [shop.id, loadHistory]);
 
   const sq = q.trim().toLowerCase();
-  const shown = useMemo(() => (products || []).filter((p) => !sq || `${p.name} ${p.nameTa || ""}`.toLowerCase().includes(sq)).slice(0, sq ? 40 : 24), [products, sq]);
+  const shown = useMemo(() => {
+    const code = cleanCode(sq);
+    return (products || [])
+      .filter((p) => !sq || `${p.name} ${p.nameTa || ""}`.toLowerCase().includes(sq) || (code && p.code === code) || String(p.barcode || "") === sq.trim() || String(p.code || "").toLowerCase().startsWith(sq.replace(/^#/, "")))
+      .slice(0, sq ? 40 : 24);
+  }, [products, sq]);
   const tot = billTotals(lines, discount);
   const change = payment === "cash" && Number(cash) > 0 ? Number(cash) - tot.total : null;
 
@@ -127,10 +134,9 @@ export default function BillingTab({ shop }) {
             },
           ];
     });
-  /** A barcode (camera, scanner gun or typed) -> add that product. Returns true when found. */
+  /** A barcode (camera, scanner gun or typed) or a product code (#MA01 / ma1) -> add that product. Returns true when found. */
   const addByBarcode = (code) => {
-    const c = String(code || "").trim();
-    const p = c && (products || []).find((x) => String(x.barcode || "").trim() === c);
+    const p = findByCode(products, code);
     if (p) add(p);
     return !!p;
   };
@@ -244,7 +250,7 @@ export default function BillingTab({ shop }) {
               value={q}
               onChangeText={setQ}
               onSubmitEditing={() => addByBarcode(q) && setQ("")}
-              placeholder={t("Search or scan barcode")}
+              placeholder={t("Search, code (#MA01) or scan barcode")}
               placeholderTextColor="#9AA096"
               style={[styles.input, { flex: 1 }]}
             />
@@ -256,6 +262,7 @@ export default function BillingTab({ shop }) {
             {shown.map((p) => (
               <Pressable key={p.id} nativeID={`tile-${p.id}`} onPress={() => add(p)} style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }, p.inStock === false && { opacity: 0.5 }]}>
                 <Text style={styles.tileEmoji}>{p.emoji || "🛒"}</Text>
+                {p.code ? <Text style={styles.tileCode}>{showCode(p.code)}</Text> : null}
                 <Text style={styles.tileName} numberOfLines={2}>
                   {p.name}
                 </Text>
@@ -316,7 +323,22 @@ export default function BillingTab({ shop }) {
                 <Pressable onPress={() => setQty(l.key, l.qty - 1)} style={styles.qtyBtn}>
                   <Text style={styles.qtyBtnText}>−</Text>
                 </Pressable>
-                <Text style={styles.qtyText}>{wb && !Number.isInteger(l.qty) ? sizeLabel(Math.round(l.qty * wb.amount), wb.kind) : l.qty}</Text>
+                {wb && !Number.isInteger(l.qty) ? (
+                  <Text style={styles.qtyText}>{sizeLabel(Math.round(l.qty * wb.amount), wb.kind)}</Text>
+                ) : (
+                  // the shopkeeper can type the count (e.g. 12) instead of tapping + many times
+                  <TextInput
+                    nativeID={`qty-${l.key}`}
+                    value={String(l.qty)}
+                    onChangeText={(v) => {
+                      const n = parseInt(v.replace(/\D/g, ""), 10);
+                      if (n > 0) setQty(l.key, Math.min(n, 9999));
+                    }}
+                    keyboardType="number-pad"
+                    selectTextOnFocus
+                    style={[styles.qtyText, styles.qtyInput]}
+                  />
+                )}
                 <Pressable onPress={() => setQty(l.key, l.qty + 1)} style={styles.qtyBtn}>
                   <Text style={styles.qtyBtnText}>+</Text>
                 </Pressable>
@@ -440,6 +462,7 @@ const styles = StyleSheet.create({
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   tile: { width: 108, minHeight: 92, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, padding: 8, backgroundColor: "#FFFDF8", gap: 2 },
   tileEmoji: { fontSize: 20 },
+  tileCode: { color: COLORS.terracotta, fontWeight: "900", fontSize: 12 },
   tileName: { fontWeight: "700", color: COLORS.text, fontSize: 13 },
   tilePrice: { color: COLORS.terracotta, fontWeight: "800" },
   tileUnit: { color: COLORS.muted, fontWeight: "400", fontSize: 11 },
@@ -453,6 +476,7 @@ const styles = StyleSheet.create({
   qtyBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: COLORS.green, alignItems: "center", justifyContent: "center" },
   qtyBtnText: { color: "#fff", fontSize: 18, fontWeight: "800", lineHeight: 20 },
   qtyText: { minWidth: 22, textAlign: "center", fontWeight: "800" },
+  qtyInput: { width: 44, borderWidth: 1, borderColor: COLORS.border, borderRadius: 6, paddingVertical: 4, backgroundColor: "#fff", color: COLORS.text },
   sumRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   totalRow: { borderTopWidth: 1, borderTopColor: COLORS.text, paddingTop: 6 },
   total: { fontSize: 22, fontWeight: "800", color: COLORS.text },
