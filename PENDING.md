@@ -26,6 +26,7 @@ Other:
 - [ ] Google Business Profile at business.google.com (steps: add "Kadai Veedhi", grocery store, Pallipalayam 638008, delivery areas, phone, website, then verify)
 - [ ] Google Search Console: add kadaiveedhistore.com so products show in Google search
 - [ ] Cloudflare account: turn on 2-step login (it runs the free notification sender)
+- [ ] Google Cloud → IAM (console.cloud.google.com/iam-admin/iam?project=kadai-veedhi): give the service account with "Firebase Authentication Admin" the extra role "Cloud Datastore User" (free). Without it the server's backup, daily summary, waiting-order reminders and price check cannot run. Then Admin → Settings → 🖥️ Server & backups → "Back up now" to check.
 - [ ] Send real product photos when ready (I add them to the site)
 
 ## 3. Before selling to other shops (PLAN.md)
