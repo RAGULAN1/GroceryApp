@@ -31,7 +31,7 @@ import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { formatPrice, parsePrice } from "../lib/price";
 import DistributorOrder from "../components/admin/DistributorOrder";
 import { cleanDate, daysLeft, expiringSoon, EXPIRY_WARN_DAYS } from "../lib/expiry";
-import { CATEGORIES } from "../lib/products";
+import { useCategories } from "../lib/masters";
 import {
   DELIVERY_MODES,
   SHOP_DELIVERY,
@@ -846,6 +846,7 @@ function PickFromCatalog({ catalog, q, added, busy, onAdd }) {
 
 function OwnItemForm({ busy, onSave }) {
   const { t } = useLang();
+  const CATEGORIES = useCategories(); // built-in + new ones from Admin -> Master
   const [f, setF] = useState({ name: "", unit: "", price: "", mrp: "", category: "", emoji: "🛒" });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const submit = () => {

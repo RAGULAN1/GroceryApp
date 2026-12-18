@@ -6,6 +6,7 @@ import { PRICES, SORTS, filterAndSort } from "../../lib/productFilters";
 import { useMarketCatalog } from "../../lib/market";
 import { useLang } from "../../lib/i18n";
 import { CATEGORIES } from "../../lib/products";
+import { useCategories } from "../../lib/masters";
 import { brandOf } from "../../lib/brands";
 import { useAllRatings } from "../../lib/reviews";
 import { typeInfo, typeOf, typesIn } from "../../lib/types";
@@ -30,6 +31,7 @@ export default function ProductBrowser({ category, onCategoryChange, query = "",
   // Kadai Veedhi's products + products of shops near the customer's chosen area (lib/market.js)
   const products = useMarketCatalog();
   const { t, catName, lang } = useLang();
+  const masterCats = useCategories(); // built-in + new ones from Admin -> Master
 
   const base = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -150,9 +152,9 @@ export default function ProductBrowser({ category, onCategoryChange, query = "",
   const countFor = (name) =>
     name === "All" ? products.length : products.filter((p) => p.category === name).length;
 
-  // Built-in categories, plus any new category the admin used for a product.
+  // Built-in categories, plus any new category the admin used for a product (emoji / Tamil from Master).
   const extraCats = [...new Set(products.map((p) => p.category).filter((c) => c && !CATEGORIES.some((k) => k.name === c)))].map(
-    (name) => ({ name, emoji: "🛒" }),
+    (name) => masterCats.find((k) => k.name === name) || { name, emoji: "🛒" },
   );
   const allCats = [{ name: "All", emoji: "🛍️" }, ...CATEGORIES, ...extraCats];
   const typeLabel = typeRow ? (lang === "ta" && typeRow.ta ? typeRow.ta : typeRow.name) : "";

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { refreshCatalog } from "../../lib/catalog";
-import { CATEGORIES } from "../../lib/products";
+import { useCategories } from "../../lib/masters";
 import { BASE_URL, FIREBASE_API_KEY, PROJECT_ID, authFetch } from "../../lib/session";
 import { brandOf } from "../../lib/brands";
 import { parseVariants, suggestedVariants } from "../../lib/variants";
@@ -20,6 +20,7 @@ const num = (v) => String(v ?? "").replace(/[^\d.]/g, "");
  * products: the admin catalogue (mergeCatalog(..., { includeHidden: true })) with source/adminPath.
  */
 export default function PriceEditor({ products, onSaved, readOnly = false }) {
+  const CATEGORIES = useCategories(); // built-in + new ones from Admin -> Master
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [onlyCheck, setOnlyCheck] = useState(true);

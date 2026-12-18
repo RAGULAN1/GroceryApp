@@ -1,0 +1,358 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import SelectBox from "../store/SelectBox";
+import { showAlert } from "../../lib/alert";
+import { KINDS, UNIT_KINDS, addMissingSeed, deleteMaster, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
+
+// Admin -> Catalogue -> 🗂️ Master: the lists "Create new product" picks from.
+//   Categories -> Types (per category) -> Product names (per type); Brands; Quantities (per category).
+// Add / Edit / Save, Remove (hidden, can be restored), Delete (for good, only after Remove).
+const EMPTY = { id: "", name: "", nameTa: "", emoji: "", unitKind: "weight" };
+
+export default function MasterPanel({ canEdit = true, canDelete = true }) {
+  const [list, setList] = useState(null);
+  const [error, setError] = useState("");
+  const [kind, setKind] = useState("category");
+  const [catId, setCatId] = useState("");
+  const [typeId, setTypeId] = useState("");
+  const [form, setForm] = useState(EMPTY);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const [q, setQ] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const all = await loadMasters();
+      setList(all);
+      refreshCategories(all.filter((e) => e.kind === "category"));
+    } catch (e) {
+      setError(e.message);
+      setList([]);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const all = useMemo(() => list || [], [list]);
+  const cats = all.filter((e) => e.kind === "category" && e.active);
+  const types = all.filter((e) => e.kind === "type" && e.active && e.parent === catId);
+  const catLabel = (c) => `${c.emoji || "📂"} ${c.name}`;
+  const kindInfo = KINDS.find((k) => k.key === kind);
+  const parent = kind === "type" || kind === "size" ? catId : kind === "product" ? typeId : "";
+  const needsParent = kind !== "category" && kind !== "brand";
+  const childKind = { category: "type", type: "product" }[kind];
+  const childrenOf = (id) => all.filter((e) => e.parent === id);
+
+  const shown = all.filter((e) => e.kind === kind && (!needsParent || e.parent === parent));
+  const term = q.trim().toLowerCase();
+  const matches = (e) => !term || e.name.toLowerCase().includes(term) || e.nameTa.includes(q.trim());
+  const active = shown.filter((e) => e.active && matches(e));
+  const removed = shown.filter((e) => !e.active && matches(e));
+
+  const pickKind = (k) => {
+    setKind(k);
+    setForm(EMPTY);
+    setMsg("");
+    setQ("");
+  };
+  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+
+  const save = async () => {
+    const name = form.name.trim();
+    if (!name) return showAlert("Name needed", "Type the English name.");
+    if (needsParent && !parent) return showAlert("Choose first", kind === "product" ? "Choose the category and type first." : "Choose the category first.");
+    const twin = shown.find((e) => e.id !== form.id && e.name.trim().toLowerCase() === name.toLowerCase());
+    if (twin) return showAlert("Already there", `"${twin.name}" is already in this list${twin.active ? "" : " (removed - restore it)"}.`);
+    setBusy("save");
+    setMsg("");
+    try {
+      const data = { name, nameTa: form.nameTa.trim() };
+      if (kind === "category") Object.assign(data, { emoji: form.emoji.trim() || "🛒", unitKind: form.unitKind || "weight" });
+      if (form.id) {
+        await saveMaster({ id: form.id, ...data });
+        setMsg(`✅ Saved "${name}".`);
+      } else {
+        await saveMaster({ kind, parent, ...data });
+        setMsg(`✅ Added "${name}".`);
+      }
+      setForm(EMPTY);
+      await load();
+    } catch (e) {
+      showAlert("Not saved", e.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const edit = (e) => {
+    setForm({ id: e.id, name: e.name, nameTa: e.nameTa, emoji: e.emoji, unitKind: e.unitKind || "weight", builtin: e.builtin });
+    setMsg("");
+  };
+
+  const toggle = async (e, on) => {
+    setBusy(e.id);
+    try {
+      await setMasterActive(e.id, on);
+      await load();
+    } catch (err) {
+      showAlert("Not changed", err.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const remove = (e) => {
+    const kids = childrenOf(e.id).length;
+    if (kids) return showAlert("Cannot delete yet", `"${e.name}" still has ${kids} item(s) under it. Delete those first.`);
+    showAlert("Delete for good?", `"${e.name}" will be deleted and cannot be restored. Products already made from it stay as they are.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        onPress: async () => {
+          setBusy(e.id);
+          try {
+            await deleteMaster(e.id);
+            await load();
+          } catch (err) {
+            showAlert("Not deleted", err.message);
+          } finally {
+            setBusy("");
+          }
+        },
+      },
+    ]);
+  };
+
+  const seed = async () => {
+    setBusy("seed");
+    setMsg("");
+    try {
+      const n = await addMissingSeed(all);
+      setMsg(n ? `✅ Added ${n} starter items.` : "Nothing missing - all starter items are there.");
+      await load();
+    } catch (e) {
+      showAlert("Not added", e.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  if (!list) return <ActivityIndicator style={{ marginTop: 30 }} color="#1A2E1A" />;
+
+  const row = (e) => {
+    const kids = childKind ? childrenOf(e.id).filter((k) => k.kind === childKind && k.active).length : 0;
+    const sizes = kind === "category" ? childrenOf(e.id).filter((k) => k.kind === "size" && k.active).length : 0;
+    return (
+      <View key={e.id} nativeID={`master-row-${e.id}`} style={[styles.row, !e.active && styles.rowOff]}>
+        <Text style={styles.rowEmoji}>{kind === "category" ? e.emoji || "📂" : kindInfo.emoji}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.rowName}>{e.name}</Text>
+          {e.nameTa ? <Text style={styles.rowTa}>{e.nameTa}</Text> : <Text style={styles.rowMissing}>No Tamil name</Text>}
+          {kind === "category" ? (
+            <Text style={styles.rowMeta}>
+              {UNIT_KINDS.find((u) => u.key === e.unitKind)?.label || "Weight"} · {kids} types · {sizes} quantities{e.builtin ? " · website category" : ""}
+            </Text>
+          ) : kind === "type" ? (
+            <Text style={styles.rowMeta}>{kids} product names</Text>
+          ) : null}
+        </View>
+        {busy === e.id ? (
+          <ActivityIndicator color="#1A2E1A" />
+        ) : !canEdit ? null : e.active ? (
+          <View style={styles.rowBtns}>
+            <Pressable nativeID={`master-edit-${e.id}`} onPress={() => edit(e)} style={styles.smallBtn}>
+              <Text style={styles.smallBtnText}>✏️ Edit</Text>
+            </Pressable>
+            <Pressable nativeID={`master-remove-${e.id}`} onPress={() => toggle(e, false)} style={styles.smallBtn}>
+              <Text style={styles.smallBtnText}>🙈 Remove</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.rowBtns}>
+            <Pressable nativeID={`master-restore-${e.id}`} onPress={() => toggle(e, true)} style={styles.smallBtn}>
+              <Text style={styles.smallBtnText}>↩️ Restore</Text>
+            </Pressable>
+            {canDelete ? (
+              <Pressable nativeID={`master-delete-${e.id}`} onPress={() => remove(e)} style={[styles.smallBtn, styles.dangerBtn]}>
+                <Text style={[styles.smallBtnText, { color: "#B3261E" }]}>🗑️ Delete</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  const catOptions = cats.map(catLabel);
+  const typeOptions = types.map((t) => t.name);
+  const unitHint = UNIT_KINDS.find((u) => u.key === cats.find((c) => c.id === catId)?.unitKind)?.hint || "e.g. 100g, 1L, 1 piece";
+
+  return (
+    <View style={styles.wrap} nativeID="master-panel">
+      <Text style={styles.h1}>🗂️ Master</Text>
+      <Text style={styles.muted}>
+        Make the lists once here. Then Products → “+ Create new product” lets you pick Category → Type → Product → Brand → Quantity and type only the price.
+      </Text>
+      {error ? <Text style={styles.bad}>⚠️ {error}</Text> : null}
+
+      {all.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.h2}>Your master list is empty</Text>
+          <Text style={styles.muted}>Load the starter list: 17 categories, their types and product names, about 130 brands and pack sizes. You can change everything after.</Text>
+          {canEdit ? (
+            <Pressable nativeID="master-seed" disabled={!!busy} onPress={seed} style={styles.btn}>
+              {busy === "seed" ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>📥 Load starter list</Text>}
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={styles.kinds}>
+        {KINDS.map((k) => (
+          <Pressable key={k.key} nativeID={`master-kind-${k.key}`} onPress={() => pickKind(k.key)} style={[styles.kind, kind === k.key && styles.kindOn]}>
+            <Text style={[styles.kindText, kind === k.key && styles.kindTextOn]}>
+              {k.emoji} {k.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {needsParent ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Category</Text>
+          <SelectBox
+            nativeID="master-cat"
+            title="Category"
+            value={cats.find((c) => c.id === catId) ? catLabel(cats.find((c) => c.id === catId)) : ""}
+            options={catOptions}
+            placeholder="Choose a category"
+            onChange={(v) => {
+              setCatId(cats[catOptions.indexOf(v)]?.id || "");
+              setTypeId("");
+              setForm(EMPTY);
+            }}
+          />
+          {kind === "product" ? (
+            <>
+              <Text style={[styles.label, { marginTop: 10 }]}>Type</Text>
+              <SelectBox
+                nativeID="master-type"
+                title="Type"
+                value={types.find((t) => t.id === typeId)?.name || ""}
+                options={typeOptions}
+                placeholder={catId ? (types.length ? "Choose a type" : "No types yet - add them in Types") : "Choose the category first"}
+                disabled={!catId || !types.length}
+                onChange={(v) => {
+                  setTypeId(types[typeOptions.indexOf(v)]?.id || "");
+                  setForm(EMPTY);
+                }}
+              />
+            </>
+          ) : null}
+        </View>
+      ) : null}
+
+      {canEdit && (!needsParent || parent) ? (
+        <View style={styles.card} nativeID="master-form">
+          <Text style={styles.h2}>{form.id ? `✏️ Edit ${kindInfo.one}` : `➕ Add ${kindInfo.one}`}</Text>
+          <TextInput
+            nativeID="master-name"
+            style={[styles.input, form.builtin && styles.inputOff]}
+            value={form.name}
+            onChangeText={set("name")}
+            editable={!form.builtin}
+            placeholder={kind === "size" ? `Quantity in English (${unitHint})` : `English name${kind === "product" ? " (e.g. Chicken 65 Masala)" : kind === "brand" ? " (e.g. Sakthi)" : ""}`}
+            placeholderTextColor="#999"
+          />
+          {form.builtin ? <Text style={styles.note}>Website category: the English name stays the same (old products use it). Tamil name and emoji can change.</Text> : null}
+          <TextInput nativeID="master-name-ta" style={styles.input} value={form.nameTa} onChangeText={set("nameTa")} placeholder="தமிழ் பெயர் (Tamil name)" placeholderTextColor="#999" />
+          {kind === "category" ? (
+            <>
+              <TextInput nativeID="master-emoji" style={[styles.input, { width: 90 }]} value={form.emoji} onChangeText={set("emoji")} placeholder="Emoji 🛒" placeholderTextColor="#999" />
+              <Text style={styles.label}>Quantity in</Text>
+              <View style={styles.kinds}>
+                {UNIT_KINDS.map((u) => (
+                  <Pressable key={u.key} nativeID={`master-unit-${u.key}`} onPress={() => set("unitKind")(u.key)} style={[styles.kind, form.unitKind === u.key && styles.kindOn]}>
+                    <Text style={[styles.kindText, form.unitKind === u.key && styles.kindTextOn]}>{u.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : null}
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+            <Pressable nativeID="master-save" disabled={!!busy} onPress={save} style={[styles.btn, { flex: 1 }]}>
+              {busy === "save" ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{form.id ? "💾 Save" : "➕ Add"}</Text>}
+            </Pressable>
+            {form.id ? (
+              <Pressable nativeID="master-cancel" onPress={() => setForm(EMPTY)} style={[styles.btn, styles.btnGhost]}>
+                <Text style={[styles.btnText, { color: "#1A2E1A" }]}>Cancel</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {msg ? <Text nativeID="master-msg" style={styles.ok}>{msg}</Text> : null}
+        </View>
+      ) : null}
+
+      {!needsParent || parent ? (
+        <View style={styles.card}>
+          <Text style={styles.h2}>
+            {kindInfo.emoji} {kindInfo.label} ({active.length})
+          </Text>
+          {shown.length > 12 ? (
+            <TextInput nativeID="master-search" style={styles.input} value={q} onChangeText={setQ} placeholder="🔍 Search this list" placeholderTextColor="#999" />
+          ) : null}
+          {active.length ? active.map(row) : <Text style={styles.muted}>Nothing here yet. Add one above.</Text>}
+          {removed.length ? (
+            <>
+              <Text style={[styles.h2, { marginTop: 14 }]}>🙈 Removed ({removed.length})</Text>
+              <Text style={styles.muted}>Hidden from the lists. Restore to use again, or Delete for good.</Text>
+              {removed.map(row)}
+            </>
+          ) : null}
+        </View>
+      ) : null}
+
+      {canEdit && all.length ? (
+        <Pressable nativeID="master-seed-more" disabled={!!busy} onPress={seed} style={[styles.btn, styles.btnGhost, { alignSelf: "flex-start" }]}>
+          {busy === "seed" ? <ActivityIndicator color="#1A2E1A" /> : <Text style={[styles.btnText, { color: "#1A2E1A" }]}>📥 Add missing starter items</Text>}
+        </Pressable>
+      ) : null}
+      <View style={{ height: 80 }} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { gap: 12, maxWidth: 820 },
+  h1: { fontSize: 22, fontWeight: "800", color: "#1A2E1A" },
+  h2: { fontSize: 16, fontWeight: "800", color: "#1A2E1A", marginBottom: 8 },
+  muted: { color: "#6B7468", fontSize: 13, lineHeight: 19 },
+  note: { color: "#856404", fontSize: 12, marginBottom: 8 },
+  bad: { color: "#B3261E", fontWeight: "700" },
+  ok: { color: "#155724", fontWeight: "700", marginTop: 8 },
+  card: { backgroundColor: "#fff", borderRadius: 12, padding: 14, borderWidth: 1, borderColor: "#E7E2D6" },
+  label: { fontSize: 13, fontWeight: "700", color: "#1A2E1A", marginBottom: 6 },
+  kinds: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 6 },
+  kind: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: "#E7E2D6", backgroundColor: "#fff" },
+  kindOn: { backgroundColor: "#1A2E1A", borderColor: "#1A2E1A" },
+  kindText: { color: "#1A2E1A", fontWeight: "700", fontSize: 13 },
+  kindTextOn: { color: "#fff" },
+  input: { borderWidth: 1, borderColor: "#E7E2D6", borderRadius: 10, padding: 11, fontSize: 15, marginBottom: 8, backgroundColor: "#FAF7F0", color: "#1A2E1A" },
+  inputOff: { backgroundColor: "#eee", color: "#777" },
+  btn: { backgroundColor: "#1A2E1A", borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", marginTop: 6 },
+  btnGhost: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#1A2E1A" },
+  btnText: { color: "#fff", fontWeight: "800", fontSize: 15 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: "#F0ECE2" },
+  rowOff: { opacity: 0.6 },
+  rowEmoji: { fontSize: 22, width: 30, textAlign: "center" },
+  rowName: { fontSize: 15, fontWeight: "700", color: "#1A2E1A" },
+  rowTa: { fontSize: 13, color: "#444" },
+  rowMissing: { fontSize: 12, color: "#B3261E" },
+  rowMeta: { fontSize: 12, color: "#6B7468", marginTop: 2 },
+  rowBtns: { flexDirection: "row", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" },
+  smallBtn: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: "#E7E2D6", backgroundColor: "#FAF7F0" },
+  dangerBtn: { borderColor: "#F3C5C1", backgroundColor: "#FDF0EF" },
+  smallBtnText: { fontSize: 13, fontWeight: "700", color: "#1A2E1A" },
+});

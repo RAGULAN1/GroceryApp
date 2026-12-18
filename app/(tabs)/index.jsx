@@ -17,6 +17,7 @@ import Seo from "../../components/store/Seo";
 import { COLORS, SITE_DESCRIPTION, SITE_URL, STORE } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { useCatalog } from "../../lib/catalog";
+import { useCategories } from "../../lib/masters";
 import { useLang } from "../../lib/i18n";
 import { useRecentIds } from "../../lib/recent";
 import { brandOf } from "../../lib/brands";
@@ -31,6 +32,9 @@ export default function HomeScreen() {
   const products = useCatalog();
   const settings = useStoreSettings();
   const { t } = useLang();
+  // built-in categories, plus new ones from Admin -> Master that have products
+  const masterCats = useCategories();
+  const homeCats = masterCats.filter((c) => CATEGORIES.includes(c) || products.some((p) => p.category === c.name));
   const recentIds = useRecentIds();
   const combos = useCombos({ activeOnly: true });
   // Offer cover (same as the Offers page): combo prices need hidden products too.
@@ -208,7 +212,7 @@ export default function HomeScreen() {
 
       <View style={styles.block}>
         <SectionHeader title={t("Shop by category")} actionLabel={t("View all")} onAction={() => router.push("/products")} />
-        <CategoryRow categories={CATEGORIES} onSelect={(c) => goCategory(c.name)} />
+        <CategoryRow categories={homeCats} onSelect={(c) => goCategory(c.name)} />
       </View>
 
 

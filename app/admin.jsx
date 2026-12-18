@@ -20,6 +20,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { authFetch, hasValidSession } from "../lib/session";
 import { showAlert } from "../lib/alert";
 import ServerPanel from "../components/admin/ServerPanel";
+import MasterPanel from "../components/admin/MasterPanel";
+import CreateProduct from "../components/admin/CreateProduct";
+import { useCategories } from "../lib/masters";
 import StoreSettingsPanel from "../components/admin/StoreSettingsPanel";
 import PriceEditor from "../components/admin/PriceEditor";
 import ComboManager from "../components/admin/ComboManager";
@@ -33,7 +36,6 @@ import { FChip, FRow, FSearch, FilterPanel } from "../components/admin/AdminFilt
 import { STAFF_PERMS, accessOf, fetchMyStaffRecord } from "../lib/staff";
 import { mergeCatalog, parseAdminDoc, photoFor, refreshCatalog } from "../lib/catalog";
 import { pickPhotoWeb, removeProductPhoto, saveProductPhoto, useProductPhoto } from "../lib/customImages";
-import { CATEGORIES } from "../lib/products";
 import { orderCopyText, whatsappLink } from "../lib/orderText";
 import { billText, orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
@@ -83,6 +85,8 @@ export default function AdminScreen() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [menuKey, setMenuKey] = useState("dashboard"); // side-menu item (two items can open the same tab)
   const [showAddProduct, setShowAddProduct] = useState(false);
+  const [showCreateProduct, setShowCreateProduct] = useState(false); // Products -> "+ Create new product" page (from Master)
+  const CATEGORIES = useCategories(); // built-in + new categories from Master
   const [showProductDetail, setShowProductDetail] = useState(false);
   const [showEditProduct, setShowEditProduct] = useState(false);
   const [detailEditing, setDetailEditing] = useState(false); // Product Details screen in edit mode
@@ -620,6 +624,7 @@ export default function AdminScreen() {
   // Header "← Back": closes the open sub-screen first (category / order list), then goes to the
   // first tab, then leaves Admin for the previous page (or the shop home page).
   const adminBack = () => {
+    if (showCreateProduct) { setShowCreateProduct(false); return; }
     if (selectedCategory) { setSelectedCategory(null); setProductSearch(""); return; }
     if (selectedStatus) { setSelectedStatus(null); return; }
     const first = tabs[0]?.key;
@@ -808,6 +813,7 @@ export default function AdminScreen() {
     { key: "products", emoji: "🛍️", label: "Products" },
     { key: "prices", emoji: "💰", label: "Prices" },
     { key: "combos", emoji: "🎁", label: "Combos" },
+    { key: "master", emoji: "🗂️", label: "Master", perm: "products" },
     { key: "customers", emoji: "👥", label: "Users" },
     { key: "report", emoji: "📈", label: "Report" },
     // partner-shop orders Kadai Veedhi delivers (staff with the Orders tab see it too)
@@ -1255,6 +1261,13 @@ export default function AdminScreen() {
   };
 
     const renderProducts = () => {
+    if (showCreateProduct) {
+      return (
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <CreateProduct products={allProducts} startCategory={selectedCategory || ""} onAdded={fetchAdminProducts} onClose={() => setShowCreateProduct(false)} />
+        </ScrollView>
+      );
+    }
     const renderProductCard = (product, index) => (
               <TouchableOpacity key={index} style={[styles.productCard, product.hidden && styles.productCardInactive]} onPress={() => { setViewingProduct(product); setDetailEditing(false); setShowProductDetail(true); }}>
                 <View style={styles.productRow}>
@@ -1340,9 +1353,14 @@ export default function AdminScreen() {
           </FilterPanel>
 
           {canEdit ? (
-          <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddProduct(true)}>
-            <Text style={styles.addBtnText}>+ Add New Product</Text>
+          <>
+          <TouchableOpacity nativeID="create-product-btn" style={styles.addBtn} onPress={() => setShowCreateProduct(true)}>
+            <Text style={styles.addBtnText}>+ Create new product</Text>
           </TouchableOpacity>
+          <TouchableOpacity nativeID="quick-add-product" onPress={() => setShowAddProduct(true)} style={styles.quickAdd}>
+            <Text style={styles.quickAddText}>or quick add (type every field)</Text>
+          </TouchableOpacity>
+          </>
           ) : null}
 
           {catProducts.length === 0 ? (
@@ -1376,9 +1394,14 @@ export default function AdminScreen() {
         </View>
 
         {canEdit ? (
-        <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddProduct(true)}>
-          <Text style={styles.addBtnText}>+ Add New Product</Text>
+        <>
+        <TouchableOpacity nativeID="create-product-btn" style={styles.addBtn} onPress={() => setShowCreateProduct(true)}>
+          <Text style={styles.addBtnText}>+ Create new product</Text>
         </TouchableOpacity>
+        <TouchableOpacity nativeID="quick-add-product" onPress={() => setShowAddProduct(true)} style={styles.quickAdd}>
+          <Text style={styles.quickAddText}>or quick add (type every field)</Text>
+        </TouchableOpacity>
+        </>
         ) : (
           <Text style={styles.viewOnly}>👁 View only - you can look at products but not change them</Text>
         )}
@@ -2012,6 +2035,7 @@ export default function AdminScreen() {
       key: "g-catalogue", label: "Catalogue", icon: "pricetags-outline",
       items: [
         { key: "products", tab: "products", label: "Products", icon: "bag-handle-outline" },
+        { key: "master", tab: "master", label: "Master", icon: "albums-outline" },
         { key: "prices", tab: "prices", label: "Prices", icon: "cash-outline" },
         { key: "combos", tab: "combos", label: "Combos & coupons", icon: "gift-outline" },
       ],
@@ -2042,6 +2066,7 @@ export default function AdminScreen() {
   const openMenu = (item) => {
     setMenuKey(item.key);
     setActiveTab(item.tab);
+    setShowCreateProduct(false);
     if (item.anchor && Platform.OS === "web") setTimeout(() => document.getElementById(item.anchor)?.scrollIntoView({ behavior: "smooth", block: "start" }), 600);
   };
 
@@ -2124,6 +2149,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "shops" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <ShopsManager orders={orders} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "master" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <MasterPanel canEdit={canEdit} canDelete={canDelete} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "server" && (
@@ -2419,6 +2449,8 @@ const styles = StyleSheet.create({
   filterBtnTextActive: { color: "#fff" },
   addBtn: { backgroundColor: "#1A2E1A", borderRadius: 12, padding: 14, alignItems: "center", marginBottom: 10 },
   addBtnText: { color: "#fff", fontWeight: "bold", fontSize: 14 },
+  quickAdd: { alignSelf: "center", paddingVertical: 4, marginTop: -4, marginBottom: 10 },
+  quickAddText: { color: "#6B7468", fontSize: 13, textDecorationLine: "underline" },
   productCard: { backgroundColor: "#fff", borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: "#eee" },
   productRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   productEmoji: { fontSize: 26 },
