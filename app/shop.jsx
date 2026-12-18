@@ -5,6 +5,8 @@ import { ProductGrid } from "../components/store/ProductGrid";
 import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
+import { useHydrated } from "../hooks/use-store-layout";
+import { SellerScreen } from "./seller";
 import { useLang } from "../lib/i18n";
 import { useMyLocation } from "../lib/location";
 import { useShopRating } from "../lib/shopRatings";
@@ -12,7 +14,20 @@ import Stars from "../components/store/Stars";
 import { shopDeliveryLine, isShopOpen, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
 
 /** /shop?id=<shopId> - one partner shop and its products. */
-export default function ShopScreen() {
+/**
+ * /shop has two uses:
+ *  - /shop?id=<shop>  -> buyers see that shop's products (links shared on WhatsApp keep working)
+ *  - /shop (no id)     -> the Shop app for shop owners (orders, billing, products) - see app/seller.jsx
+ * The page is built without the address bar, so it waits until the browser is ready to choose.
+ */
+export default function ShopRoute() {
+  const params = useLocalSearchParams();
+  const hydrated = useHydrated();
+  if (!hydrated) return <ActivityIndicator color={COLORS.green} style={{ marginTop: 60 }} />;
+  return params.id ? <ShopScreen /> : <SellerScreen />;
+}
+
+function ShopScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const { t, catName } = useLang();

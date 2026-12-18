@@ -66,8 +66,11 @@ export default function InstallAppBanner() {
     };
   }, []);
 
-  // not over Admin, the rider screen, or checkout / order-placed (it would cover the Pay button)
-  if (!mode || /^\/(admin|rider|checkout|order-confirmed)/.test(pathname || "")) return null;
+  // not over checkout / order-placed (it would cover the Pay button)
+  if (!mode || /^\/(rider|seller|checkout|order-confirmed)/.test(pathname || "")) return null;
+  // the work apps install as their own app (see app/+html.jsx)
+  const sellerApp = pathname === "/shop" && typeof window !== "undefined" && !/[?&]id=/.test(window.location.search);
+  const appName = /^\/admin/.test(pathname) ? "Kadai Veedhi Admin" : /^\/delivery/.test(pathname) ? "Kadai Veedhi Delivery" : sellerApp ? "Kadai Veedhi Shop" : "";
 
   const close = () => {
     try {
@@ -90,13 +93,15 @@ export default function InstallAppBanner() {
       <View style={[styles.card, wide && { maxWidth: 420 }]} accessibilityRole="alert">
         <Image source={require("../../assets/images/logo-mark.png")} style={styles.logo} contentFit="contain" />
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{t("Install the Kadai Veedhi app")}</Text>
+          <Text style={styles.title}>{appName ? `📲 ${t("Install")}: ${appName}` : t("Install the Kadai Veedhi app")}</Text>
           <Text style={styles.text}>
             {mode === "ios"
               ? t("Tap the Share button ⬆️ below, then \"Add to Home Screen\".")
               : mode === "android"
                 ? t("Tap the ⋮ menu (top right) → \"Add to Home screen\" → choose \"Install\" (not \"Create shortcut\").")
-                : t("Order faster - opens from your home screen, free.")}
+                : appName
+                  ? t("Opens straight from your home screen, free.")
+                  : t("Order faster - opens from your home screen, free.")}
           </Text>
           <View style={styles.btnRow}>
             {mode === "prompt" ? (

@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { RESUME_EVENT } from "../components/store/AppRefresher";
@@ -19,7 +19,13 @@ const isToday = (iso) => iso && new Date(iso).toDateString() === new Date().toDa
 const cashToCollect = (o) => /cash|cod/i.test(o.paymentMethod);
 
 /** /rider - delivery rider screen: assigned deliveries, pickup + drop details, Picked up / Delivered. */
-export default function RiderScreen() {
+/** Old address /rider -> the Delivery app /delivery (old notification links keep working). */
+export default function RiderRedirect() {
+  return <Redirect href="/delivery" />;
+}
+
+/** The Delivery app (kadaiveedhistore.com/delivery) for delivery riders. */
+export function RiderScreen() {
   const router = useRouter();
   const { t, lang, setLang } = useLang();
   const settings = useStoreSettings();
@@ -119,7 +125,7 @@ export default function RiderScreen() {
       <View style={styles.card}>
         <Text style={styles.h2}>🛵 {t("Rider login")}</Text>
         <Text style={styles.mu}>{t("Log in with the mobile number and password Kadai Veedhi gave you.")}</Text>
-        <Pressable style={[styles.btn, styles.solid]} onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: "/rider" } })}>
+        <Pressable style={[styles.btn, styles.solid]} onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: "/delivery" } })}>
           <Text style={[styles.btnText, { color: "#fff" }]}>{t("Log in")}</Text>
         </Pressable>
       </View>
@@ -229,7 +235,7 @@ export default function RiderScreen() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.wrap}>
-      <Seo title="Rider" path="/rider" noindex />
+      <Seo title="Delivery - Kadai Veedhi" path="/delivery" noindex />
       {body}
       <Modal visible={!!proofFor} transparent animationType="fade" onRequestClose={() => setProofFor(null)}>
         <View style={styles.modalBack}>

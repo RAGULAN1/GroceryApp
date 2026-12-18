@@ -180,7 +180,7 @@ async function orderPlaced(ctx, { orderIds }) {
       const shop = await readDoc(ctx, `shops/${o.shopId}`, { asCaller: false });
       if (shopIsOpen(shop)) {
         const { subs } = await subsOf(ctx.env, `s:shop:${o.shopId}:`, 10);
-        sent += await pushAll(ctx.env, subs, { title: `🆕 New order #${orderNo(id)}`, body: line, url: "/seller", tag: `order-${id}` });
+        sent += await pushAll(ctx.env, subs, { title: `🆕 New order #${orderNo(id)}`, body: line, url: "/shop", tag: `order-${id}` });
       }
     }
     const { subs: admins } = await subsOf(ctx.env, "s:admin:", 10);
@@ -249,7 +249,7 @@ async function testPush(ctx, { role = "customer" }) {
     customer: ["🔔 Notifications are ON", "We will tell you when your order is packed, on the way and delivered."],
     rider: ["🔔 Delivery alerts are ON", "You will get a notification when a delivery is given to you."],
   }[r];
-  const sent = await pushAll(ctx.env, subs, { title: text[0], body: text[1], url: r === "shop" ? "/seller" : r === "admin" ? "/admin" : r === "rider" ? "/rider" : "/", tag: "kv-test" });
+  const sent = await pushAll(ctx.env, subs, { title: text[0], body: text[1], url: r === "shop" ? "/shop" : r === "admin" ? "/admin" : r === "rider" ? "/delivery" : "/", tag: "kv-test" });
   return { ok: true, sent };
 }
 
@@ -274,7 +274,7 @@ async function riderAssigned(ctx, { orderId }) {
   const sent = await pushAll(ctx.env, subs, {
     title: `🛵 New delivery #${orderNo(orderId)}`,
     body: `Pick up: ${from} → ${o.area || "customer"} · ${o.selectedSlot || ""}`,
-    url: "/rider",
+    url: "/delivery",
     tag: `rider-${orderId}`,
   });
   return { ok: true, sent };

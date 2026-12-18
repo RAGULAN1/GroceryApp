@@ -8,6 +8,7 @@ import {
   BackHandler,
   Linking,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -49,6 +50,7 @@ import LowStockPanel, { lowLevelOf } from "../components/admin/LowStockPanel";
 import { useStoreSettings } from "../lib/storeSettings";
 import { SITE_URL } from "../constants/store";
 import { Image } from "expo-image";
+import AppShell from "../components/admin/AppShell";
 
 // Product photo in the admin Product Details screen (uploaded photo, built-in photo, or the emoji).
 function AdminProductPhoto({ product, emoji }) {
@@ -78,6 +80,7 @@ export default function AdminScreen() {
   const [productRatings, setProductRatings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [menuKey, setMenuKey] = useState("dashboard"); // side-menu item (two items can open the same tab)
   const [showAddProduct, setShowAddProduct] = useState(false);
   const [showProductDetail, setShowProductDetail] = useState(false);
   const [showEditProduct, setShowEditProduct] = useState(false);
@@ -1980,20 +1983,77 @@ export default function AdminScreen() {
     </ScrollView>
   );
 
-  return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <BackButton onPress={adminBack} style={{ marginRight: 10 }} />
-        <Text style={[styles.headerTitle, { flex: 1 }]} numberOfLines={1}>{isOwner || !adminInfo ? "Kadai Veedhi Admin" : `Kadai Veedhi · ${adminInfo.displayName || "Staff"}`}</Text>
-        <TouchableOpacity onPress={handleLogout}>
-          <Text style={styles.exitBtn}>Logout</Text>
-        </TouchableOpacity>
-      </View>
+  // Side menu (groups with dropdowns). Each item opens one of the tabs above; staff see only their tabs.
+  const newOrders = orders.filter((o) => (o.fields?.status?.stringValue || "Placed") === "Placed").length;
+  const MENU = [
+    { key: "dashboard", tab: "dashboard", label: "Dashboard", icon: "home-outline" },
+    {
+      key: "g-orders", label: "Orders", icon: "cube-outline",
+      items: [
+        { key: "orders", tab: "orders", label: "New & all orders", icon: "receipt-outline", badge: newOrders || null },
+        { key: "pickups", tab: "pickups", label: "Deliveries / pickups", icon: "bicycle-outline" },
+        { key: "lists", tab: "lists", label: "Photo & function lists", icon: "document-text-outline" },
+        { key: "credit", tab: "credit", label: "Credit book", icon: "book-outline" },
+      ],
+    },
+    {
+      key: "g-catalogue", label: "Catalogue", icon: "pricetags-outline",
+      items: [
+        { key: "products", tab: "products", label: "Products", icon: "bag-handle-outline" },
+        { key: "prices", tab: "prices", label: "Prices", icon: "cash-outline" },
+        { key: "combos", tab: "combos", label: "Combos & coupons", icon: "gift-outline" },
+      ],
+    },
+    {
+      key: "g-customers", label: "Customers", icon: "people-outline",
+      items: [
+        { key: "customers", tab: "customers", label: "Users", icon: "person-outline" },
+        { key: "wa-offers", tab: "combos", anchor: "wa-offers", label: "WhatsApp offers", icon: "logo-whatsapp" },
+      ],
+    },
+    { key: "g-reports", label: "Reports", icon: "stats-chart-outline", items: [{ key: "report", tab: "report", label: "Sales report", icon: "trending-up-outline" }] },
+    { key: "g-shops", label: "Shops", icon: "storefront-outline", items: [{ key: "shops", tab: "shops", label: "All shops", icon: "business-outline" }] },
+    {
+      key: "g-settings", label: "Settings", icon: "settings-outline",
+      items: [
+        { key: "store", tab: "store", label: "Store", icon: "options-outline" },
+        { key: "staff", tab: "staff", label: "Staff", icon: "id-card-outline" },
+        { key: "account", tab: "account", label: isOwner || !adminInfo ? "My account" : "Me", icon: "person-circle-outline" },
+      ],
+    },
+  ]
+    .map((e) => (e.items ? { ...e, items: e.items.filter((i) => canSee(i.tab)) } : e))
+    .filter((e) => (e.items ? e.items.length : canSee(e.tab)));
+  const menuItems = MENU.flatMap((e) => e.items || [e]);
+  const activeMenu = (menuItems.find((i) => i.key === menuKey && i.tab === activeTab) || menuItems.find((i) => i.tab === activeTab))?.key || "";
+  const openMenu = (item) => {
+    setMenuKey(item.key);
+    setActiveTab(item.tab);
+    if (item.anchor && Platform.OS === "web") setTimeout(() => document.getElementById(item.anchor)?.scrollIntoView({ behavior: "smooth", block: "start" }), 600);
+  };
 
+  return (
+    <View style={{ flex: 1 }}>
+    <AppShell
+      title="Kadai Veedhi"
+      subtitle={isOwner || !adminInfo ? "Admin" : `Staff · ${adminInfo.displayName || ""}`}
+      menu={MENU}
+      active={activeMenu}
+      onSelect={openMenu}
+      right={
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {/* back from an open category / order list */}
+          {selectedCategory || selectedStatus ? <BackButton onPress={adminBack} /> : null}
+          <TouchableOpacity nativeID="admin-logout" onPress={handleLogout} style={styles.topLogout}>
+            <Text style={styles.exitBtn}>🚪 Logout</Text>
+          </TouchableOpacity>
+        </View>
+      }
+    >
       {loading ? (
         <ActivityIndicator size="large" color="#1A2E1A" style={{ marginTop: 40 }} />
       ) : (
-        <View style={{ flex: 1, paddingHorizontal: 20 }}>
+        <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 14 }}>
           {!adminInfo ? null : !canSee(activeTab) ? renderAccount() : null}
           {adminInfo && canSee(activeTab) && activeTab === "dashboard" && renderDashboard()}
           {canSee(activeTab) && activeTab === "orders" && renderOrders()}
@@ -2061,14 +2121,7 @@ export default function AdminScreen() {
         </View>
       )}
 
-      <View style={styles.bottomTab}>
-        {tabs.map((tab) => (
-          <TouchableOpacity key={tab.key} style={[styles.bottomTabBtn, activeTab === tab.key && styles.bottomTabBtnActive]} onPress={() => setActiveTab(tab.key)}>
-            <Text style={styles.bottomTabEmoji}>{tab.emoji}</Text>
-            <Text style={[styles.bottomTabLabel, activeTab === tab.key && styles.bottomTabLabelActive]}>{tab.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+    </AppShell>
 
       <Modal visible={showProductDetail} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
@@ -2376,6 +2429,7 @@ const styles = StyleSheet.create({
   emptyBox: { alignItems: "center", marginTop: 40 },
   emptyEmoji: { fontSize: 50, marginBottom: 12 },
   emptyText: { fontSize: 18, fontWeight: "bold", color: "#1A2E1A" },
+  topLogout: { borderWidth: 1, borderColor: "#DDE5DF", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   bottomTab: { flexDirection: "row", backgroundColor: "#fff", borderTopWidth: 1, borderTopColor: "#eee", paddingBottom: 8, paddingTop: 8 },
   bottomTabBtn: { flex: 1, alignItems: "center", paddingVertical: 4 },
   bottomTabBtnActive: { borderTopWidth: 2, borderTopColor: "#1A2E1A" },

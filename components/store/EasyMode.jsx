@@ -7,7 +7,7 @@ import { useLang } from "../../lib/i18n";
 import { useStoreSettings } from "../../lib/storeSettings";
 
 // Pages for the owner, staff, riders and shop owners keep their normal size.
-const WORK_PAGE = /^\/(admin|rider|seller)/;
+const WORK_PAGE = /^\/(admin|rider|seller|delivery)/;
 const ZOOM = "1.25";
 
 /** The shop's number to call: Admin -> Store phone, else the WhatsApp number. */
@@ -25,7 +25,8 @@ export default function EasyModeLayer() {
   const { lang, setLang } = useLang();
   const path = usePathname() || "/";
   const s = useStoreSettings();
-  const on = easy && !WORK_PAGE.test(path);
+  const sellerApp = path === "/shop" && typeof window !== "undefined" && !/[?&]id=/.test(window.location.search);
+  const on = easy && !WORK_PAGE.test(path) && !sellerApp;
 
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined") return;

@@ -299,7 +299,7 @@ export default function AccountScreen() {
             </Pressable>
           )}
           {myShop?.status === "approved" ? (
-            <Pressable nativeID="open-seller-dashboard" style={styles.sellerBtn} onPress={() => router.push("/seller")}>
+            <Pressable nativeID="open-seller-dashboard" style={styles.sellerBtn} onPress={() => router.push("/shop")}>
               <Text style={styles.sellerBtnText}>🏪 {myShop.shopName} - Seller dashboard</Text>
             </Pressable>
           ) : null}

@@ -1,7 +1,10 @@
 import { Image } from "expo-image";
-import { useRouter } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Redirect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import AppShell from "../components/admin/AppShell";
+import { LanguageToggle } from "../components/store/SiteHeader";
 import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
 import BillingTab from "../components/seller/BillingTab";
 import SalesTab from "../components/seller/SalesTab";
@@ -11,7 +14,6 @@ import { RESUME_EVENT } from "../components/store/AppRefresher";
 import { useLoggedIn } from "../components/store/LoginGate";
 import SelectBox from "../components/store/SelectBox";
 import Seo from "../components/store/Seo";
-import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { useLang } from "../lib/i18n";
@@ -50,16 +52,13 @@ import {
   updateShopOrder,
 } from "../lib/shops";
 
-const TABS = [
-  ["orders", "📦 Orders"],
-  ["billing", "🧾 Billing"],
-  ["sales", "📊 Sales"],
-  ["products", "🛍️ My products"],
-  ["shop", "⚙️ Shop settings"],
-];
+/** Old address /seller -> the Shop app /shop. */
+export default function SellerRedirect() {
+  return <Redirect href="/shop" />;
+}
 
-/** /seller - dashboard for an approved partner shop: orders, products, shop settings. */
-export default function SellerScreen() {
+/** The Shop app (kadaiveedhistore.com/shop): an approved partner shop's orders, billing, products, settings - with a side menu. */
+export function SellerScreen() {
   const router = useRouter();
   const { t } = useLang();
   const loggedIn = useLoggedIn();
@@ -84,7 +83,7 @@ export default function SellerScreen() {
   else if (!loggedIn)
     body = (
       <Box title="Seller login" text="Log in with the mobile number and password Kadai Veedhi gave you.">
-        <Btn solid label="Log in" onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: "/seller" } })} />
+        <Btn solid label="Log in" nativeID="shop-login" onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: "/shop" } })} />
       </Box>
     );
   else if (!shop)
@@ -118,16 +117,6 @@ export default function SellerScreen() {
           </Pressable>
         </View>
         <OpenCloseBar shop={shop} onSaved={setShop} />
-        <View style={styles.tabs}>
-          {TABS.map(([k, l]) => (
-            <Pressable key={k} nativeID={`seller-tab-${k}`} onPress={() => setTab(k)} style={[styles.tab, tab === k && styles.tabOn]}>
-              <Text style={[styles.tabText, tab === k && { color: "#fff" }]}>
-                {t(l)}
-                {k === "orders" && newCount ? ` (${t("{n} new", { n: newCount })})` : ""}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
         {tab === "orders" && <OrdersTab shop={shop} feed={feed} />}
         {tab === "billing" && <BillingTab shop={shop} />}
         {tab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
@@ -136,11 +125,67 @@ export default function SellerScreen() {
       </>
     );
 
+  const logout = () =>
+    showAlert(t("Logout"), t("Are you sure?"), [
+      { text: t("Cancel"), style: "cancel" },
+      {
+        text: t("Logout"),
+        style: "destructive",
+        onPress: async () => {
+          await AsyncStorage.removeItem("kadai_user");
+          router.replace({ pathname: "/login-screen", params: { returnTo: "/shop" } });
+        },
+      },
+    ]);
+  const ready = shop && shop.status === "approved" && shop.mustChangePassword !== true;
+  // side menu (groups open like a dropdown)
+  const MENU = [
+    { key: "orders", label: t("Orders"), icon: "receipt-outline", badge: newCount || null },
+    {
+      key: "g-billing",
+      label: t("Billing"),
+      icon: "calculator-outline",
+      items: [
+        { key: "billing", label: t("Counter billing"), icon: "cash-outline" },
+        { key: "sales", label: t("Sales & bills"), icon: "stats-chart-outline" },
+      ],
+    },
+    { key: "products", label: t("My products"), icon: "bag-handle-outline" },
+    {
+      key: "g-settings",
+      label: t("Settings"),
+      icon: "settings-outline",
+      items: [
+        { key: "shop", label: t("Shop settings"), icon: "storefront-outline" },
+        { key: "as-customer", label: t("Shop as customer"), icon: "cart-outline" },
+        { key: "logout", label: t("Logout"), icon: "log-out-outline" },
+      ],
+    },
+  ];
+  const onMenu = (item) => {
+    if (item.key === "as-customer") return router.push("/");
+    if (item.key === "logout") return logout();
+    setTab(item.key);
+  };
   return (
-    <StorePage showFooter={false}>
-      <Seo title="Seller dashboard" path="/seller" noindex />
-      <View style={styles.wrap}>{body}</View>
-    </StorePage>
+    <View style={{ flex: 1 }}>
+      <Seo title="Shop - Kadai Veedhi" path="/shop" noindex />
+      {ready ? (
+        <AppShell title={shop.shopName} subtitle={t("Seller dashboard")} menu={MENU} active={tab} onSelect={onMenu} right={<LanguageToggle compact />}>
+          <ScrollView contentContainerStyle={styles.wrap}>{body}</ScrollView>
+        </AppShell>
+      ) : (
+        <ScrollView contentContainerStyle={[styles.wrap, { paddingTop: 30 }]}>
+          <View style={styles.plainHead}>
+            <Text style={styles.plainTitle}>
+              🏪 Kadai Veedhi <Text style={{ color: COLORS.terracotta }}>{t("Shop")}</Text>
+            </Text>
+            <LanguageToggle compact />
+          </View>
+          {body}
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
@@ -947,6 +992,8 @@ function Toggle({ label, value, onChange }) {
 }
 
 const styles = StyleSheet.create({
+  plainHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
+  plainTitle: { fontSize: 22, fontWeight: "900", color: COLORS.green },
   lowBox: { backgroundColor: "#FFF3CD", borderColor: "#F0D78C", borderWidth: 1, borderRadius: 12, padding: 10, gap: 3 },
   expiryBox: { backgroundColor: "#FDECEA", borderColor: "#F5B7B1", borderWidth: 1, borderRadius: 12, padding: 10, gap: 3 },
   expiryTitle: { fontWeight: "800", color: "#8A2A1E", fontSize: 15 },

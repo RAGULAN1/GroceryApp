@@ -9,8 +9,8 @@ const DONE = "kv_role_home"; // once per app opening (sessionStorage), so "Shop 
 
 /**
  * One app / one link for everyone. When the app (or kadaiveedhistore.com) is opened on the home page:
- *   - a delivery rider who is logged in goes to the rider page (/rider)
- *   - a shop owner who is logged in goes to the seller dashboard (/seller)
+ *   - a delivery rider who is logged in goes to the Delivery app (/delivery)
+ *   - a shop owner who is logged in goes to the Shop app (/shop)
  *   - buyers (and visitors) stay on the shop home page.
  * Only on the first page of each opening - after that everyone can move around freely.
  */
@@ -28,10 +28,10 @@ export default function RoleHome() {
     (async () => {
       try {
         const staff = JSON.parse((await AsyncStorage.getItem("kadai_admin")) || "null");
-        if (staff?.isStaff && isRiderOnly(staff.perms || [])) return router.replace("/rider");
+        if (staff?.isStaff && isRiderOnly(staff.perms || [])) return router.replace("/delivery");
         if (await AsyncStorage.getItem("kadai_user")) {
           const shop = await fetchMyShop().catch(() => null);
-          if (shop?.status === "approved") router.replace("/seller");
+          if (shop?.status === "approved") router.replace("/shop");
         }
       } catch {}
     })();

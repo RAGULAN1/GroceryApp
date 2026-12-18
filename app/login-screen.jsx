@@ -107,13 +107,13 @@ export default function LoginScreen() {
       await AsyncStorage.removeItem("kadai_user");
       await AsyncStorage.setItem("kadai_admin", JSON.stringify(staffData));
       // delivery riders (only "🛵 Delivery rider" ticked) get the rider screen
-      router.replace(isRiderOnly(staff.perms) ? "/rider" : "/admin");
+      router.replace(isRiderOnly(staff.perms) ? "/delivery" : "/admin");
       return "done";
     }
     // Shop owner (login created by Kadai Veedhi in Admin -> Shops) -> seller dashboard
     const shop = await shopOfLogin(auth.localId, auth.idToken).catch(() => null);
     if (shop?.status === "approved" || shop?.status === "blocked") {
-      await startCustomer(auth, { name: shop.shopName }, "/seller");
+      await startCustomer(auth, { name: shop.shopName }, "/shop");
       return "done";
     }
     return "customer";
