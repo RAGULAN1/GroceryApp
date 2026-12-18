@@ -21,6 +21,16 @@ Other:
 - [ ] Set low-stock levels and expiry dates for your products (Admin → Dashboard)
 - [ ] Add your supplier's WhatsApp number in Low stock → "Order from distributor"
 
+## 1b. On hold - applying (owner, 18 Dec 2026)
+
+Admin → Store details (UPI ID, FSSAI number) wait until these come:
+
+- [ ] Bank current account in the business name (ask for the free UPI ID / QR; or PhonePe Business / Google Pay for Business, free)
+- [ ] FSSAI Basic Registration at foscos.fssai.gov.in (about ₹100 a year; turnover under ₹12 lakh)
+- [ ] Udyam (MSME) registration at udyamregistration.gov.in (free; banks often ask for it)
+- [ ] Ask a CA: GST registration for an online marketplace (partner shops sell through Kadai Veedhi) - with a GSTIN, bills can become GST bills
+- [ ] Ask a CA: Tamil Nadu Shop & Establishment registration (if delivery boys / staff are employed)
+
 ## 2. You do outside the app (free)
 
 - [ ] Google Business Profile: created 18 Dec 2026 (Grocery delivery service, delivery areas, 7 AM-9 PM, phone 84484 84481) - finish "Get verified" (video) so it shows on Google
