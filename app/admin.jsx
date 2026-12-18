@@ -19,6 +19,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { authFetch, hasValidSession } from "../lib/session";
 import { showAlert } from "../lib/alert";
+import ServerPanel from "../components/admin/ServerPanel";
 import StoreSettingsPanel from "../components/admin/StoreSettingsPanel";
 import PriceEditor from "../components/admin/PriceEditor";
 import ComboManager from "../components/admin/ComboManager";
@@ -816,6 +817,7 @@ export default function AdminScreen() {
     { key: "shops", emoji: "🏪", label: "Shops", ownerOnly: true },
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
+    { key: "server", emoji: "🖥️", label: "Server", ownerOnly: true },
     { key: "account", emoji: isOwner || !adminInfo ? "👑" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
   ];
   // Owner sees every tab; staff see only the tabs the owner ticked for them (+ their own account tab).
@@ -993,6 +995,13 @@ export default function AdminScreen() {
                       🛍️ TICK & PICK - the customer collects from the shop
                       {Number(fields.advanceAmount?.integerValue) > 0 ? ` · 🌓 advance ₹${fields.advanceAmount.integerValue}, ₹${fields.balanceDue?.integerValue || 0} at the shop${fields.paymentStatus?.stringValue === "advance" ? " (advance received)" : ""}` : ""}
                     </Text>
+                  ) : null}
+                  {fields.priceCheck?.stringValue === "warn" ? (
+                    <Text nativeID={`price-warn-${order.name.split("/").pop()}`} style={{ color: "#B3261E", fontWeight: "800", marginTop: 2 }}>
+                      ⚠️ Price check: {fields.priceNote?.stringValue || "prices differ from the price list"}
+                    </Text>
+                  ) : fields.priceCheck?.stringValue === "ok" ? (
+                    <Text style={{ color: "#2E7D32", fontSize: 12, marginTop: 2 }}>✓ Prices checked</Text>
                   ) : null}
                   {fields.shopId?.stringValue ? (
                     <Text style={{ color: "#004085", fontWeight: "700", marginTop: 2 }}>
@@ -2021,6 +2030,7 @@ export default function AdminScreen() {
       items: [
         { key: "store", tab: "store", label: "Store", icon: "options-outline" },
         { key: "staff", tab: "staff", label: "Staff", icon: "id-card-outline" },
+        { key: "server", tab: "server", label: "Server & backups", icon: "server-outline" },
         { key: "account", tab: "account", label: isOwner || !adminInfo ? "My account" : "Me", icon: "person-circle-outline" },
       ],
     },
@@ -2114,6 +2124,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "shops" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <ShopsManager orders={orders} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "server" && (
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <ServerPanel />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "store" && (

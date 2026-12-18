@@ -10,15 +10,30 @@
 // Secrets / vars (wrangler.toml + `wrangler secret put VAPID_PRIVATE_JWK`):
 //   VAPID_PUBLIC, VAPID_PRIVATE_JWK, FIREBASE_API_KEY, PROJECT_ID, ADMIN_EMAIL, ALLOWED_ORIGINS
 //   SA_EMAIL + SA_PRIVATE_KEY (secrets): a Google service account with only "Firebase Authentication Admin",
-//   used for one thing - the owner setting a new temporary password for a seller / staff login.
+//   used for the owner setting a new temporary password for a seller / staff login, and (with the
+//   "Cloud Datastore User" role) for the timed jobs in jobs.js: nightly backup, daily summary,
+//   reminders for orders not accepted yet, and the price check of new orders.
 import { sendPush } from "./webpush.js";
+import { backup, backupFile, backupList, dailySummary, pendingReminders, priceChecks } from "./jobs.js";
 
 const MAX_PUSHES = 40; // Cloudflare free plan: 50 outgoing requests per call
 
 export default {
-  // free daily timer (wrangler.toml [triggers]): monthly-list reminders, a few each run
+  // free timers (wrangler.toml [triggers]):
+  //   "*/10 3-5 * * *"  monthly-list reminders, a few each run
+  //   "0,30 0-16 * * *" every 30 min (5:30 AM - 10 PM India): orders waiting + price check
+  //   "0 16 * * *"      9:30 PM India: daily summary + nightly backup
   async scheduled(event, env) {
-    await monthlyReminders(env).catch(() => {});
+    if (event.cron === "*/10 3-5 * * *") return monthlyReminders(env).catch(() => {});
+    const token = await googleAccessToken(env, DATASTORE_SCOPE);
+    const send = sender(env);
+    if (event.cron === "0 16 * * *") {
+      await dailySummary(env, token, send).catch((e) => console.log("summary", e.message));
+      await backup(env, token).catch((e) => console.log("backup", e.message));
+      return;
+    }
+    await pendingReminders(env, token, send).catch((e) => console.log("pending", e.message));
+    await priceChecks(env, token, send).catch((e) => console.log("price", e.message));
   },
   async fetch(request, env) {
     const cors = corsHeaders(request, env);
@@ -32,6 +47,15 @@ export default {
       const user = await whoIs(env, token);
       if (!user) return reply({ error: "Please log in again." }, 401);
       const ctx = { env, token, user };
+      // owner only: nightly backups (list / download one day as a file) and running a job now
+      if (path === "/backup-list" || path === "/backup-file" || path === "/run-job") {
+        if (!isAdmin(ctx)) return reply({ error: "Only the owner can do this." }, 403);
+        if (path === "/backup-list") return reply(await backupList(env));
+        if (path === "/run-job") return reply(await runJob(env, body.job));
+        const { readable, write } = await backupFile(env, body.day);
+        write().catch(() => {});
+        return new Response(readable, { headers: { ...cors, "Content-Type": "application/json", "Content-Disposition": `attachment; filename="kadai-veedhi-backup-${body.day}.json"` } });
+      }
       if (path === "/subscribe") return reply(await subscribe(ctx, body));
       if (path === "/unsubscribe") return reply(await unsubscribe(ctx, body));
       if (path === "/order-placed") return reply(await orderPlaced(ctx, body));
@@ -288,12 +312,31 @@ const pem2der = (pem) => {
 };
 const b64url = (data) => btoa(typeof data === "string" ? data : String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
+const DATASTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
+
+/** send(prefix, message, limit): pushes to the saved phones under a KV prefix ("s:admin:", "s:shop:<id>:"). */
+const sender = (env) => async (prefix, message, limit = 5) => {
+  const { subs } = await subsOf(env, prefix, limit);
+  return subs.length ? pushAll(env, subs, message) : 0;
+};
+
+/** Owner: run a timed job now (to try it, or a backup before a big change). */
+async function runJob(env, job) {
+  const token = await googleAccessToken(env, DATASTORE_SCOPE);
+  const send = sender(env);
+  if (job === "backup") return { ok: true, ...(await backup(env, token)) };
+  if (job === "summary") return { ok: true, ...(await dailySummary(env, token, send)) };
+  if (job === "pending") return { ok: true, ...(await pendingReminders(env, token, send)) };
+  if (job === "price") return { ok: true, ...(await priceChecks(env, token, send)) };
+  throw fail("Unknown job");
+}
+
 /** OAuth access token for the service account (Google's JWT flow, signed here with WebCrypto). */
-async function googleAccessToken(env) {
-  if (!env.SA_EMAIL || !env.SA_PRIVATE_KEY) throw fail("Password reset is not set up yet (service account key missing).", 501);
+async function googleAccessToken(env, scope = "https://www.googleapis.com/auth/identitytoolkit") {
+  if (!env.SA_EMAIL || !env.SA_PRIVATE_KEY) throw fail("The service account key is missing on the server.", 501);
   const now = Math.floor(Date.now() / 1000);
   const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const claim = b64url(JSON.stringify({ iss: env.SA_EMAIL, scope: "https://www.googleapis.com/auth/identitytoolkit", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 600 }));
+  const claim = b64url(JSON.stringify({ iss: env.SA_EMAIL, scope, aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 600 }));
   const key = await crypto.subtle.importKey("pkcs8", pem2der(env.SA_PRIVATE_KEY), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${head}.${claim}`));
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -302,7 +345,7 @@ async function googleAccessToken(env) {
     body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${head}.${claim}.${b64url(sig)}`,
   });
   const j = await res.json().catch(() => ({}));
-  if (!j.access_token) throw fail("Could not sign in to Google for the password reset.", 502);
+  if (!j.access_token) throw fail("Could not sign in to Google with the service account.", 502);
   return j.access_token;
 }
 
