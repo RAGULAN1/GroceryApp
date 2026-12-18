@@ -989,7 +989,10 @@ export default function AdminScreen() {
                   <Text style={styles.customerName}>{fields.name?.stringValue}</Text>
                   <Text style={styles.customerPhone}>{fields.phone?.stringValue}</Text>
                   {fields.fulfilment?.stringValue === "pickup" ? (
-                    <Text style={{ color: "#8A5A00", fontWeight: "800", marginTop: 2 }}>🏬 PICKUP - the customer collects from the shop</Text>
+                    <Text style={{ color: "#8A5A00", fontWeight: "800", marginTop: 2 }}>
+                      🛍️ TICK & PICK - the customer collects from the shop
+                      {Number(fields.advanceAmount?.integerValue) > 0 ? ` · 🌓 advance ₹${fields.advanceAmount.integerValue}, ₹${fields.balanceDue?.integerValue || 0} at the shop${fields.paymentStatus?.stringValue === "advance" ? " (advance received)" : ""}` : ""}
+                    </Text>
                   ) : null}
                   {fields.shopId?.stringValue ? (
                     <Text style={{ color: "#004085", fontWeight: "700", marginTop: 2 }}>

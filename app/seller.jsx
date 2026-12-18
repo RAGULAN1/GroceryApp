@@ -452,6 +452,7 @@ function OrdersTab({ shop, feed }) {
             <Text style={styles.line}>
               🕒 {o.selectedSlot}   💰 {o.paymentMethod}
               {o.paymentStatus === "paid" ? <Text style={{ color: "#1B5E20", fontWeight: "800" }}>  ✅ {t("Paid")}</Text> : null}
+              {o.paymentStatus === "advance" ? <Text style={{ color: "#1B5E20", fontWeight: "800" }}>  ✅ {t("Advance received")}</Text> : null}
             </Text>
             <View style={styles.items}>
               {o.items.map((it) => (
@@ -464,13 +465,19 @@ function OrdersTab({ shop, feed }) {
               </Text>
             </View>
 
-            {selfPickup ? <Text style={styles.pickupTag}>🏬 {t("Customer will pick up from your shop - no delivery")}</Text> : null}
+            {selfPickup ? <Text style={styles.pickupTag}>🛍️ {t("Tick & Pick - the customer collects from your shop. Pack it before the pickup time.")}</Text> : null}
+            {o.advanceAmount > 0 ? (
+              <Text style={styles.hint} nativeID={`advance-${o.id}`}>
+                🌓 {t("Advance {a} by UPI, {b} to collect at the shop.", { a: formatPrice(o.advanceAmount), b: formatPrice(o.total - o.advanceAmount) })}
+                {o.paymentStatus !== "advance" && o.paymentStatus !== "paid" ? ` ${t("Check the advance has reached you before packing.")}` : ""}
+              </Text>
+            ) : null}
             {o.riderName ? (
               <Text style={styles.line}>
                 🛵 {t("Kadai Veedhi delivery person")}: {o.riderName} · {o.riderPhone}
               </Text>
             ) : null}
-            {o.mode === "products" ? (
+            {selfPickup ? null : o.mode === "products" ? (
               <Text style={styles.hint}>
                 🚚 {t(o.groupId ? "Ordered through Kadai Veedhi (all products) together with other shops - Kadai Veedhi picks up and delivers. Please pack it." : "Ordered through Kadai Veedhi (all products) - Kadai Veedhi picks up and delivers. Please pack it.")}
               </Text>
@@ -497,6 +504,7 @@ function OrdersTab({ shop, feed }) {
             ) : null}
 
             <View style={styles.chips}>
+              {o.advanceAmount > 0 && !o.paymentStatus?.match(/^(advance|paid)$/) && o.status !== "Cancelled" ? <Btn label="✅ Advance received" nativeID={`adv-${o.id}`} onPress={() => change(o, { paymentStatus: "advance", paidAt: new Date().toISOString() })} /> : null}
               {o.paymentStatus !== "paid" && o.status !== "Cancelled" ? <Btn label="✅ Mark as paid" nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
               <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop)))} />
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}

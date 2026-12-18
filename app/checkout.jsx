@@ -27,7 +27,7 @@ import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
-import { deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pincodesOf } from "../lib/storeSettings";
+import { UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pickupPayMethods, pincodesOf } from "../lib/storeSettings";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { useCart } from "../lib/CartContext";
@@ -85,11 +85,19 @@ export default function CheckoutScreen() {
   const daySlots = day.slots;
   const dayName = (d) => (d.key === "today" ? t("Today") : t("Tomorrow"));
   const slotText = selectedSlot ? `${selectedSlot} · ${dayName(day)} ${shortDate(day.date)}` : "";
+  // 🛍️ Tick & Pick: only from a partner shop (Kadai Veedhi is online only, no shop to collect from).
+  // The whole cart must be from one shop - a shop's own cart, or an all-products cart with one shop's items.
+  const cartParts = orderShop.mixed ? partsOf(cartItems) : [];
+  const pickupShop = orderShop.partner
+    ? orderShop.shop
+    : cartParts.length === 1 && isPartnerShop(cartParts[0].shopId) ? orderShop.shops[cartParts[0].shopId] : null;
+  const pickupPays = pickupPayMethods(settings);
+  // why Tick & Pick can't be used for this cart ("" = it can)
+  const tickWhy = settings.allowPickup === false ? "off" : !pickupShop ? "shop" : !pickupPays.length ? "upi" : "";
   const canPickup = settings.allowPickup !== false;
-  // where a pickup order is collected: the partner shop, or Kadai Veedhi's own store
-  const pickupPlace = orderShop.partner && orderShop.shop
-    ? { name: orderShop.shop.shopName, address: [orderShop.shop.address, orderShop.shop.area, orderShop.shop.district].filter(Boolean).join(", "), phone: orderShop.shop.mobile }
-    : { name: settings.shopName || "Kadai Veedhi", address: settings.address, phone: settings.phone };
+  const pickupPlace = pickupShop
+    ? { name: pickupShop.shopName, address: [pickupShop.address, pickupShop.area, pickupShop.district].filter(Boolean).join(", "), phone: pickupShop.mobile }
+    : { name: "", address: "", phone: "" };
   // 📒 Credit book (pay later): only for families the owner approved, Kadai Veedhi's own orders, within the limit
   const [book, setBook] = useState(null);
   useEffect(() => {
@@ -100,7 +108,7 @@ export default function CheckoutScreen() {
       .catch(() => setBook(null));
   }, []);
   const creditRoom = book?.active ? book.limit - book.balance : 0;
-  const paymentMethods = [
+  const paymentMethods = fulfil === "pickup" && !tickWhy ? pickupPays : [
     ...paymentMethodsOf(settings),
     ...(book?.active && !orderShop.partner && !orderShop.mixed
       ? [{ id: CREDIT_METHOD, label: "Credit book (pay later)", icon: "📒", note: `${t("Balance")} ₹${book.balance} · ${t("Limit")} ₹${book.limit}` }]
@@ -122,7 +130,7 @@ export default function CheckoutScreen() {
   const km = gpsKm ?? kmForPincode(settings, pincode);
   const kmSource = gpsKm != null ? "gps" : km != null ? "pincode" : null;
   const quote = deliveryQuote(settings, cartTotal, km);
-  const pickup = fulfil === "pickup";
+  const pickup = fulfil === "pickup" && !tickWhy;
   const delivery = pickup ? 0 : (quote.fee ?? 0);
   // ⭐ loyalty points as a discount (Kadai Veedhi's own orders)
   const myPoints = useMyPoints();
@@ -145,6 +153,8 @@ export default function CheckoutScreen() {
     }
   };
   const total = Math.max(0, cartTotal + delivery - ptsDiscount - couponOff);
+  // Tick & Pick "half now": the advance paid by UPI to confirm; the rest is paid at the shop
+  const advance = pickup && paymentMethod === UPI_ADVANCE ? advanceOf(total) : 0;
 
   useEffect(() => {
     loadSaved();
@@ -357,6 +367,8 @@ export default function CheckoutScreen() {
           ...(isUpiOrder(paymentMethod) && validUpiId(settings.upiId)
             ? { payUpi: { stringValue: settings.upiId.trim() }, payName: { stringValue: orderShop.shopName || settings.shopName || "Kadai Veedhi" }, paymentStatus: { stringValue: "unpaid" } }
             : {}),
+          // Tick & Pick "half now": advance by UPI to confirm, the rest at the shop
+          ...(advance ? { advanceAmount: { integerValue: String(advance) }, balanceDue: { integerValue: String(total - advance) } } : {}),
           deliveryDate: { stringValue: ymd(day.date) },
           house: { stringValue: house.trim() },
           street: { stringValue: street.trim() },
@@ -390,7 +402,8 @@ export default function CheckoutScreen() {
                   shopId: { stringValue: part.shopId },
                   shopName: { stringValue: part.shopName },
                   // the shop's own cart: the shop's usual choice; Kadai Veedhi's cart: always Kadai Veedhi
-                  deliveryBy: { stringValue: orderShop.partner ? (orderShop.shop?.defaultDelivery === "kadai" ? "kadai" : "self") : "kadai" },
+                  // (Tick & Pick: nobody delivers - the customer collects from the shop)
+                  deliveryBy: { stringValue: pickup ? "self" : orderShop.partner ? (orderShop.shop?.defaultDelivery === "kadai" ? "kadai" : "self") : "kadai" },
                   ...(orderShop.partner ? {} : { mode: { stringValue: "products" } }),
                 }
               : {}),
@@ -449,7 +462,7 @@ export default function CheckoutScreen() {
         clearCart();
         router.replace({
           pathname: "/order-confirmed",
-          params: { id: orderId, total: String(total), slot: slotText, ...(pickup ? { pickup: pickupPlace.name } : {}), ...(isUpiOrder(paymentMethod) && validUpiId(settings.upiId) ? { upi: settings.upiId.trim(), payee: orderShop.shopName || settings.shopName || "Kadai Veedhi" } : {}), payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
+          params: { id: orderId, total: String(total), slot: slotText, ...(pickup ? { pickup: pickupPlace.name } : {}), ...(isUpiOrder(paymentMethod) && validUpiId(settings.upiId) ? { upi: settings.upiId.trim(), payee: pickup ? pickupPlace.name : orderShop.shopName || settings.shopName || "Kadai Veedhi" } : {}), ...(advance ? { advance: String(advance) } : {}), payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
         });
       } else {
         showAlert(
@@ -664,19 +677,27 @@ export default function CheckoutScreen() {
     </View>
   );
 
-  // 🚚 Home delivery or 🏬 Pick up from the shop
+  // 🚚 Deliver my order or 🛍️ Tick & Pick (order now, collect from the shop at the chosen time, pay online)
+  const tickNote = { shop: "Tick & Pick works when all items are from one shop near you.", upi: "Tick & Pick needs online payment - coming soon." }[tickWhy];
   const fulfilSection = canPickup ? (
-    <View style={[styles.section, { flexDirection: "row", gap: 10, flexWrap: "wrap" }]} nativeID="fulfil-choice">
-      {[
-        ["delivery", "🚚", t("Home delivery")],
-        ["pickup", "🏬", t("Pick up from shop")],
-      ].map(([k, e, l]) => (
-        <TouchableOpacity key={k} nativeID={`fulfil-${k}`} onPress={() => setFulfil(k)} style={[styles.fulfilBtn, fulfil === k && styles.fulfilBtnOn]}>
-          <Text style={{ fontSize: 22 }}>{e}</Text>
-          <Text style={[styles.fulfilText, fulfil === k && { color: "#fff" }]}>{l}</Text>
-          {k === "pickup" ? <Text style={[styles.fulfilSub, fulfil === k && { color: "#E3EBDD" }]}>{t("No delivery charge")}</Text> : null}
-        </TouchableOpacity>
-      ))}
+    <View style={styles.section} nativeID="fulfil-choice">
+      <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+        {[
+          ["delivery", "🚚", t("Deliver my order"), ""],
+          ["pickup", "🛍️", t("Tick & Pick"), t("Collect from the shop. No delivery charge.")],
+        ].map(([k, e, l, sub]) => {
+          const on = k === "pickup" ? pickup : !pickup;
+          const off = k === "pickup" && !!tickWhy;
+          return (
+            <TouchableOpacity key={k} nativeID={`fulfil-${k}`} disabled={off} onPress={() => setFulfil(k)} style={[styles.fulfilBtn, on && styles.fulfilBtnOn, off && { opacity: 0.5 }]}>
+              <Text style={{ fontSize: 22 }}>{e}</Text>
+              <Text style={[styles.fulfilText, on && { color: "#fff" }]}>{l}</Text>
+              {sub ? <Text style={[styles.fulfilSub, on && { color: "#E3EBDD" }]}>{sub}</Text> : null}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      {tickNote ? <Text style={[styles.fulfilSub, { marginTop: 8 }]} nativeID="tick-note">ℹ️ {t(tickNote)}</Text> : null}
     </View>
   ) : null;
 
@@ -698,7 +719,7 @@ export default function CheckoutScreen() {
         <Text style={styles.pickupName}>{pickupPlace.name}</Text>
         {pickupPlace.address ? <Text style={styles.pickupLine}>{pickupPlace.address}</Text> : null}
         {pickupPlace.phone ? <Text style={styles.pickupLine}>📞 {pickupPlace.phone}</Text> : null}
-        <Text style={styles.pickupLine}>{t("We pack your order - collect it at the time you choose. No waiting at the counter.")}</Text>
+        <Text style={styles.pickupLine}>{t("The shop packs your order - collect it at the time you choose. No waiting at the counter.")}</Text>
       </View>
     </View>
   );
@@ -759,7 +780,8 @@ export default function CheckoutScreen() {
           </TouchableOpacity>
         );
       })}
-      <Text style={styles.payFootnote}>{t("No online payment needed. You pay only when your groceries arrive.")}</Text>
+      {advance ? <Text style={styles.payNote} nativeID="advance-line">🌓 {t("Pay now: {a} · At the shop: {b}", { a: formatPrice(advance), b: formatPrice(total - advance) })}</Text> : null}
+      <Text style={styles.payFootnote}>{t(pickup ? "Tick & Pick needs online payment. The shop packs your order once the payment reaches them." : "No online payment needed. You pay only when your groceries arrive.")}</Text>
     </View>
   );
 
