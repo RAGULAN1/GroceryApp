@@ -23,7 +23,7 @@ Other:
 
 ## 2. You do outside the app (free)
 
-- [ ] Google Business Profile at business.google.com (steps: add "Kadai Veedhi", grocery store, Pallipalayam 638008, delivery areas, phone, website, then verify)
+- [ ] Google Business Profile: created 18 Dec 2026 (Grocery delivery service, delivery areas, 7 AM-9 PM, phone 84484 84481) - finish "Get verified" (video) so it shows on Google
 - [x] Google Search Console: kadaiveedhistore.com verified (HTML tag + domain), sitemap submitted (455 pages)
 - [x] Cloudflare account: 2-step login is on (app codes + email codes, backup codes made)
 - [x] Google Cloud → IAM: the server's service account has "Cloud Datastore User" (done 18 Dec 2026 - first backup saved: 16 collections)
@@ -33,7 +33,7 @@ Other:
 
 - [ ] Try the pricing plans with 5–10 shops in Pallipalayam and Namakkal
 - [ ] Film the 30-second demo video - the script is ready: docs/demo-video-script.md
-- [x] One-page price sheet in Tamil and English: docs/price-sheet.pdf (write your phone number on the line, or tell me and I add it)
+- [x] One-page price sheet in Tamil and English: docs/price-sheet.pdf (phone 84484 84481 added)
 
 ## 4. Later - these cost money, so your OK is needed first
 
