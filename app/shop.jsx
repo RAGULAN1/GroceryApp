@@ -9,7 +9,7 @@ import { useLang } from "../lib/i18n";
 import { useMyLocation } from "../lib/location";
 import { useShopRating } from "../lib/shopRatings";
 import Stars from "../components/store/Stars";
-import { DELIVERY_MODES, isShopOpen, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
+import { shopDeliveryLine, isShopOpen, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
 
 /** /shop?id=<shopId> - one partner shop and its products. */
 export default function ShopScreen() {
@@ -74,7 +74,7 @@ export default function ShopScreen() {
             {Number(shop.freeDeliveryAbove) > 0 ? `  ·  ${t("Free above ₹{n}", { n: Number(shop.freeDeliveryAbove) })}` : ""}
             {Number(shop.minOrder) > 0 ? `  ·  ${t("Min order")} ₹${Number(shop.minOrder)}` : ""}
           </Text>
-          <Text style={styles.headLine}>{shop.defaultDelivery === "kadai" ? `🚚 ${t("Delivered by Kadai Veedhi")}` : `🛵 ${t(DELIVERY_MODES.self.short)}`}</Text>
+          <Text style={styles.headLine}>{shopDeliveryLine(shop, t)}</Text>
           {rating.count ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 }} nativeID="shop-rating">
               <Text style={{ color: "#fff", fontWeight: "800" }}>{rating.average}</Text>

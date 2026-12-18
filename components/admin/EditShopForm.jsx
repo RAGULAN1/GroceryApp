@@ -4,7 +4,7 @@ import SelectBox from "../store/SelectBox";
 import DeliveryAreasEditor from "./DeliveryAreasEditor";
 import { showAlert } from "../../lib/alert";
 import { DISTRICT_AREAS, TN_DISTRICTS } from "../../lib/deliveryAreas";
-import { CLOSE_TIMES, DELIVERY_MODES, DEFAULT_CLOSE_AT, adminUpdateShop, shopAreas, timeLabel } from "../../lib/shops";
+import { CLOSE_TIMES, SHOP_DELIVERY, DEFAULT_CLOSE_AT, adminUpdateShop, shopAreas, timeLabel } from "../../lib/shops";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -89,9 +89,9 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
       {field("upiId", "Shop UPI ID (customers 'Pay now by UPI' to this)", { autoCapitalize: "none" })}
       <Text style={styles.label}>Who usually delivers?</Text>
       <View style={styles.row}>
-        {Object.entries(DELIVERY_MODES).map(([k, m]) => (
+        {Object.entries(SHOP_DELIVERY).map(([k, m]) => (
           <Pressable key={k} onPress={() => set("defaultDelivery")(k)} style={[styles.chip, f.defaultDelivery === k && styles.chipOn]}>
-            <Text style={[styles.chipText, f.defaultDelivery === k && { color: "#fff" }]}>{m.label}</Text>
+            <Text style={[styles.chipText, f.defaultDelivery === k && { color: "#fff" }]}>{m.emoji} {m.label}</Text>
           </Pressable>
         ))}
       </View>

@@ -29,7 +29,6 @@ export default function ShopModeChoice({ onPick, title }) {
           <View style={{ flex: 1 }}>
             <Text style={styles.head}>{t("By shop")}</Text>
             <Text style={styles.text}>{t("Pick one shop near you and buy from it.")}</Text>
-            <Text style={styles.small}>🛵 {t("Delivered by the shop's delivery boy or Kadai Veedhi")}</Text>
           </View>
         </Pressable>
         <Pressable nativeID="mode-products" onPress={() => go("/products")} style={({ hovered }) => [styles.card, isTablet && { flex: 1 }, hovered && styles.hover]}>
@@ -37,7 +36,6 @@ export default function ShopModeChoice({ onPick, title }) {
           <View style={{ flex: 1 }}>
             <Text style={styles.head}>{t("Kadai Veedhi - all products")}</Text>
             <Text style={styles.text}>{t("Our products and products from all shops near you, in one place.")}</Text>
-            <Text style={styles.small}>🚚 {t("Kadai Veedhi collects and delivers")}</Text>
           </View>
         </Pressable>
       </View>

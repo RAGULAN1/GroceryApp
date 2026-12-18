@@ -30,6 +30,7 @@ import { cleanDate, daysLeft, expiringSoon, EXPIRY_WARN_DAYS } from "../lib/expi
 import { CATEGORIES } from "../lib/products";
 import {
   DELIVERY_MODES,
+  SHOP_DELIVERY,
   SHOP_STATUS,
   deleteListing,
   fetchListings,
@@ -428,6 +429,9 @@ function OrdersTab({ shop, feed }) {
               <Text style={styles.hint}>
                 🚚 {t(o.groupId ? "Ordered through Kadai Veedhi (all products) together with other shops - Kadai Veedhi picks up and delivers. Please pack it." : "Ordered through Kadai Veedhi (all products) - Kadai Veedhi picks up and delivers. Please pack it.")}
               </Text>
+            ) : live && !selfPickup && shop.defaultDelivery !== "both" ? (
+              // fixed setting: only the shop, or only Kadai Veedhi (change it in Shop settings -> Delivery)
+              <Text style={styles.hint}>{pickup ? `🚚 ${t("Kadai Veedhi will send a delivery person to collect this order from your shop.")}` : `🛵 ${t("Your delivery boy delivers this order.")}`}</Text>
             ) : live && !selfPickup ? (
               <>
                 <Text style={styles.label}>{t("Who delivers this order?")}</Text>
@@ -882,9 +886,9 @@ function ShopTab({ shop, onSaved }) {
         <Text style={styles.h2}>{t("Delivery")}</Text>
         <Text style={styles.label}>{t("Usually, who delivers?")}</Text>
         <View style={styles.chips}>
-          {Object.entries(DELIVERY_MODES).map(([k, m]) => (
-            <Pressable key={k} onPress={() => set("defaultDelivery")(k)} style={[styles.chip, f.defaultDelivery === k && styles.chipOn]}>
-              <Text style={[styles.chipText, f.defaultDelivery === k && { color: "#fff" }]}>{k === "self" ? "🛵 " : "🚚 "}{t(m.label)}</Text>
+          {Object.entries(SHOP_DELIVERY).map(([k, m]) => (
+            <Pressable key={k} nativeID={`default-delivery-${k}`} onPress={() => set("defaultDelivery")(k)} style={[styles.chip, f.defaultDelivery === k && styles.chipOn]}>
+              <Text style={[styles.chipText, f.defaultDelivery === k && { color: "#fff" }]}>{m.emoji} {t(m.label)}</Text>
             </Pressable>
           ))}
         </View>

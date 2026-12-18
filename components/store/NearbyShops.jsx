@@ -8,7 +8,7 @@ import { useShopRating } from "../../lib/shopRatings";
 import { COLORS } from "../../constants/store";
 import { useLang } from "../../lib/i18n";
 import { kvDeliversTo, shopsFor, useMyLocation } from "../../lib/location";
-import { DELIVERY_MODES, useApprovedShops } from "../../lib/shops";
+import { shopDeliveryLine, useApprovedShops } from "../../lib/shops";
 import { useStoreSettings } from "../../lib/storeSettings";
 
 const LOGO = require("../../assets/images/logo-mark.png");
@@ -87,7 +87,7 @@ export function NearbyShops({ limit }) {
           place={[s.area, s.district].filter(Boolean).join(", ")}
           lines={[
             `${s.deliveryTime ? `⏱ ${s.deliveryTime}  ·  ` : ""}${fee(s.deliveryFee === "" || s.deliveryFee == null ? 30 : s.deliveryFee)}${Number(s.minOrder) > 0 ? `  ·  ${t("Min order")} ₹${Number(s.minOrder)}` : ""}`,
-            s.defaultDelivery === "kadai" ? `🚚 ${t("Delivered by Kadai Veedhi")}` : `🛵 ${t(DELIVERY_MODES.self.short)}`,
+            shopDeliveryLine(s, t),
           ]}
           onPress={() => router.push({ pathname: "/shop", params: { id: s.id } })}
         />

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
-import { DELIVERY_MODES, SHOP_STATUS, deleteShop, fetchAllShops, setShopStatus } from "../../lib/shops";
+import { SHOP_DELIVERY, SHOP_STATUS, deleteShop, fetchAllShops, setShopStatus } from "../../lib/shops";
 import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
 import ShopSales from "./ShopSales";
 import AddShopForm from "./AddShopForm";
@@ -144,7 +144,7 @@ export default function ShopsManager({ orders = [] }) {
               🧾 FSSAI: {x.fssai || "not given"}
               {x.gstin ? `   GSTIN: ${x.gstin}` : ""}
             </Text>
-            <Text style={styles.line}>🚚 {DELIVERY_MODES[x.defaultDelivery]?.label || "-"}</Text>
+            <Text style={styles.line}>🚚 {SHOP_DELIVERY[x.defaultDelivery || "self"]?.label || "-"}</Text>
             {x.about ? <Text style={styles.line}>💬 {x.about}</Text> : null}
             <Text style={styles.small}>
               Applied {when(x.createdAt)}
