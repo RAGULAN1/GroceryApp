@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<title>Kadai Veedhi - Price sheet for shops</title>
+<!-- One A4 page for shop owners (Tamil + English). Open in Chrome/Edge -> Print -> Save as PDF, or share price-sheet.pdf. -->
+<style>
+  @page { size: A4; margin: 10mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Nirmala UI", "Noto Sans Tamil", "Segoe UI", Arial, sans-serif; color: #1E2A1F; font-size: 11.5px; line-height: 1.35; }
+  .page { width: 190mm; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: center; background: #1E3A24; color: #fff; border-radius: 10px; padding: 10px 16px; }
+  header h1 { margin: 0; font-size: 24px; letter-spacing: .3px; }
+  header h1 span { color: #FFC107; }
+  header .ta { font-size: 15px; color: #CFE8D2; }
+  header .tag { text-align: right; font-size: 12.5px; font-weight: 700; }
+  header .tag div { color: #FFC107; }
+  h2 { font-size: 14px; margin: 12px 0 6px; color: #1E3A24; border-bottom: 2px solid #FFC107; padding-bottom: 3px; }
+  h2 small { font-weight: 600; color: #5B6B5C; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+  .feat { border: 1px solid #DCE6DA; border-radius: 8px; padding: 6px 8px; background: #F7FAF5; }
+  .feat b { font-size: 12.5px; }
+  .feat .ta { color: #3C5A40; }
+  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  th, td { border: 1px solid #CBD8C8; padding: 5px 6px; vertical-align: top; }
+  th { background: #1E3A24; color: #fff; font-size: 12px; text-align: left; }
+  td.price { font-weight: 800; font-size: 14px; white-space: nowrap; text-align: center; }
+  tr.gold td { background: #FFF8E1; }
+  .plan { font-weight: 900; font-size: 13.5px; }
+  .best { display: inline-block; background: #FFC107; color: #1E2A1F; border-radius: 10px; padding: 0 6px; font-size: 10px; font-weight: 800; }
+  .ta { display: block; }
+  ul.notes { margin: 6px 0 0; padding-left: 16px; }
+  ul.notes li { margin-bottom: 3px; }
+  footer { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; border: 2px dashed #1E3A24; border-radius: 10px; padding: 8px 14px; font-size: 13px; }
+  footer b { font-size: 14px; }
+  .line { display: inline-block; min-width: 150px; border-bottom: 1px solid #1E2A1F; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <h1>Kadai <span>Veedhi</span></h1>
+      <div class="ta">கடை வீதி</div>
+    </div>
+    <div class="tag">
+      Your shop online, in Tamil - with a billing app<br>
+      <div>உங்கள் கடை ஆன்லைனில், தமிழில் - பில்லிங் ஆப்புடன்</div>
+    </div>
+  </header>
+
+  <h2>What your shop gets <small>/ உங்கள் கடைக்கு கிடைப்பவை</small></h2>
+  <div class="grid">
+    <div class="feat"><b>📲 Online orders from your customers</b><span class="ta">வாடிக்கையாளர்கள் போனில் ஆர்டர் செய்யலாம் - டெலிவரி அல்லது "டிக் &amp; பிக்" (கடையில் எடுத்துக்கொள்ளுதல்)</span></div>
+    <div class="feat"><b>🧾 Counter billing on your phone</b><span class="ta">பார்கோடு ஸ்கேன், பொருள் குறியீடு (#MA01), இணையம் இல்லாமலும் பில் - பிரிண்ட் அல்லது WhatsApp</span></div>
+    <div class="feat"><b>🎤 Tamil voice &amp; list-photo orders</b><span class="ta">தமிழில் பேசி அல்லது கையால் எழுதிய பட்டியலின் போட்டோ அனுப்பி ஆர்டர்</span></div>
+    <div class="feat"><b>📒 Credit book (kadan) for regular families</b><span class="ta">நம்பிக்கையான குடும்பங்களுக்கு கடன் புத்தகம் - வரம்பு, நிலுவை, வரவு</span></div>
+    <div class="feat"><b>⚖️ Loose items by any weight</b><span class="ta">அரிசி, பருப்பு - எந்த எடையிலும் விற்கலாம்; எலக்ட்ரானிக் தராசு இணைக்கலாம்</span></div>
+    <div class="feat"><b>📦 Stock, low-stock &amp; expiry alerts</b><span class="ta">இருப்பு தானாகக் குறையும்; குறைந்த இருப்பு, காலாவதி எச்சரிக்கை; விநியோகஸ்தருக்கு WhatsApp ஆர்டர்</span></div>
+  </div>
+
+  <h2>Plans <small>/ திட்டங்கள்</small></h2>
+  <table>
+    <tr>
+      <th style="width:16%">Plan<br>திட்டம்</th>
+      <th style="width:13%">Monthly<br>மாதம்</th>
+      <th style="width:13%">Yearly<br>வருடம்</th>
+      <th>What you get / கிடைப்பவை</th>
+    </tr>
+    <tr>
+      <td class="plan">Trial<br>சோதனை</td>
+      <td class="price">Free<br><small>இலவசம்</small></td>
+      <td class="price">-</td>
+      <td>1 month free, everything in Basic.<span class="ta">1 மாதம் இலவசம் - Basic-ல் உள்ள அனைத்தும்.</span></td>
+    </tr>
+    <tr>
+      <td class="plan">Basic</td>
+      <td class="price">₹299</td>
+      <td class="price">₹2,999</td>
+      <td>Online store link, orders, UPI and cash on delivery, WhatsApp alerts, up to 300 products.<span class="ta">ஆன்லைன் கடை இணைப்பு, ஆர்டர்கள், UPI &amp; கேஷ் ஆன் டெலிவரி, WhatsApp அறிவிப்பு, 300 பொருட்கள் வரை.</span></td>
+    </tr>
+    <tr class="gold">
+      <td class="plan">Gold <span class="best">Popular</span></td>
+      <td class="price">₹699</td>
+      <td class="price">₹6,999</td>
+      <td>Basic, plus Tamil app, credit book, loyalty points, reports, your own website name.<span class="ta">Basic உடன் - தமிழ் ஆப், கடன் புத்தகம், லாயல்டி புள்ளிகள், விற்பனை அறிக்கைகள், சொந்த வெப்சைட் பெயர்.</span></td>
+    </tr>
+    <tr>
+      <td class="plan">Prime</td>
+      <td class="price">₹1,499</td>
+      <td class="price">₹14,999</td>
+      <td>Gold, plus your shop's own Play Store app, delivery person app, ONDC listing, priority phone support.<span class="ta">Gold உடன் - உங்கள் கடையின் சொந்த Play Store ஆப், டெலிவரி ஆள் ஆப், ONDC பட்டியல், முன்னுரிமை போன் உதவி.</span></td>
+    </tr>
+  </table>
+
+  <ul class="notes">
+    <li><b>One-time setup:</b> ₹1,999 - ₹4,999 (product upload, photos, training); Prime ₹9,999 or more.
+      <span class="ta"><b>ஒருமுறை ஆரம்பக் கட்டணம்:</b> ₹1,999 - ₹4,999 (பொருட்கள் ஏற்றுதல், போட்டோ, பயிற்சி); Prime ₹9,999 முதல்.</span></li>
+    <li><b>No monthly fee option:</b> pay 1-2% per online order instead of a plan.
+      <span class="ta"><b>மாதக் கட்டணம் வேண்டாமா?</b> திட்டத்திற்குப் பதிலாக ஒவ்வொரு ஆன்லைன் ஆர்டருக்கும் 1-2% மட்டும்.</span></li>
+    <li>Yearly plans save about 2 months. Prices are before GST (18% GST extra if applicable).
+      <span class="ta">வருடத் திட்டத்தில் சுமார் 2 மாதம் மிச்சம். விலைகள் GST இல்லாமல் (பொருந்தினால் 18% GST கூடுதல்).</span></li>
+  </ul>
+
+  <footer>
+    <div>
+      <b>Call / WhatsApp · அழைக்க / WhatsApp:</b> <span class="line">&nbsp;</span>
+    </div>
+    <div><b>kadaiveedhistore.com</b></div>
+  </footer>
+</div>
+</body>
+</html>

@@ -146,7 +146,7 @@ Build the three quick wins first, then the core features, then the bigger featur
 
 - [ ] Try the pricing plans with 5–10 shops in Pallipalayam and Namakkal
 - [ ] Make a 30-second demo video showing the top three features
-- [ ] Prepare a one-page price sheet in Tamil and English
+- [x] Prepare a one-page price sheet in Tamil and English
 
 ## Part 6: Building it free
 

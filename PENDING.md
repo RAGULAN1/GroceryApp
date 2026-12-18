@@ -1,12 +1,12 @@
 # Kadai Veedhi - pending list
 
-Updated: 18 Dec 2026. All five PLAN.md build groups (A to E) are live on kadaiveedhistore.com.
+Updated: 18 Dec 2026. All five PLAN.md build groups (A to E) are live on kadaiveedhistore.com, plus the four apps (/admin, /shop, /delivery and the main site), Tick & Pick, product codes and Add stock.
 
 ## 1. You do in Admin (free, needed soon)
 
 Admin → Store:
 
-- [ ] UPI ID (turns on "Pay now by UPI", the QR codes and the pay links)
+- [ ] UPI ID (turns on "Pay now by UPI", the QR codes, the pay links and 🛍️ Tick & Pick - Tick & Pick stays greyed out until a UPI ID is added, here or in the shop's own Shop settings)
 - [ ] FSSAI number (prints on bills)
 - [ ] Shop phone number (the easy-mode "📞 Call the shop" button needs it)
 - [ ] Grievance officer name, phone and email (needed by law for online shops)
@@ -31,8 +31,8 @@ Other:
 ## 3. Before selling to other shops (PLAN.md)
 
 - [ ] Try the pricing plans with 5–10 shops in Pallipalayam and Namakkal
-- [ ] Make a 30-second demo video of the top three features (Tamil voice/photo orders, credit book, loose items by weight)
-- [ ] Make a one-page price sheet in Tamil and English (I can write it)
+- [ ] Film the 30-second demo video - the script is ready: docs/demo-video-script.md
+- [x] One-page price sheet in Tamil and English: docs/price-sheet.pdf (write your phone number on the line, or tell me and I add it)
 
 ## 4. Later - these cost money, so your OK is needed first
 
