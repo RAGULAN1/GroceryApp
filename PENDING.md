@@ -25,7 +25,7 @@ Other:
 
 - [ ] Google Business Profile at business.google.com (steps: add "Kadai Veedhi", grocery store, Pallipalayam 638008, delivery areas, phone, website, then verify)
 - [ ] Google Search Console: add kadaiveedhistore.com so products show in Google search
-- [ ] Cloudflare account: turn on 2-step login (it runs the free notification sender)
+- [x] Cloudflare account: 2-step login is on (app codes + email codes, backup codes made)
 - [x] Google Cloud → IAM: the server's service account has "Cloud Datastore User" (done 18 Dec 2026 - first backup saved: 16 collections)
 - [ ] Send real product photos when ready (I add them to the site)
 
