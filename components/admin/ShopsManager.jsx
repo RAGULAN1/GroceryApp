@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { SHOP_DELIVERY, SHOP_PLANS, SHOP_STATUS, deleteShop, fetchAllShops, nextPaidUntil, planDue, setShopPlan, setShopStatus } from "../../lib/shops";
 import { FSearch, FilterPanel } from "./AdminFilters";
@@ -25,6 +25,17 @@ export default function ShopsManager({ orders = [] }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState("");
   const [newPw, setNewPw] = useState({}); // shop id -> new temporary password (shown once)
+  const [openId, setOpenId] = useState(""); // shop whose full details page is open
+  const [menuFor, setMenuFor] = useState(null); // shop whose ⋮ menu is open
+
+  // open the full details page; focus: "edit" | "plan" | "report" scrolls there
+  const openShop = (shop, focus = "") => {
+    setMenuFor(null);
+    setOpenId(shop.id);
+    if (focus === "edit") setEditing(shop.id);
+    const target = { edit: `shop-full-${shop.id}`, plan: `plan-${shop.id}`, report: "shop-report" }[focus];
+    if (Platform.OS === "web") setTimeout(() => (target ? document.getElementById(target) : document.getElementById("shop-back"))?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -106,40 +117,12 @@ export default function ShopsManager({ orders = [] }) {
       (!sq || [x.shopName, x.ownerName, x.mobile, x.area, x.district, x.email].some((v) => String(v || "").toLowerCase().includes(sq))),
   );
 
-  return (
-    <View style={{ gap: 12 }}>
-      <View style={styles.head}>
-        <Text style={styles.title}>🏪 Partner shops</Text>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          {!adding ? (
-            <Pressable nativeID="add-shop" onPress={() => setAdding(true)} style={[styles.refresh, { backgroundColor: ACCENT, borderColor: ACCENT }]}>
-              <Text style={[styles.refreshText, { color: "#fff" }]}>➕ Add shop</Text>
-            </Pressable>
-          ) : null}
-          <Pressable onPress={load} style={styles.refresh}>
-            <Text style={styles.refreshText}>↻ Refresh</Text>
-          </Pressable>
-        </View>
-      </View>
-      <Text style={styles.help}>
-        Shop owners contact you by phone / WhatsApp. Visit or check the shop and its FSSAI number, then tap ➕ Add shop - it creates the shop and the
-        owner&apos;s seller login (their mobile number). They log in at kadaiveedhistore.com/signin. Only live shops are shown to customers.
-      </Text>
-      {adding ? <AddShopForm onCreated={load} onClose={() => setAdding(false)} /> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <UserTabs tabs={tabs} active={show} onChange={setShow} />
-      <FilterPanel>
-        <FSearch value={q} onChange={setQ} placeholder="Search shop, owner, mobile, area" />
-      </FilterPanel>
-
-      {shown.length === 0 ? <Text style={styles.empty}>{list.length ? "No shops here." : "No shops yet. Tap ➕ Add shop to add the first one."}</Text> : null}
-
-      {shown.map((x) => {
+  // the full details of one shop (its own page: double-tap the name, or ⋮ -> Edit / Make payment / Reports)
+  const fullCard = (x) => {
         const st = SHOP_STATUS[x.status] || SHOP_STATUS.pending;
         const phone = String(x.mobile || "").replace(/\D/g, "");
         return (
-          <View key={x.id} style={styles.card}>
+          <View key={x.id} style={styles.card} nativeID={`shop-full-${x.id}`}>
             <View style={styles.cardHead}>
               <Text style={styles.name}>{x.shopName}</Text>
               <View style={[styles.badge, { backgroundColor: st.bg }]}>
@@ -266,9 +249,164 @@ export default function ShopsManager({ orders = [] }) {
             </View>
           </View>
         );
-      })}
+        };
+
+  const pay = (x) => {
+    setMenuFor(null);
+    const plan = SHOP_PLANS[x.plan];
+    if (x.status !== "approved") return showAlert("Not live", "Make the shop active first.");
+    if (!plan || !plan.fee) return openShop(x, "plan"); // choose a paid plan first
+    const till = nextPaidUntil(x);
+    showAlert("Payment received?", `${x.shopName}: ${plan.label} ₹${plan.fee} for 1 month.\nPaid till ${new Date(`${till}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Mark paid",
+        onPress: async () => {
+          setBusy(x.id + "paid");
+          try {
+            const saved = await setShopPlan(x.id, { planPaidUntil: till });
+            setList((l) => l.map((y) => (y.id === saved.id ? saved : y)));
+          } catch (e) {
+            showAlert("Could not save", e.message);
+          } finally {
+            setBusy("");
+          }
+        },
+      },
+    ]);
+  };
+  const toggleLive = (x) => {
+    setMenuFor(null);
+    if (x.status === "approved")
+      return showAlert("Make inactive?", `${x.shopName} will be hidden from customers and cannot take orders. You can make it active again any time.`, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Make inactive", onPress: () => change(x, "blocked") },
+      ]);
+    change(x, "approved");
+  };
+  const menu = menuFor ? (
+    <Modal transparent animationType="fade" visible onRequestClose={() => setMenuFor(null)}>
+      <Pressable style={styles.backdrop} onPress={() => setMenuFor(null)}>
+        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation?.()} nativeID="shop-menu">
+          <Text style={styles.sheetTitle}>{menuFor.shopName}</Text>
+          {[
+            ["edit", "✏️ Edit", () => openShop(menuFor, "edit")],
+            ["live", menuFor.status === "approved" ? "⛔ Make inactive" : menuFor.status === "pending" ? "✅ Approve (make active)" : "✅ Make active", () => toggleLive(menuFor)],
+            ["pay", "💰 Make payment", () => pay(menuFor)],
+            ["report", "📈 Reports", () => openShop(menuFor, "report")],
+            ["full", "📄 Full details", () => openShop(menuFor)],
+          ].map(([k, label, fn]) => (
+            <Pressable key={k} nativeID={`shop-act-${k}`} onPress={fn} style={({ hovered }) => [styles.sheetItem, hovered && { backgroundColor: "#F3F7F0" }]}>
+              <Text style={[styles.sheetText, k === "live" && menuFor.status === "approved" && { color: "#B3261E" }]}>{label}</Text>
+            </Pressable>
+          ))}
+        </Pressable>
+      </Pressable>
+    </Modal>
+  ) : null;
+
+  const opened = openId ? list.find((x) => x.id === openId) : null;
+  if (opened) {
+    return (
+      <View style={{ gap: 12 }}>
+        <Pressable nativeID="shop-back" onPress={() => { setOpenId(""); setEditing(""); }} style={{ alignSelf: "flex-start", paddingVertical: 6 }}>
+          <Text style={styles.refreshText}>← All shops</Text>
+        </Pressable>
+        {fullCard(opened)}
+        <View nativeID="shop-report">
+          <ShopSales orders={orders} shops={[opened]} onShopChanged={(saved) => setList((l) => l.map((x) => (x.id === saved.id ? saved : x)))} />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ gap: 12 }}>
+      {menu}
+      <View style={styles.head}>
+        <Text style={styles.title}>🏪 Partner shops</Text>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {!adding ? (
+            <Pressable nativeID="add-shop" onPress={() => setAdding(true)} style={[styles.refresh, { backgroundColor: ACCENT, borderColor: ACCENT }]}>
+              <Text style={[styles.refreshText, { color: "#fff" }]}>➕ Add shop</Text>
+            </Pressable>
+          ) : null}
+          <Pressable onPress={load} style={styles.refresh}>
+            <Text style={styles.refreshText}>↻ Refresh</Text>
+          </Pressable>
+        </View>
+      </View>
+      <Text style={styles.help}>
+        Shop owners contact you by phone / WhatsApp. Visit or check the shop and its FSSAI number, then tap ➕ Add shop - it creates the shop and the
+        owner&apos;s seller login (their mobile number). They log in at kadaiveedhistore.com/signin. Only live shops are shown to customers.
+      </Text>
+      {adding ? <AddShopForm onCreated={load} onClose={() => setAdding(false)} /> : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      <UserTabs tabs={tabs} active={show} onChange={setShow} />
+      <FilterPanel>
+        <FSearch value={q} onChange={setQ} placeholder="Search shop, owner, mobile, area" />
+      </FilterPanel>
+
+      {shown.length === 0 ? <Text style={styles.empty}>{list.length ? "No shops here." : "No shops yet. Tap ➕ Add shop to add the first one."}</Text> : null}
+
+      {shown.length ? (
+        <View style={styles.rowHead}>
+          <Text style={[styles.colHead, { flex: 2.2 }]}>Shop (double-tap for full details)</Text>
+          <Text style={[styles.colHead, { flex: 2 }]}>Contact</Text>
+          <Text style={[styles.colHead, { flex: 2.2 }]}>Plan</Text>
+          <Text style={[styles.colHead, { flex: 1.3 }]}>Status</Text>
+          <View style={{ width: 40 }} />
+        </View>
+      ) : null}
+      {shown.map((x) => (
+        <ShopRow key={x.id} shop={x} quiet={x.status === "approved" && (lastOrder[x.id] || 0) < month} onOpen={() => openShop(x)} onMenu={() => setMenuFor(x)} />
+      ))}
 
       <ShopSales orders={orders} shops={list} onShopChanged={(saved) => setList((l) => l.map((x) => (x.id === saved.id ? saved : x)))} />
+    </View>
+  );
+}
+
+/** One compact line in Users -> Shops: name, contact, plan, status, ⋮. Double-tap the name for full details. */
+function ShopRow({ shop, quiet, onOpen, onMenu }) {
+  const lastTap = useRef(0);
+  const tap = () => {
+    const now = Date.now();
+    if (now - lastTap.current < 450) {
+      lastTap.current = 0;
+      onOpen();
+    } else lastTap.current = now;
+  };
+  const plan = SHOP_PLANS[shop.plan];
+  const due = planDue(shop);
+  const till = shop.planPaidUntil ? new Date(`${shop.planPaidUntil}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+  const planText =
+    shop.status !== "approved" ? (plan ? plan.label : "-") : !plan ? "⚠️ No plan" : !plan.fee ? "🎁 Free trial" : due ? `⚠️ ${plan.label} ₹${plan.fee} · not paid` : `✓ ${plan.label} · paid till ${till}`;
+  const status =
+    shop.status === "approved" ? ["● Active", "#155724", "#D4EDDA"] : shop.status === "pending" ? ["🆕 New", "#856404", "#FFF3CD"] : ["○ Inactive", "#721C24", "#F8D7DA"];
+  return (
+    <View style={styles.row} nativeID={`shop-row-${shop.id}`}>
+      <Pressable nativeID={`shop-name-${shop.id}`} onPress={tap} style={{ flex: 2.2, minWidth: 150 }} accessibilityHint="Double-tap for full details">
+        <Text style={styles.rowName}>{shop.shopName}</Text>
+        <Text style={styles.small}>{[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
+      </Pressable>
+      <View style={{ flex: 2, minWidth: 130 }}>
+        <Text style={styles.rowText}>👤 {shop.ownerName || "-"}</Text>
+        <Text style={styles.rowText}>📞 {shop.mobile || "-"}</Text>
+      </View>
+      <View style={{ flex: 2.2, minWidth: 150 }}>
+        <Text nativeID={`shop-plan-${shop.id}`} style={[styles.rowText, { fontWeight: "700", color: shop.status === "approved" && (due || !plan) ? "#B3261E" : "#155724" }]}>{planText}</Text>
+      </View>
+      <View style={{ flex: 1.3, minWidth: 90 }}>
+        <View style={[styles.badge, { backgroundColor: status[2], alignSelf: "flex-start" }]}>
+          <Text nativeID={`shop-status-${shop.id}`} style={[styles.badgeText, { color: status[1] }]}>{status[0]}</Text>
+        </View>
+        {quiet ? <Text style={styles.small}>no order in 30 days</Text> : null}
+      </View>
+      <Pressable nativeID={`shop-menu-${shop.id}`} onPress={onMenu} hitSlop={8} style={styles.dots} accessibilityLabel="Actions">
+        <Text style={styles.dotsText}>⋮</Text>
+      </Pressable>
     </View>
   );
 }
@@ -340,6 +478,18 @@ const styles = StyleSheet.create({
   btnSolid: { backgroundColor: ACCENT, borderColor: ACCENT },
   btnDanger: { borderColor: "#B3261E" },
   btnText: { color: GREEN, fontWeight: "700" },
+  rowHead: { flexDirection: "row", gap: 10, paddingHorizontal: 14 },
+  colHead: { fontSize: 12, fontWeight: "800", color: "#888", textTransform: "uppercase" },
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, backgroundColor: "#fff", borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, borderWidth: 1, borderColor: "#eee" },
+  rowName: { fontSize: 16, fontWeight: "800", color: GREEN },
+  rowText: { color: "#333", fontSize: 13, lineHeight: 19 },
+  dots: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "#F3F7F0" },
+  dotsText: { fontSize: 22, fontWeight: "900", color: GREEN, lineHeight: 24 },
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center", padding: 20 },
+  sheet: { backgroundColor: "#fff", borderRadius: 14, paddingVertical: 8, width: "100%", maxWidth: 340 },
+  sheetTitle: { fontSize: 16, fontWeight: "800", color: GREEN, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#eee" },
+  sheetItem: { paddingHorizontal: 18, paddingVertical: 13 },
+  sheetText: { fontSize: 15, fontWeight: "700", color: GREEN },
   planBox: { backgroundColor: "#F3F7F0", borderRadius: 8, padding: 10, marginTop: 8 },
   planDue: { backgroundColor: "#FDF0EF" },
   planText: { fontWeight: "800", color: GREEN },
