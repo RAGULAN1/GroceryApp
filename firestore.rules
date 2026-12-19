@@ -43,6 +43,20 @@ service cloud.firestore {
       return !('perms' in get(/databases/$(database)/documents/shops/$(shopId)).data)
         || k in get(/databases/$(database)/documents/shops/$(shopId)).data.perms;
     }
+    // A page action, e.g. shopAct(id, 'products', 'add') = tick "products:add".
+    // (First-version ticks had one 'add' / 'edit' / 'remove' for all pages - still accepted.)
+    function shopAct(shopId, page, act) {
+      return !('perms' in get(/databases/$(database)/documents/shops/$(shopId)).data)
+        || (page + ':' + act) in get(/databases/$(database)/documents/shops/$(shopId)).data.perms
+        || (page in get(/databases/$(database)/documents/shops/$(shopId)).data.perms
+            && act in get(/databases/$(database)/documents/shops/$(shopId)).data.perms);
+    }
+    // a signed-in partner shop that is approved
+    function isApprovedShop() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/shops/$(request.auth.uid))
+        && get(/databases/$(database)/documents/shops/$(request.auth.uid)).data.status == 'approved';
+    }
     // true when a change only marks something deleted / restored (no other edits)
     function onlyDeleteFlag() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'name', 'baseId']);
@@ -99,7 +113,7 @@ service cloud.firestore {
                     // the partner shop moves its own order along and chooses who delivers
                     || (signedIn()
                         && resource.data.get('shopId', '') == request.auth.uid
-                        && shopCan(request.auth.uid, 'orders') && shopCan(request.auth.uid, 'edit')
+                        && shopAct(request.auth.uid, 'orders', 'edit')
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt', 'paymentStatus', 'paidAt'])
                         && request.resource.data.status in ['Placed', 'Processing', 'Out for Delivery', 'Delivered', 'Cancelled']
                         && request.resource.data.get('deliveryBy', 'self') in ['self', 'kadai']
@@ -158,10 +172,24 @@ service cloud.firestore {
     // quantities. Anyone can read (the website shows new categories); owner or staff with
     // Products 'edit' add/change/remove, Products 'delete' deletes for good.
     // kind "role" (Master -> User roles: staff roles and their ticks) is owner only.
+    // Partner shops with the Master page ticks may add / edit / remove (hide) categories, types, brands
+    // and quantities - never product names or roles, never delete for good.
     match /masters/{entryId} {
       allow read: if true;
-      allow create: if isAdmin() || (staffCan('products', 'edit') && request.resource.data.kind != 'role');
-      allow update: if isAdmin() || (staffCan('products', 'edit') && resource.data.kind != 'role' && request.resource.data.kind != 'role');
+      allow create: if isAdmin() || (staffCan('products', 'edit') && request.resource.data.kind != 'role')
+                    || (isApprovedShop() && shopAct(request.auth.uid, 'master', 'add')
+                        && request.resource.data.kind in ['category', 'type', 'brand', 'size']
+                        && request.resource.data.get('builtin', false) == false);
+      allow update: if isAdmin() || (staffCan('products', 'edit') && resource.data.kind != 'role' && request.resource.data.kind != 'role')
+                    || (isApprovedShop()
+                        && resource.data.kind in ['category', 'type', 'brand', 'size']
+                        && request.resource.data.kind == resource.data.kind
+                        && request.resource.data.get('builtin', false) == resource.data.get('builtin', false)
+                        && ((shopAct(request.auth.uid, 'master', 'edit')
+                             && request.resource.data.get('active', true) == resource.data.get('active', true))
+                            || (shopAct(request.auth.uid, 'master', 'remove')
+                                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+                                && request.resource.data.active == false)));
       allow delete: if isAdmin() || (staffCan('products', 'delete') && resource.data.kind != 'role');
     }
 
@@ -259,7 +287,8 @@ service cloud.firestore {
                     || (signedIn()
                         && request.auth.uid == shopId
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopOwnerFields())
-                        && (!('perms' in resource.data) || 'settings' in resource.data.perms
+                        && (!('perms' in resource.data) || 'settings:edit' in resource.data.perms
+                            || ('settings' in resource.data.perms && 'edit' in resource.data.perms)
                             || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'openUntilMs', 'closeAt', 'updatedAt', 'mustChangePassword'])));
       allow delete: if isAdmin();
 
@@ -272,8 +301,8 @@ service cloud.firestore {
       }
       match /bills/{billId} {
         allow read: if isApprovedOwner() && (shopCan(shopId, 'billing') || shopCan(shopId, 'sales'));
-        allow create: if isApprovedOwner() && shopCan(shopId, 'billing');
-        allow update: if isApprovedOwner()
+        allow create: if isApprovedOwner() && shopAct(shopId, 'billing', 'add');
+        allow update: if isApprovedOwner() && shopAct(shopId, 'billing', 'edit')
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidedAt'])
                       && request.resource.data.status == 'void';
       }
@@ -290,7 +319,7 @@ service cloud.firestore {
                                   || (signedIn()
                                       && request.auth.uid == shopId
                                       && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved'
-                                      && shopCan(shopId, 'edit')))
+                                      && shopAct(shopId, 'products', 'edit')))
                               && request.resource.data.data is string
                               && request.resource.data.data.size() < 950000;
       }
@@ -300,13 +329,13 @@ service cloud.firestore {
       // Billing / Add stock may change only the stock count.
       match /products/{listingId} {
         allow read: if true;
-        allow create: if isAdmin() || (isApprovedOwner() && shopCan(shopId, 'add'));
+        allow create: if isAdmin() || (isApprovedOwner() && shopAct(shopId, 'products', 'add'));
         allow update: if isAdmin()
                       || (isApprovedOwner()
-                          && (shopCan(shopId, 'edit')
+                          && (shopAct(shopId, 'products', 'edit')
                               || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockQty', 'updatedAt'])
                                   && (shopCan(shopId, 'billing') || shopCan(shopId, 'stock') || shopCan(shopId, 'orders')))));
-        allow delete: if isAdmin() || (isApprovedOwner() && shopCan(shopId, 'remove'));
+        allow delete: if isAdmin() || (isApprovedOwner() && shopAct(shopId, 'products', 'remove'));
       }
     }
 

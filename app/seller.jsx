@@ -30,8 +30,9 @@ import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { formatPrice, parsePrice } from "../lib/price";
 import DistributorOrder from "../components/admin/DistributorOrder";
+import MasterPanel, { withTa } from "../components/admin/MasterPanel";
 import { cleanDate, daysLeft, expiringSoon, EXPIRY_WARN_DAYS } from "../lib/expiry";
-import { useCategories } from "../lib/masters";
+import { loadMasters, useCategories } from "../lib/masters";
 import { shopCan } from "../lib/roles";
 import {
   DELIVERY_MODES,
@@ -83,7 +84,7 @@ export function SellerScreen() {
 
   // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
   const pageOf = (k) => (k === "shop" ? "settings" : k);
-  const allowedTabs = ["orders", "billing", "stock", "sales", "products", "shop"].filter((k) => shopCan(shop, pageOf(k)));
+  const allowedTabs = ["orders", "billing", "stock", "sales", "products", "master", "shop"].filter((k) => shopCan(shop, pageOf(k)));
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
 
   let body;
@@ -126,12 +127,15 @@ export function SellerScreen() {
         </View>
         <OpenCloseBar shop={shop} onSaved={setShop} />
         {!curTab ? <Text style={styles.muted}>{t("Your shop role does not allow this page. Please contact Kadai Veedhi.")}</Text> : null}
-        {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "edit")} />}
+        {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "orders:edit")} />}
         {curTab === "billing" && <BillingTab shop={shop} />}
         {curTab === "stock" && <StockInTab shop={shop} />}
         {curTab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
-        {curTab === "products" && <ProductsTab shop={shop} can={(k) => shopCan(shop, k)} />}
-        {curTab === "shop" && <ShopTab shop={shop} onSaved={setShop} />}
+        {curTab === "products" && <ProductsTab shop={shop} can={(k) => shopCan(shop, `products:${k}`)} />}
+        {curTab === "master" && (
+          <MasterPanel shopMode kinds={["category", "type", "brand", "size"]} canAdd={shopCan(shop, "master:add")} canEdit={shopCan(shop, "master:edit")} canRemove={shopCan(shop, "master:remove")} />
+        )}
+        {curTab === "shop" && <ShopTab shop={shop} onSaved={setShop} canEdit={shopCan(shop, "settings:edit")} />}
       </>
     );
 
@@ -162,6 +166,7 @@ export function SellerScreen() {
       ],
     },
     { key: "products", label: t("My products"), icon: "bag-handle-outline" },
+    { key: "master", label: t("Master"), icon: "albums-outline" },
     {
       key: "g-settings",
       label: t("Settings"),
@@ -173,7 +178,7 @@ export function SellerScreen() {
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "shop"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : m.key !== "orders" && m.key !== "products" ? true : allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "shop"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
@@ -857,8 +862,27 @@ function PickFromCatalog({ catalog, q, added, busy, onAdd }) {
 function OwnItemForm({ busy, onSave }) {
   const { t } = useLang();
   const CATEGORIES = useCategories(); // built-in + new ones from Admin -> Master
-  const [f, setF] = useState({ name: "", unit: "", price: "", mrp: "", category: "", emoji: "🛒" });
+  const [f, setF] = useState({ name: "", unit: "", price: "", mrp: "", category: "", emoji: "🛒", type: "", brand: "" });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  // Master lists (categories -> types, quantities; brands) - the shop can add missing ones in its Master page
+  const [masters, setMasters] = useState([]);
+  useEffect(() => {
+    loadMasters().then(setMasters).catch(() => {});
+  }, []);
+  const cat = masters.find((m) => m.kind === "category" && m.active && m.name === f.category);
+  const typeList = cat ? masters.filter((m) => m.kind === "type" && m.active && m.parent === cat.id) : [];
+  const sizeList = cat ? masters.filter((m) => m.kind === "size" && m.active && m.parent === cat.id) : [];
+  const brandList = masters.filter((m) => m.kind === "brand" && m.active);
+  const pick = (k, list) => (v) => {
+    const e = list.find((x) => withTa(x) === v);
+    setF((x) => {
+      const next = { ...x, [k]: e?.name || "" };
+      // name = Brand + Type until the shop types its own
+      if ((k === "type" || k === "brand") && (!x.name.trim() || x.name === [x.brand, x.type].filter(Boolean).join(" "))) next.name = [next.brand, next.type].filter(Boolean).join(" ");
+      if (k === "unit") next.unit = e?.name || "";
+      return next;
+    });
+  };
   const submit = () => {
     if (f.name.trim().length < 2) return showAlert(t("Name needed"), t("Type the product name."));
     if (!(parsePrice(f.price) > 0)) return showAlert(t("Price needed"), t("Type the price in rupees."));
@@ -875,7 +899,11 @@ function OwnItemForm({ busy, onSave }) {
         <TextInput value={f.mrp} onChangeText={(v) => set("mrp")(v.replace(/[^\d.]/g, ""))} placeholder="MRP ₹" keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
         <TextInput value={f.emoji} onChangeText={set("emoji")} placeholder="Emoji" placeholderTextColor="#9AA096" style={[styles.input, { width: 70 }]} maxLength={4} />
       </View>
-      <SelectBox nativeID="own-category" title={t("Category")} value={f.category} options={CATEGORIES.map((c) => c.name)} onChange={set("category")} placeholder={`${t("Category")} *`} />
+      <SelectBox nativeID="own-category" title={t("Category")} value={f.category} options={CATEGORIES.map((c) => c.name)} onChange={(v) => setF((x) => ({ ...x, category: v, type: "" }))} placeholder={`${t("Category")} *`} />
+      {typeList.length ? <SelectBox nativeID="own-type" title={t("Type")} value={withTa(typeList.find((x) => x.name === f.type))} options={typeList.map(withTa)} onChange={pick("type", typeList)} placeholder={t("Choose type (optional)")} /> : null}
+      {brandList.length ? <SelectBox nativeID="own-brand" title={t("Brand")} value={withTa(brandList.find((x) => x.name === f.brand))} options={brandList.map(withTa)} onChange={pick("brand", brandList)} placeholder={t("Choose brand (optional)")} /> : null}
+      {sizeList.length ? <SelectBox nativeID="own-size" title={t("Quantity")} value={withTa(sizeList.find((x) => x.name === f.unit))} options={sizeList.map(withTa)} onChange={pick("unit", sizeList)} placeholder={t("Choose quantity (optional)")} /> : null}
+      <Text style={styles.hint}>{t("Missing one? Add it in Master.")}</Text>
       <Btn solid busy={busy} label="Save item" nativeID="own-save" onPress={submit} />
     </View>
   );
@@ -883,7 +911,7 @@ function OwnItemForm({ busy, onSave }) {
 
 // ---------------- Shop settings ----------------
 
-function ShopTab({ shop, onSaved }) {
+function ShopTab({ shop, onSaved, canEdit = true }) {
   const { t } = useLang();
   const { isWide } = useStoreLayout();
   const [f, setF] = useState(() => ({
@@ -984,7 +1012,7 @@ function ShopTab({ shop, onSaved }) {
       </View>
 
       <View style={styles.chips}>
-        <Btn solid busy={busy} nativeID="shop-save" label="💾 Save settings" onPress={() => save()} />
+        {canEdit ? <Btn solid busy={busy} nativeID="shop-save" label="💾 Save settings" onPress={() => save()} /> : null}
 
       </View>
     </View>

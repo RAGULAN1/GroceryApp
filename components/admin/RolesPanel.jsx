@@ -3,7 +3,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { showAlert } from "../../lib/alert";
 import { fetchStaffList, isRiderOnly } from "../../lib/staff";
 import { fetchAllShops } from "../../lib/shops";
-import { BUYER_ROLE, ROLE_TYPES, loadAllRoles, roleId, roleOf, saveRole, setRoleActive } from "../../lib/roles";
+import { PermList } from "./RolePicker";
+import { BUYER_ROLE, SHOP_PAGES, ACTS, ROLE_TYPES, loadAllRoles, roleId, roleOf, saveRole, setRoleActive } from "../../lib/roles";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -50,7 +51,6 @@ export default function RolesPanel() {
   const list = (roles?.[type] || []).filter((r) => r.active);
   const countOf = (name) => (people[type] || []).filter((p) => roleOf(type, p).toLowerCase() === name.trim().toLowerCase()).length;
   const label = (k) => [...(def?.pages || []), ...(def?.actions || [])].find((p) => p.key === k)?.label || k;
-  const toggle = (k) => setEditing((e) => ({ ...e, perms: e.perms.includes(k) ? e.perms.filter((x) => x !== k) : [...e.perms, k] }));
 
   const save = async () => {
     const e = editing;
@@ -94,19 +94,6 @@ export default function RolesPanel() {
         },
       },
     ]);
-
-  const box = (p) => {
-    const on = editing.perms.includes(p.key);
-    return (
-      <Pressable key={p.key} nativeID={`role-perm-${p.key}`} onPress={() => toggle(p.key)} style={styles.permRow}>
-        <View style={[styles.box, on && styles.boxOn]}>{on ? <Text style={styles.tick}>✓</Text> : null}</View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.permLabel}>{p.label}</Text>
-          <Text style={styles.muted}>{p.help}</Text>
-        </View>
-      </Pressable>
-    );
-  };
 
   return (
     <View style={styles.wrap}>
@@ -155,10 +142,7 @@ export default function RolesPanel() {
               <Text style={styles.cardTitle}>{editing.id ? `Edit role: ${editing.oldName}` : `➕ New ${def.label.toLowerCase()} role`}</Text>
               <Text style={styles.label}>Role name</Text>
               <TextInput nativeID="role-name" style={styles.input} value={editing.name} onChangeText={(v) => setEditing((e) => ({ ...e, name: v }))} placeholder={EXAMPLE[type]} placeholderTextColor="#aaa" />
-              <Text style={styles.label}>{def.pagesTitle}</Text>
-              {def.pages.map(box)}
-              {def.actions.length ? <Text style={styles.label}>{def.actionsTitle}</Text> : null}
-              {def.actions.map(box)}
+              <PermList type={type} perms={editing.perms} onChange={(perms) => setEditing((e) => ({ ...e, perms }))} />
               <Text style={[styles.muted, { marginTop: 8 }]}>
                 {type === "rider" ? "They always see only the deliveries you give them." : "Without the edit boxes they can only look. Remove sends things to your 🗑 Bin - only you can delete for good."}
               </Text>
@@ -190,12 +174,23 @@ export default function RolesPanel() {
                 </Text>
               </View>
               <View style={styles.chips}>
-                {r.perms.map((k) => (
+                {type === "shop"
+                  ? SHOP_PAGES.filter((p) => r.perms.includes(p.key)).map((p) => {
+                      const a = ACTS.filter((x) => r.perms.includes(`${p.key}:${x.key}`));
+                      return (
+                        <Text key={p.key} style={[styles.chip, a.length && styles.chipAction]}>
+                          {p.label}
+                          {a.length ? ` · ${a.map((x) => x.emoji).join("")}` : " · 👁"}
+                        </Text>
+                      );
+                    })
+                  : null}
+                {type === "shop" ? null : r.perms.map((k) => (
                   <Text key={k} style={[styles.chip, def.actions.some((a) => a.key === k) && styles.chipAction]}>
                     {label(k)}
                   </Text>
                 ))}
-                {def.actions.length && !r.perms.some((k) => def.actions.some((a) => a.key === k)) ? <Text style={[styles.chip, styles.chipView]}>👁 View only</Text> : null}
+                {type !== "shop" && def.actions.length && !r.perms.some((k) => def.actions.some((a) => a.key === k)) ? <Text style={[styles.chip, styles.chipView]}>👁 View only</Text> : null}
               </View>
               <View style={styles.btnRow}>
                 <Pressable nativeID={`role-edit-${r.id}`} onPress={() => setEditing({ ...r, oldName: r.name })} style={styles.editBtn}>

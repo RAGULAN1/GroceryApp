@@ -5,7 +5,7 @@ import DeliveryAreasEditor from "./DeliveryAreasEditor";
 import { showAlert } from "../../lib/alert";
 import { DISTRICT_AREAS, TN_DISTRICTS } from "../../lib/deliveryAreas";
 import RolePicker from "./RolePicker";
-import { SHOP_ACTIONS, SHOP_PAGES } from "../../lib/roles";
+import { ALL_SHOP, SHOP_PAGES, expandShopPerms } from "../../lib/roles";
 import { CLOSE_TIMES, SHOP_DELIVERY, DEFAULT_CLOSE_AT, adminUpdateShop, shopAreas, timeLabel } from "../../lib/shops";
 
 const GREEN = "#1A2E1A";
@@ -35,7 +35,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
     deliveryAreas: shopAreas(shop).length ? JSON.stringify(shopAreas(shop)) : "[]",
     // Master -> User roles: older shops without ticks have everything ("Full shop")
     role: shop.role || "Full shop",
-    perms: Array.isArray(shop.perms) ? shop.perms : [...SHOP_PAGES, ...SHOP_ACTIONS].map((p) => p.key),
+    perms: Array.isArray(shop.perms) ? expandShopPerms(shop.perms) : [...ALL_SHOP],
   }));
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));

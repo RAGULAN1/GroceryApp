@@ -3,6 +3,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, Vi
 import SelectBox from "../store/SelectBox";
 import { showAlert } from "../../lib/alert";
 import { autoTamil } from "../../lib/tamil";
+import { useLang } from "../../lib/i18n";
 import { KINDS, UNIT_KINDS, addMissingSeed, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
 
 // Admin -> 🗂️ Master -> Categories / Types / Products / Brands / Quantities (one menu item each):
@@ -13,10 +14,17 @@ const EMPTY = { id: "", name: "", nameTa: "", emoji: "", unitKind: "weight", ori
 /** "Chicken · சிக்கன்" for the dropdowns */
 export const withTa = (e) => (e?.nameTa && e.nameTa !== e.name ? `${e.name} · ${e.nameTa}` : e?.name || "");
 
-export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
+/**
+ * kinds: which lists to show (the shop screen shows only categories, types, brands, quantities).
+ * canAdd / canEdit / canRemove: from the staff ticks or the shop's role (Master -> User roles).
+ * shopMode: inside the shop screen (/shop) - no starter-list buttons, Tamil + English text.
+ */
+export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAdd = canEdit, canRemove = canEdit, kinds = null, shopMode = false }) {
+  const { t } = useLang();
+  const KIND_LIST = kinds ? KINDS.filter((k) => kinds.includes(k.key)) : KINDS;
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
-  const [kindState, setKind] = useState("category");
+  const [kindState, setKind] = useState(KIND_LIST[0]?.key || "category");
   const kind = kindProp || kindState; // from the side menu (Master -> Categories ...)
   const [open, setOpen] = useState(false); // "➕ Add new" form shown
   const [catId, setCatId] = useState("");
@@ -191,14 +199,18 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
         </View>
         {busy === e.id ? (
           <ActivityIndicator color="#1A2E1A" />
-        ) : !canEdit ? null : e.active ? (
+        ) : !(canEdit || canRemove) ? null : e.active ? (
           <View style={styles.rowBtns}>
-            <Pressable nativeID={`master-edit-${e.id}`} onPress={() => edit(e)} style={styles.smallBtn}>
-              <Text style={styles.smallBtnText}>✏️ Edit</Text>
-            </Pressable>
-            <Pressable nativeID={`master-remove-${e.id}`} onPress={() => toggle(e, false)} style={styles.smallBtn}>
-              <Text style={styles.smallBtnText}>🗑 Remove</Text>
-            </Pressable>
+            {canEdit ? (
+              <Pressable nativeID={`master-edit-${e.id}`} onPress={() => edit(e)} style={styles.smallBtn}>
+                <Text style={styles.smallBtnText}>✏️ {t("Edit")}</Text>
+              </Pressable>
+            ) : null}
+            {canRemove ? (
+              <Pressable nativeID={`master-remove-${e.id}`} onPress={() => toggle(e, false)} style={styles.smallBtn}>
+                <Text style={styles.smallBtnText}>🗑 {t("Remove")}</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -221,12 +233,16 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
       ) : (
         <Text style={styles.h1}>🗂️ Master</Text>
       )}
+      {shopMode ? (
+        <Text style={styles.muted}>{t("Common lists for everyone: categories, types, brands and quantities. Add what is missing, then use them in My products → Add my own item.")}</Text>
+      ) : (
       <Text style={styles.muted}>
         Make the common lists once here. Then Products → “+ Create new product” lets you pick Category → Type → Product → Brand → Quantity and type only the price.
       </Text>
+      )}
       {error ? <Text style={styles.bad}>⚠️ {error}</Text> : null}
 
-      {all.length === 0 ? (
+      {all.length === 0 && !shopMode ? (
         <View style={styles.card}>
           <Text style={styles.h2}>Your master list is empty</Text>
           <Text style={styles.muted}>Load the starter list: 17 categories, their types and product names, about 130 brands and pack sizes. You can change everything after.</Text>
@@ -240,10 +256,10 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
 
       {kindProp ? null : (
       <View style={styles.kinds}>
-        {KINDS.map((k) => (
+        {KIND_LIST.map((k) => (
           <Pressable key={k.key} nativeID={`master-kind-${k.key}`} onPress={() => pickKind(k.key)} style={[styles.kind, kind === k.key && styles.kindOn]}>
             <Text style={[styles.kindText, kind === k.key && styles.kindTextOn]}>
-              {k.emoji} {k.label}
+              {k.emoji} {t(k.label)}
             </Text>
           </Pressable>
         ))}
@@ -252,13 +268,13 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
 
       {needsParent ? (
         <View style={styles.card}>
-          <Text style={styles.label}>Category</Text>
+          <Text style={styles.label}>{t("Category")}</Text>
           <SelectBox
             nativeID="master-cat"
-            title="Category"
+            title={t("Category")}
             value={cats.find((c) => c.id === catId) ? catLabel(cats.find((c) => c.id === catId)) : ""}
             options={catOptions}
-            placeholder="Choose a category"
+            placeholder={t("Choose a category")}
             onChange={(v) => {
               setCatId(cats[catOptions.indexOf(v)]?.id || "");
               setTypeId("");
@@ -285,14 +301,14 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
         </View>
       ) : null}
 
-      {canEdit && (!needsParent || parent) && !open && !form.id ? (
+      {canAdd && (!needsParent || parent) && !open && !form.id ? (
         <Pressable nativeID="master-add-new" onPress={() => { setOpen(true); setMsg(""); }} style={[styles.btn, { alignSelf: "flex-start" }]}>
-          <Text style={styles.btnText}>➕ Add new {kindInfo.one}</Text>
+          <Text style={styles.btnText}>➕ {shopMode ? t(`Add new ${kindInfo.one}`) : `Add new ${kindInfo.one}`}</Text>
         </Pressable>
       ) : null}
       {msg && !open ? <Text nativeID="master-msg" style={styles.ok}>{msg}</Text> : null}
 
-      {canEdit && (!needsParent || parent) && (open || form.id) ? (
+      {(form.id ? canEdit : canAdd) && (!needsParent || parent) && (open || form.id) ? (
         <View style={styles.card} nativeID="master-form">
           <Text style={styles.h2}>{form.id ? `✏️ Edit ${kindInfo.one}` : `➕ Add ${kindInfo.one}`}</Text>
           <TextInput
@@ -347,7 +363,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
       {!needsParent || parent ? (
         <View style={styles.card}>
           <Text style={styles.h2}>
-            {kindInfo.emoji} {kindInfo.label} ({active.length})
+            {kindInfo.emoji} {t(kindInfo.label)} ({active.length})
           </Text>
           {shown.length > 12 ? (
             <TextInput nativeID="master-search" style={styles.input} value={q} onChangeText={setQ} placeholder="🔍 Search this list" placeholderTextColor="#999" />
@@ -360,13 +376,13 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
           {active.length ? active.map(row) : <Text style={styles.muted}>Nothing here yet. Add one above.</Text>}
           {removed.length ? (
             <Text nativeID="master-in-bin" style={[styles.muted, { marginTop: 14 }]}>
-              🗑 {removed.length} removed item(s) are in the Bin. Only the owner can restore them or delete them for good (Admin → Bin).
+              🗑 {shopMode ? t("{n} removed item(s) are with Kadai Veedhi.", { n: removed.length }) : `${removed.length} removed item(s) are in the Bin. Only the owner can restore them or delete them for good (Admin → Bin).`}
             </Text>
           ) : null}
         </View>
       ) : null}
 
-      {canEdit && all.length ? (
+      {canEdit && all.length && !shopMode ? (
         <Pressable nativeID="master-seed-more" disabled={!!busy} onPress={seed} style={[styles.btn, styles.btnGhost, { alignSelf: "flex-start" }]}>
           {busy === "seed" ? <ActivityIndicator color="#1A2E1A" /> : <Text style={[styles.btnText, { color: "#1A2E1A" }]}>📥 Add missing starter items</Text>}
         </Pressable>
