@@ -167,7 +167,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
       </View>
       <Text style={styles.help}>
         Everything Kadai Veedhi delivers: our own store&apos;s orders, and partner-shop orders we pick up. Choose a delivery person. Riders with a login (📱 -
-        create them in Staff with &quot;🛵 Delivery rider&quot;) see it in their rider screen and get a notification; for others, send the details on WhatsApp.
+        add them in Users → Delivery riders) see it in their rider screen and get a notification; for others, send the details on WhatsApp.
       </Text>
 
       <View style={styles.card}>
@@ -180,7 +180,7 @@ export default function PickupsPanel({ orders, onRefresh, canEdit = true, canEdi
               </Text>
             </View>
           ))}
-          {people.length === 0 && riders.length === 0 ? <Text style={styles.muted}>None yet - add riders in Staff (with the app) or below (WhatsApp only).</Text> : null}
+          {people.length === 0 && riders.length === 0 ? <Text style={styles.muted}>None yet - add riders in Users → Delivery riders (with the app) or below (WhatsApp only).</Text> : null}
           {people.map((p, i) => (
             <View key={p.phone + i} style={styles.person}>
               <Text style={styles.personText}>

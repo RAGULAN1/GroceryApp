@@ -30,7 +30,7 @@ import StaffManager from "../components/admin/StaffManager";
 import ShopsManager from "../components/admin/ShopsManager";
 import PickupsPanel from "../components/admin/PickupsPanel";
 import NotifyPanel from "../components/admin/NotifyPanel";
-import { pushOrderStatus } from "../lib/push";
+import { pushNudge, pushOrderStatus } from "../lib/push";
 import BackButton from "../components/store/BackButton";
 import { FChip, FRow, FSearch, FilterPanel } from "../components/admin/AdminFilters";
 import { STAFF_PERMS, accessOf, fetchMyStaffRecord } from "../lib/staff";
@@ -40,7 +40,8 @@ import { orderCopyText, whatsappLink } from "../lib/orderText";
 import { billText, orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
 import { reduceKvStock } from "../lib/kvStock";
-import { CREDIT_METHOD, addEntry } from "../lib/credit";
+import { CREDIT_METHOD, addEntry, fetchBooks } from "../lib/credit";
+import UserTabs from "../components/admin/UserTabs";
 import { changePoints, pointsEarned } from "../lib/loyalty";
 import CreditPanel from "../components/admin/CreditPanel";
 import DailyPrices from "../components/admin/DailyPrices";
@@ -126,6 +127,8 @@ export default function AdminScreen() {
   // Users filters
   const [userSearch, setUserSearch] = useState("");
   const [userShow, setUserShow] = useState("all");
+  const [creditBooks, setCreditBooks] = useState([]); // Users -> Buyers -> 💰 Credit to collect
+  const [nudging, setNudging] = useState("");
   const [userSort, setUserSort] = useState("recent");
   const [reportProductSearch, setReportProductSearch] = useState("");
   const [dashRange, setDashRange] = useState("all");
@@ -209,6 +212,9 @@ export default function AdminScreen() {
   useEffect(() => { selectedStatusRef.current = selectedStatus; }, [selectedStatus]);
   useEffect(() => { selectedCategoryRef.current = selectedCategory; }, [selectedCategory]);
   useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
+  useEffect(() => {
+    if (activeTab === "customers" && adminInfo && !adminInfo.isStaff) fetchBooks().then(setCreditBooks).catch(() => {});
+  }, [activeTab, adminInfo]);
 
   const fetchOrders = async () => {
     try {
@@ -823,6 +829,7 @@ export default function AdminScreen() {
     { key: "shops", emoji: "🏪", label: "Shops", ownerOnly: true },
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
+    { key: "riders", emoji: "🛵", label: "Riders", ownerOnly: true },
     { key: "server", emoji: "🖥️", label: "Server", ownerOnly: true },
     { key: "account", emoji: isOwner || !adminInfo ? "👑" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
   ];
@@ -1489,18 +1496,67 @@ export default function AdminScreen() {
     const lastLogin = (c) => new Date(c.fields?.lastLogin?.stringValue || c.updateTime || 0).getTime();
     const uq = userSearch.trim().toLowerCase();
     const weekAgo = Date.now() - 7 * 86400000;
+    // Users -> Buyers tabs: New / Online today / Credit to collect / Active (ordered in 30 days) / Inactive
+    const uidOf = (c) => c.fields?.uid?.stringValue || (c.name || "").split("/").pop();
+    const lastOrderAt = {};
+    for (const o of orders) {
+      const u = o.fields?.userId?.stringValue;
+      const t = new Date(o.fields?.createdAt?.stringValue || o.createTime || 0).getTime();
+      if (u && t > (lastOrderAt[u] || 0)) lastOrderAt[u] = t;
+    }
+    const dueOf = Object.fromEntries(creditBooks.filter((b) => b.balance > 0).map((b) => [b.uid, b.balance]));
+    const monthAgo = Date.now() - 30 * 86400000;
+    const BUYER_TESTS = {
+      new: (c) => new Date(c.createTime || 0).getTime() >= weekAgo,
+      live: (c) => lastLogin(c) >= Date.now() - 86400000,
+      pay: (c) => dueOf[uidOf(c)] > 0,
+      active: (c) => (lastOrderAt[uidOf(c)] || 0) >= monthAgo,
+      inactive: (c) => (lastOrderAt[uidOf(c)] || 0) < monthAgo,
+      all: () => true,
+    };
+    const buyerTabs = [
+      { key: "new", label: "🆕 New buyers", hint: "Signed up in the last 7 days." },
+      { key: "live", label: "🟢 Buyers online today", hint: "Opened the website in the last 24 hours." },
+      { key: "pay", label: "💰 Credit to collect", hint: "Money due in the Credit book (Orders → Credit book)." },
+      { key: "active", label: "● Active buyers", hint: "Ordered in the last 30 days." },
+      { key: "inactive", label: "○ Inactive buyers", hint: "No order for 30 days (or never ordered). Send them a “come back” message." },
+      { key: "all", label: "All buyers" },
+    ].map((t) => ({ ...t, count: customers.filter(BUYER_TESTS[t.key]).length }));
     let shownUsers = customers.filter((c) => {
       const f = c.fields || {};
       if (uq && ![f.displayName?.stringValue, f.email?.stringValue, f.phone?.stringValue].some((v) => (v || "").toLowerCase().includes(uq))) return false;
-      if (userShow === "buyers" && ordersOf(c) === 0) return false;
-      if (userShow === "none" && ordersOf(c) > 0) return false;
-      if (userShow === "recent" && lastLogin(c) < weekAgo) return false;
+      if (!(BUYER_TESTS[userShow] || BUYER_TESTS.all)(c)) return false;
       return true;
     });
+    const COME_BACK = {
+      title: "We miss you! 🛒 உங்களை மிஸ் பண்றோம்!",
+      body: "Offers are waiting for you at Kadai Veedhi - order soon! கடை வீதியில் உங்களுக்காக ஆஃபர்கள் காத்திருக்கின்றன - விரைவில் ஆர்டர் செய்யுங்கள்!",
+    };
+    const comeBackText = (name) =>
+      `Hi ${name || ""} 👋 We miss you at Kadai Veedhi! 🛒 Offers are waiting for you - order soon: ${SITE_URL}/offers\n\nவணக்கம் ${name || ""} 👋 கடை வீதியில் உங்களுக்காக ஆஃபர்கள் காத்திருக்கின்றன - விரைவில் ஆர்டர் செய்யுங்கள்!`;
+    const sendComeBack = () => {
+      const uids = shownUsers.map(uidOf).filter(Boolean);
+      if (!uids.length) return;
+      showAlert("Send “come back” message?", `${uids.length} inactive buyer(s) get a notification on their phone (only those who turned notifications on):\n\n${COME_BACK.title}\n${COME_BACK.body}`, [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Send",
+          onPress: async () => {
+            setNudging("busy");
+            try {
+              const r = await pushNudge(uids, { ...COME_BACK, url: "/offers" });
+              setNudging(`✅ Sent to ${r.sent} phone(s). ${r.tried - r.reached} buyer(s) have notifications off - use 💬 WhatsApp for them.`);
+            } catch (e) {
+              setNudging(`⚠️ ${e.message}`);
+            }
+          },
+        },
+      ]);
+    };
     if (userSort === "recent") shownUsers = [...shownUsers].sort((a, b) => lastLogin(b) - lastLogin(a));
     if (userSort === "orders") shownUsers = [...shownUsers].sort((a, b) => ordersOf(b) - ordersOf(a));
     if (userSort === "name") shownUsers = [...shownUsers].sort((a, b) => (a.fields?.displayName?.stringValue || "").localeCompare(b.fields?.displayName?.stringValue || ""));
-    const usersFiltered = !!uq || userShow !== "all" || userSort !== "recent";
+    const usersFiltered = !!uq || userSort !== "recent";
     return (
     <ScrollView showsVerticalScrollIndicator={false}>
       <View style={[styles.statCard, { backgroundColor: "#E8D5FF", width: "100%", marginBottom: 16 }]}>
@@ -1511,11 +1567,19 @@ export default function AdminScreen() {
       <TouchableOpacity style={styles.refreshBtn} onPress={fetchCustomers}>
         <Text style={styles.refreshBtnText}>🔄 Refresh Users</Text>
       </TouchableOpacity>
+      <View style={{ marginBottom: 12 }}>
+        <UserTabs tabs={buyerTabs} active={userShow} onChange={(k) => { setUserShow(k); setNudging(""); }} />
+      </View>
+      {userShow === "inactive" && isOwner && shownUsers.length ? (
+        <View style={{ marginBottom: 12, gap: 6 }}>
+          <TouchableOpacity nativeID="nudge-inactive" disabled={nudging === "busy"} onPress={sendComeBack} style={[styles.addBtn, { marginBottom: 0 }, nudging === "busy" && { opacity: 0.6 }]}>
+            <Text style={styles.addBtnText}>{nudging === "busy" ? "Sending…" : `🔔 Send “come back - offers waiting” to ${shownUsers.length} buyer(s)`}</Text>
+          </TouchableOpacity>
+          {nudging && nudging !== "busy" ? <Text nativeID="nudge-result" style={{ color: nudging.startsWith("✅") ? "#155724" : "#B3261E", fontWeight: "700" }}>{nudging}</Text> : null}
+        </View>
+      ) : null}
       <FilterPanel active={usersFiltered} onClear={() => { setUserSearch(""); setUserShow("all"); setUserSort("recent"); }} count={shownUsers.length} noun="users">
         <FSearch value={userSearch} onChange={setUserSearch} placeholder="Search by name, email or phone" />
-        <FRow label="Show:">
-          {[["all", "All"], ["buyers", "Have ordered"], ["none", "No orders yet"], ["recent", "Active last 7 days"]].map(([k, l]) => <FChip key={k} label={l} active={userShow === k} onPress={() => setUserShow(k)} />)}
-        </FRow>
         <FRow label="Sort:">
           {[["recent", "Last login"], ["orders", "Most orders"], ["name", "Name A–Z"]].map(([k, l]) => <FChip key={k} label={l} active={userSort === k} color="#C4622D" onPress={() => setUserSort(k)} />)}
         </FRow>
@@ -1543,12 +1607,18 @@ export default function AdminScreen() {
               {fields.phone?.stringValue ? <Text style={styles.customerCardEmail}>📱 {fields.phone.stringValue}</Text> : null}
               <Text style={styles.customerCardEmail}>{fields.email?.stringValue}</Text>
               {lastAddr ? <Text style={styles.customerCardEmail}>📍 {lastAddr}</Text> : null}
-              <Text style={styles.customerCardDate}>Last login: {new Date(fields.lastLogin?.stringValue || Date.now()).toLocaleDateString()}{spent ? `  ·  Spent ₹${spent}` : ""}</Text>
+              <Text style={styles.customerCardDate}>Last login: {new Date(fields.lastLogin?.stringValue || Date.now()).toLocaleDateString()}{spent ? `  ·  Spent ₹${spent}` : ""}{lastOrderAt[uid] ? `  ·  Last order ${new Date(lastOrderAt[uid]).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : "  ·  No orders yet"}</Text>
+              {dueOf[uid] ? <Text nativeID={`credit-due-${uid}`} style={[styles.customerCardDate, { color: "#B3261E", fontWeight: "800" }]}>💰 ₹{dueOf[uid]} due in the Credit book</Text> : null}
             </View>
             <View style={{ alignItems: "flex-end", gap: 8 }}>
               <TouchableOpacity nativeID={`customer-orders-${uid}`} disabled={!orderCount} onPress={() => setOpenUser(open ? "" : uid)} style={[styles.stockBadge, { backgroundColor: orderCount > 0 ? "#D4EDDA" : "#f0f0f0" }]}>
                 <Text style={[styles.stockBadgeText, { color: orderCount > 0 ? "#155724" : "#888" }]}>{orderCount} orders{orderCount ? (open ? " ▴" : " ▾") : ""}</Text>
               </TouchableOpacity>
+              {userShow === "inactive" && fields.phone?.stringValue ? (
+                <TouchableOpacity nativeID={`wa-comeback-${uid}`} onPress={() => Linking.openURL(whatsappLink(comeBackText(fields.displayName?.stringValue), fields.phone.stringValue))} style={[styles.stockBadge, { backgroundColor: "#E7F7EC" }]}>
+                  <Text style={[styles.stockBadgeText, { color: "#155724" }]}>💬 WhatsApp</Text>
+                </TouchableOpacity>
+              ) : null}
               {canDelete ? (
                 <TouchableOpacity style={styles.deleteSmall} onPress={() => deleteCustomer(customer)}>
                   <Text style={styles.deleteSmallText}>🗑 Delete</Text>
@@ -2040,9 +2110,12 @@ export default function AdminScreen() {
       ],
     },
     {
-      key: "g-customers", label: "Customers", icon: "people-outline",
+      key: "g-users", label: "Users", icon: "people-outline",
       items: [
-        { key: "customers", tab: "customers", label: "Users", icon: "person-outline" },
+        { key: "shops", tab: "shops", label: "Shops", icon: "storefront-outline" },
+        { key: "customers", tab: "customers", label: "Buyers", icon: "person-outline" },
+        { key: "riders", tab: "riders", label: "Delivery riders", icon: "bicycle-outline" },
+        { key: "staff", tab: "staff", label: "Staff", icon: "id-card-outline" },
         { key: "wa-offers", tab: "combos", anchor: "wa-offers", label: "WhatsApp offers", icon: "logo-whatsapp" },
       ],
     },
@@ -2057,12 +2130,10 @@ export default function AdminScreen() {
       ],
     },
     { key: "g-reports", label: "Reports", icon: "stats-chart-outline", items: [{ key: "report", tab: "report", label: "Sales report", icon: "trending-up-outline" }] },
-    { key: "g-shops", label: "Shops", icon: "storefront-outline", items: [{ key: "shops", tab: "shops", label: "All shops", icon: "business-outline" }] },
     {
       key: "g-settings", label: "Settings", icon: "settings-outline",
       items: [
         { key: "store", tab: "store", label: "Store", icon: "options-outline" },
-        { key: "staff", tab: "staff", label: "Staff", icon: "id-card-outline" },
         { key: "server", tab: "server", label: "Server & backups", icon: "server-outline" },
         { key: "account", tab: "account", label: isOwner || !adminInfo ? "My account" : "Me", icon: "person-circle-outline" },
       ],
@@ -2136,7 +2207,12 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "account" && renderAccount()}
           {canSee(activeTab) && activeTab === "staff" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <StaffManager />
+              <StaffManager kind="staff" orders={orders} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "riders" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <StaffManager kind="rider" orders={orders} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "pickups" && (

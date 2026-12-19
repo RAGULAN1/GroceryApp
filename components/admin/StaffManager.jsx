@@ -4,14 +4,20 @@ import { showAlert } from "../../lib/alert";
 import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
 import { makeTempPassword } from "../../lib/sellerAccounts";
 import { resetLoginPassword } from "../../lib/push";
-import { ROLE_PRESETS, STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
+import { ROLE_PRESETS, STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, isRiderOnly, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
+import UserTabs, { daysAgo, timeOf } from "./UserTabs";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
 const EMPTY = { name: "", email: "", phone: "", password: "", role: "Order packing", perms: ["orders"], active: true };
+const EMPTY_RIDER = { ...EMPTY, role: "Delivery rider", perms: ["delivery"] };
+const DONE = ["Delivered", "Cancelled"];
 
-/** Admin -> 🧑‍💼 Staff (owner only): create, edit, turn off and remove worker / office staff logins. */
-export default function StaffManager() {
+/**
+ * Admin -> 👥 Users -> 🧑‍💼 Staff / 🛵 Delivery riders (owner only): create, edit, turn off and remove logins.
+ * kind "rider" = logins with only 🛵 Delivery access; kind "staff" = everyone else. orders = Admin's orders.
+ */
+export default function StaffManager({ kind = "", orders = [] }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(null);
@@ -19,6 +25,8 @@ export default function StaffManager() {
   const [showPw, setShowPw] = useState(false);
   const [staffSearch, setStaffSearch] = useState("");
   const [staffShow, setStaffShow] = useState("all");
+  const [tab, setTab] = useState("all");
+  const riders = kind === "rider";
 
   const load = useCallback(async () => {
     try {
@@ -35,7 +43,45 @@ export default function StaffManager() {
 
   const isNew = editing && !editing.uid;
   const sq = staffSearch.trim().toLowerCase();
-  const shownStaff = (list || []).filter((s) => {
+  // rider work from the orders: on the way now, cash collected but not handed over yet
+  const work = {};
+  for (const o of orders) {
+    const f = o.fields || {};
+    const uid = f.riderUid?.stringValue;
+    if (!uid) continue;
+    const w = (work[uid] ||= { onWay: 0, cash: 0, cashOrders: 0 });
+    if (!DONE.includes(f.status?.stringValue)) w.onWay += 1;
+    const cash = Number(f.cashCollected?.integerValue || f.cashCollected?.stringValue || 0);
+    if (cash > 0 && f.cashSettled?.stringValue !== "yes") {
+      w.cash += cash;
+      w.cashOrders += 1;
+    }
+  }
+  const mine = (list || []).filter((s) => !kind || (riders ? isRiderOnly(s.perms) : !isRiderOnly(s.perms)));
+  const week = daysAgo(7);
+  const TESTS = {
+    new: (s) => timeOf(s.createdAt) >= week,
+    live: (s) => s.active && (work[s.uid]?.onWay || 0) > 0,
+    pay: (s) => (work[s.uid]?.cash || 0) > 0,
+    active: (s) => s.active,
+    inactive: (s) => !s.active,
+    all: () => true,
+  };
+  const word = riders ? "riders" : "staff";
+  const tabs = [
+    { key: "new", label: `🆕 New ${word}`, hint: "Added in the last 7 days." },
+    ...(riders
+      ? [
+          { key: "live", label: "🛵 Riders on delivery", hint: "Riders with an order on the way now." },
+          { key: "pay", label: "💵 Cash to collect", hint: "Cash-on-delivery money the rider collected and has not handed over. Mark it received in Orders → Deliveries / pickups." },
+        ]
+      : []),
+    { key: "active", label: `● Active ${word}`, hint: "Can log in." },
+    { key: "inactive", label: `○ Inactive ${word}`, hint: "Turned off - cannot log in." },
+    { key: "all", label: `All ${word}` },
+  ].map((t) => ({ ...t, count: mine.filter(TESTS[t.key]).length }));
+  const shownStaff = mine.filter((s) => {
+    if (kind && !(TESTS[tab] || TESTS.all)(s)) return false;
     if (staffShow === "active" && !s.active) return false;
     if (staffShow === "blocked" && s.active) return false;
     if (staffShow === "edit" && !s.perms.includes("edit")) return false;
@@ -275,30 +321,42 @@ export default function StaffManager() {
   // ---------- list ----------
   return (
     <View style={styles.wrap}>
-      <Text style={styles.title}>🧑‍💼 Staff logins</Text>
+      <Text style={styles.title}>{riders ? "🛵 Delivery riders" : "🧑‍💼 Staff logins"}</Text>
+      {riders ? (
+        <Text style={styles.sub}>
+          Each rider logs in at kadaiveedhistore.com/signin with their mobile number (or email) and password and sees only the orders you give them.
+        </Text>
+      ) : (
       <Text style={styles.sub}>
         Create logins for workers, office staff and delivery riders. Each person logs in at kadaiveedhistore.com/signin with their email (or
         mobile number) and password, and sees only the Admin tabs you tick. Riders (only &quot;🛵 Delivery rider&quot; ticked) get the rider screen.
       </Text>
-      <Pressable style={styles.createBtn} onPress={() => setEditing({ ...EMPTY, perms: [...EMPTY.perms] })}>
-        <Text style={styles.createText}>➕ Create staff login</Text>
+      )}
+      <Pressable nativeID="add-login" style={styles.createBtn} onPress={() => setEditing(riders ? { ...EMPTY_RIDER, perms: [...EMPTY_RIDER.perms] } : { ...EMPTY, perms: [...EMPTY.perms] })}>
+        <Text style={styles.createText}>{riders ? "➕ Add new rider" : "➕ Create staff login"}</Text>
       </Pressable>
+      {kind && list ? (
+        <View style={{ marginTop: 12 }}>
+          <UserTabs tabs={tabs} active={tab} onChange={setTab} />
+        </View>
+      ) : null}
 
       {error ? <Text style={styles.warn}>⚠ {error}</Text> : null}
       {list === null ? <ActivityIndicator color={GREEN} style={{ marginTop: 20 }} /> : null}
-      {list && list.length > 1 ? (
+      {list && mine.length > 1 ? (
         <View style={{ marginTop: 12 }}>
           <FilterPanel active={!!staffSearch || staffShow !== "all"} onClear={() => { setStaffSearch(""); setStaffShow("all"); }} count={shownStaff.length} noun="staff">
             <FSearch value={staffSearch} onChange={setStaffSearch} placeholder="Search name, email, phone or role" />
             <FRow label="Show:">
-              {[["all", "All"], ["active", "● Active"], ["blocked", "○ Blocked"], ["edit", "✏️ Can edit"], ["view", "👁 View only"]].map(([k, l]) => (
+              {(kind ? [["all", "All"], ["edit", "✏️ Can edit"], ["view", "👁 View only"]] : [["all", "All"], ["active", "● Active"], ["blocked", "○ Blocked"], ["edit", "✏️ Can edit"], ["view", "👁 View only"]]).map(([k, l]) => (
                 <FChip key={k} label={l} active={staffShow === k} onPress={() => setStaffShow(k)} />
               ))}
             </FRow>
           </FilterPanel>
         </View>
       ) : null}
-      {list && list.length === 0 && !error ? <Text style={[styles.muted, { textAlign: "center", marginTop: 20 }]}>No staff yet.</Text> : null}
+      {list && mine.length === 0 && !error ? <Text style={[styles.muted, { textAlign: "center", marginTop: 20 }]}>{riders ? "No riders yet." : "No staff yet."}</Text> : null}
+      {list && mine.length > 0 && shownStaff.length === 0 ? <Text style={[styles.muted, { textAlign: "center", marginTop: 20 }]}>Nobody here.</Text> : null}
 
       {shownStaff.map((s) => (
         <Pressable key={s.uid} onPress={() => setEditing({ ...s, perms: [...s.perms] })} style={[styles.card, !s.active && { opacity: 0.6 }]}>
@@ -312,6 +370,12 @@ export default function StaffManager() {
                 {s.role || "Staff"} · {s.email}
                 {s.phone ? ` · ${s.phone}` : ""}
               </Text>
+              {work[s.uid]?.onWay ? <Text style={[styles.permsLine, { color: "#155724" }]}>🛵 {work[s.uid].onWay} order(s) on the way</Text> : null}
+              {work[s.uid]?.cash ? (
+                <Text nativeID={`rider-cash-${s.uid}`} style={[styles.permsLine, { color: "#B3261E", fontWeight: "800" }]}>
+                  💵 ₹{work[s.uid].cash} cash to collect ({work[s.uid].cashOrders} orders)
+                </Text>
+              ) : null}
               <Text style={styles.permsLine}>
                 Can open: {s.perms.map((k) => STAFF_PERMS.find((p) => p.key === k)?.label).filter(Boolean).join(", ") || "nothing"}
               </Text>
@@ -330,7 +394,7 @@ export default function StaffManager() {
               disabled={busy === s.uid}
               style={[styles.pill, s.active ? styles.pillOn : styles.pillOff, busy === s.uid && { opacity: 0.5 }]}
             >
-              <Text style={[styles.pillText, { color: s.active ? "#155724" : "#721C24" }]}>{busy === s.uid ? "..." : s.active ? "● Active" : "○ Blocked"}</Text>
+              <Text style={[styles.pillText, { color: s.active ? "#155724" : "#721C24" }]}>{busy === s.uid ? "..." : s.active ? "● Active" : "○ Inactive"}</Text>
             </Pressable>
           </View>
           <Text style={[styles.muted, { marginTop: 6 }]}>Tap to edit access →</Text>

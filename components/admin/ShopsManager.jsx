@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
-import { SHOP_DELIVERY, SHOP_STATUS, deleteShop, fetchAllShops, setShopStatus } from "../../lib/shops";
-import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
+import { SHOP_DELIVERY, SHOP_PLANS, SHOP_STATUS, deleteShop, fetchAllShops, nextPaidUntil, planDue, setShopPlan, setShopStatus } from "../../lib/shops";
+import { FSearch, FilterPanel } from "./AdminFilters";
+import UserTabs, { daysAgo, timeOf } from "./UserTabs";
 import ShopSales from "./ShopSales";
 import AddShopForm from "./AddShopForm";
 import EditShopForm from "./EditShopForm";
@@ -13,7 +14,7 @@ const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 
-/** Admin -> 🏪 Shops (owner only): add partner shops (creates their seller login), block / unblock, sales. */
+/** Admin -> 👥 Users -> 🏪 Shops (owner only): add partner shops (creates their seller login), plan payment, block / unblock, sales. */
 export default function ShopsManager({ orders = [] }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
@@ -30,8 +31,8 @@ export default function ShopsManager({ orders = [] }) {
       setError("");
       const all = await fetchAllShops();
       setList(all);
-      // open on "Waiting" only when something is waiting
-      setShow((cur) => (cur === "pending" && !all.some((x) => x.status === "pending") ? "all" : cur));
+      // open on "New shops" when something is waiting
+      setShow((cur) => (cur === "all" && all.some((x) => x.status === "pending") ? "new" : cur));
     } catch (e) {
       setError(e.message);
       setList([]);
@@ -73,11 +74,35 @@ export default function ShopsManager({ orders = [] }) {
 
   if (list === null) return <ActivityIndicator color={GREEN} style={{ marginTop: 30 }} />;
 
-  const count = (k) => list.filter((x) => x.status === k).length;
+  // last order of each shop (Active = an order in the last 30 days)
+  const lastOrder = {};
+  for (const o of orders) {
+    const f = o.fields || {};
+    const id = f.shopId?.stringValue;
+    const t = timeOf(f.createdAt?.stringValue || o.createTime);
+    if (id && t > (lastOrder[id] || 0)) lastOrder[id] = t;
+  }
+  const month = daysAgo(30);
+  const TESTS = {
+    new: (x) => x.status === "pending",
+    live: (x) => x.status === "approved",
+    pay: (x) => planDue(x),
+    active: (x) => x.status === "approved" && (lastOrder[x.id] || 0) >= month,
+    inactive: (x) => x.status === "blocked" || x.status === "rejected" || (x.status === "approved" && (lastOrder[x.id] || 0) < month),
+    all: () => true,
+  };
+  const tabs = [
+    { key: "new", label: "🆕 New shops", hint: "Waiting for your check. Approve to make them live." },
+    { key: "live", label: "✅ Shops live", hint: "Shown to customers now." },
+    { key: "pay", label: "💰 Plan payment pending", hint: "Live shops whose monthly plan is not paid (or no plan chosen). Tap 💰 Paid 1 month when they pay." },
+    { key: "active", label: "● Active shops", hint: "Live shops with an order in the last 30 days." },
+    { key: "inactive", label: "○ Inactive shops", hint: "Blocked, not approved, or no order for 30 days." },
+    { key: "all", label: "All shops" },
+  ].map((t) => ({ ...t, count: list.filter(TESTS[t.key]).length }));
   const sq = q.trim().toLowerCase();
   const shown = list.filter(
     (x) =>
-      (show === "all" || x.status === show) &&
+      (TESTS[show] || TESTS.all)(x) &&
       (!sq || [x.shopName, x.ownerName, x.mobile, x.area, x.district, x.email].some((v) => String(v || "").toLowerCase().includes(sq))),
   );
 
@@ -103,19 +128,9 @@ export default function ShopsManager({ orders = [] }) {
       {adding ? <AddShopForm onCreated={load} onClose={() => setAdding(false)} /> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
+      <UserTabs tabs={tabs} active={show} onChange={setShow} />
       <FilterPanel>
         <FSearch value={q} onChange={setQ} placeholder="Search shop, owner, mobile, area" />
-        <FRow label="Show:">
-          {[
-            ["pending", `⏳ Waiting (${count("pending")})`],
-            ["approved", `✅ Live (${count("approved")})`],
-            ["rejected", `✋ Not approved (${count("rejected")})`],
-            ["blocked", `⛔ Blocked (${count("blocked")})`],
-            ["all", `All (${list.length})`],
-          ].map(([k, l]) => (
-            <FChip key={k} label={l} active={show === k} onPress={() => setShow(k)} />
-          ))}
-        </FRow>
       </FilterPanel>
 
       {shown.length === 0 ? <Text style={styles.empty}>{list.length ? "No shops here." : "No shops yet. Tap ➕ Add shop to add the first one."}</Text> : null}
@@ -149,7 +164,9 @@ export default function ShopsManager({ orders = [] }) {
             <Text style={styles.small}>
               Applied {when(x.createdAt)}
               {x.approvedAt ? ` · Approved ${when(x.approvedAt)}` : ""}
+              {lastOrder[x.id] ? ` · Last order ${when(new Date(lastOrder[x.id]).toISOString())}` : x.status === "approved" ? " · No orders yet" : ""}
             </Text>
+            {x.status === "approved" ? <PlanBox shop={x} busy={busy} setBusy={setBusy} onSaved={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} /> : null}
 
             <TextInput
               value={notes[x.id] ?? x.adminNote ?? ""}
@@ -256,6 +273,42 @@ export default function ShopsManager({ orders = [] }) {
   );
 }
 
+/** Monthly plan of a live shop: choose the plan, mark a month paid. */
+function PlanBox({ shop, busy, setBusy, onSaved }) {
+  const due = planDue(shop);
+  const plan = SHOP_PLANS[shop.plan];
+  const save = async (key, change) => {
+    setBusy(shop.id + key);
+    try {
+      onSaved(await setShopPlan(shop.id, change));
+    } catch (e) {
+      showAlert("Could not save", e.message);
+    } finally {
+      setBusy("");
+    }
+  };
+  const paidTill = shop.planPaidUntil ? new Date(`${shop.planPaidUntil}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+  return (
+    <View style={[styles.planBox, due && styles.planDue]} nativeID={`plan-${shop.id}`}>
+      <Text style={[styles.planText, due && { color: "#B3261E" }]}>
+        {!plan
+          ? "💰 No plan chosen yet"
+          : !plan.fee
+            ? `📋 ${plan.label} (free)`
+            : `📋 ${plan.label} ₹${plan.fee}/month · ${due ? (paidTill ? `⚠️ payment pending (paid till ${paidTill})` : "⚠️ payment pending") : `paid till ${paidTill}`}`}
+      </Text>
+      <View style={styles.actions}>
+        {Object.entries(SHOP_PLANS).map(([k, p]) => (
+          <Pressable key={k} nativeID={`plan-${shop.id}-${k}`} disabled={!!busy} onPress={() => save("plan", { plan: k })} style={[styles.planChip, shop.plan === k && styles.planChipOn]}>
+            <Text style={[styles.planChipText, shop.plan === k && { color: "#fff" }]}>{p.fee ? `${p.label} ₹${p.fee}` : p.label}</Text>
+          </Pressable>
+        ))}
+        {plan?.fee ? <Btn label="💰 Paid 1 month" solid busy={busy === shop.id + "paid"} onPress={() => save("paid", { planPaidUntil: nextPaidUntil(shop) })} /> : null}
+      </View>
+    </View>
+  );
+}
+
 function Btn({ label, onPress, solid, danger, busy }) {
   return (
     <Pressable onPress={onPress} disabled={busy} style={[styles.btn, solid && styles.btnSolid, danger && styles.btnDanger, busy && { opacity: 0.6 }]}>
@@ -287,4 +340,10 @@ const styles = StyleSheet.create({
   btnSolid: { backgroundColor: ACCENT, borderColor: ACCENT },
   btnDanger: { borderColor: "#B3261E" },
   btnText: { color: GREEN, fontWeight: "700" },
+  planBox: { backgroundColor: "#F3F7F0", borderRadius: 8, padding: 10, marginTop: 8 },
+  planDue: { backgroundColor: "#FDF0EF" },
+  planText: { fontWeight: "800", color: GREEN },
+  planChip: { borderWidth: 1, borderColor: "#ccc", borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: "#fff" },
+  planChipOn: { backgroundColor: GREEN, borderColor: GREEN },
+  planChipText: { fontWeight: "700", color: GREEN, fontSize: 13 },
 });

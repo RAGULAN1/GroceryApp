@@ -61,6 +61,7 @@ export default {
       if (path === "/order-placed") return reply(await orderPlaced(ctx, body));
       if (path === "/order-status") return reply(await orderStatus(ctx, body));
       if (path === "/offer") return reply(await offer(ctx, body));
+      if (path === "/nudge") return reply(await nudge(ctx, body));
       if (path === "/test") return reply(await testPush(ctx, body));
       if (path === "/rider-assigned") return reply(await riderAssigned(ctx, body));
       if (path === "/reset-password") return reply(await resetPassword(ctx, body));
@@ -260,6 +261,23 @@ async function offer(ctx, { title, body, url = "/offers", cursor }) {
   const { subs, cursor: next } = await subsOf(ctx.env, "s:customer:", MAX_PUSHES, cursor || undefined);
   const sent = await pushAll(ctx.env, subs, { title: t, body: String(body || "").slice(0, 200), url: String(url).startsWith("/") ? url : "/offers", tag: "offer" });
   return { ok: true, sent, tried: subs.length, cursor: next };
+}
+
+/** Owner: a message to chosen customers (e.g. inactive buyers: "offers are waiting"). Up to 10 per call. */
+async function nudge(ctx, { uids, title, body, url = "/offers" }) {
+  if (!isAdmin(ctx)) throw fail("Only the owner can send this.", 403);
+  const t = String(title || "").trim().slice(0, 80);
+  if (!t) throw fail("Title needed");
+  const list = [...new Set((Array.isArray(uids) ? uids : []).filter((u) => /^[A-Za-z0-9_-]{6,64}$/.test(String(u))))].slice(0, 10);
+  let subs = [];
+  let reached = 0;
+  for (const uid of list) {
+    const mine = (await subsOf(ctx.env, `s:customer:${uid}:`, 3)).subs;
+    if (mine.length) reached += 1;
+    subs = subs.concat(mine);
+  }
+  const sent = await pushAll(ctx.env, subs, { title: t, body: String(body || "").slice(0, 200), url: String(url).startsWith("/") ? url : "/offers", tag: "nudge" });
+  return { ok: true, sent, reached, tried: list.length };
 }
 
 /** Right after turning notifications on: a test notification to the caller's own phones (once a minute). */
