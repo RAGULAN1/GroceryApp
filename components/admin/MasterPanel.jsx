@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import SelectBox from "../store/SelectBox";
 import { showAlert } from "../../lib/alert";
 import { KINDS, UNIT_KINDS, addMissingSeed, deleteMaster, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
 
-// Admin -> Catalogue -> 🗂️ Master: the lists "Create new product" picks from.
+// Admin -> 🗂️ Master -> Categories / Types / Products / Brands / Quantities (one menu item each):
+// the common lists "Create new product" (and other screens) pick from.
 //   Categories -> Types (per category) -> Product names (per type); Brands; Quantities (per category).
 // Add / Edit / Save, Remove (hidden, can be restored), Delete (for good, only after Remove).
 const EMPTY = { id: "", name: "", nameTa: "", emoji: "", unitKind: "weight" };
 
-export default function MasterPanel({ canEdit = true, canDelete = true }) {
+export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDelete = true }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
-  const [kind, setKind] = useState("category");
+  const [kindState, setKind] = useState("category");
+  const kind = kindProp || kindState; // from the side menu (Master -> Categories ...)
+  const [open, setOpen] = useState(false); // "➕ Add new" form shown
   const [catId, setCatId] = useState("");
   const [typeId, setTypeId] = useState("");
   const [form, setForm] = useState(EMPTY);
@@ -34,6 +37,12 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    setForm(EMPTY);
+    setOpen(false);
+    setMsg("");
+    setQ("");
+  }, [kindProp]);
 
   const all = useMemo(() => list || [], [list]);
   const cats = all.filter((e) => e.kind === "category" && e.active);
@@ -78,6 +87,7 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
         setMsg(`✅ Added "${name}".`);
       }
       setForm(EMPTY);
+      setOpen(false);
       await load();
     } catch (e) {
       showAlert("Not saved", e.message);
@@ -88,7 +98,9 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
 
   const edit = (e) => {
     setForm({ id: e.id, name: e.name, nameTa: e.nameTa, emoji: e.emoji, unitKind: e.unitKind || "weight", builtin: e.builtin });
+    setOpen(true);
     setMsg("");
+    if (Platform.OS === "web") setTimeout(() => document.getElementById("master-form")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   };
 
   const toggle = async (e, on) => {
@@ -191,9 +203,18 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
 
   return (
     <View style={styles.wrap} nativeID="master-panel">
-      <Text style={styles.h1}>🗂️ Master</Text>
+      {kindProp ? (
+        <>
+          <Text style={styles.crumb}>🗂️ Master</Text>
+          <Text style={styles.h1}>
+            {kindInfo.emoji} {kindInfo.label}
+          </Text>
+        </>
+      ) : (
+        <Text style={styles.h1}>🗂️ Master</Text>
+      )}
       <Text style={styles.muted}>
-        Make the lists once here. Then Products → “+ Create new product” lets you pick Category → Type → Product → Brand → Quantity and type only the price.
+        Make the common lists once here. Then Products → “+ Create new product” lets you pick Category → Type → Product → Brand → Quantity and type only the price.
       </Text>
       {error ? <Text style={styles.bad}>⚠️ {error}</Text> : null}
 
@@ -209,6 +230,7 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
         </View>
       ) : null}
 
+      {kindProp ? null : (
       <View style={styles.kinds}>
         {KINDS.map((k) => (
           <Pressable key={k.key} nativeID={`master-kind-${k.key}`} onPress={() => pickKind(k.key)} style={[styles.kind, kind === k.key && styles.kindOn]}>
@@ -218,6 +240,7 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
           </Pressable>
         ))}
       </View>
+      )}
 
       {needsParent ? (
         <View style={styles.card}>
@@ -254,7 +277,14 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
         </View>
       ) : null}
 
-      {canEdit && (!needsParent || parent) ? (
+      {canEdit && (!needsParent || parent) && !open && !form.id ? (
+        <Pressable nativeID="master-add-new" onPress={() => { setOpen(true); setMsg(""); }} style={[styles.btn, { alignSelf: "flex-start" }]}>
+          <Text style={styles.btnText}>➕ Add new {kindInfo.one}</Text>
+        </Pressable>
+      ) : null}
+      {msg && !open ? <Text nativeID="master-msg" style={styles.ok}>{msg}</Text> : null}
+
+      {canEdit && (!needsParent || parent) && (open || form.id) ? (
         <View style={styles.card} nativeID="master-form">
           <Text style={styles.h2}>{form.id ? `✏️ Edit ${kindInfo.one}` : `➕ Add ${kindInfo.one}`}</Text>
           <TextInput
@@ -285,13 +315,10 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
             <Pressable nativeID="master-save" disabled={!!busy} onPress={save} style={[styles.btn, { flex: 1 }]}>
               {busy === "save" ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{form.id ? "💾 Save" : "➕ Add"}</Text>}
             </Pressable>
-            {form.id ? (
-              <Pressable nativeID="master-cancel" onPress={() => setForm(EMPTY)} style={[styles.btn, styles.btnGhost]}>
-                <Text style={[styles.btnText, { color: "#1A2E1A" }]}>Cancel</Text>
-              </Pressable>
-            ) : null}
+            <Pressable nativeID="master-cancel" onPress={() => { setForm(EMPTY); setOpen(false); }} style={[styles.btn, styles.btnGhost]}>
+              <Text style={[styles.btnText, { color: "#1A2E1A" }]}>Cancel</Text>
+            </Pressable>
           </View>
-          {msg ? <Text nativeID="master-msg" style={styles.ok}>{msg}</Text> : null}
         </View>
       ) : null}
 
@@ -326,6 +353,7 @@ export default function MasterPanel({ canEdit = true, canDelete = true }) {
 
 const styles = StyleSheet.create({
   wrap: { gap: 12, maxWidth: 820 },
+  crumb: { fontSize: 13, fontWeight: "700", color: "#6B7468" },
   h1: { fontSize: 22, fontWeight: "800", color: "#1A2E1A" },
   h2: { fontSize: 16, fontWeight: "800", color: "#1A2E1A", marginBottom: 8 },
   muted: { color: "#6B7468", fontSize: 13, lineHeight: 19 },

@@ -118,9 +118,9 @@ export default function CreateProduct({ products = [], startCategory = "", onAdd
         <Text style={styles.backText}>← Back to products</Text>
       </Pressable>
       <Text style={styles.h1}>➕ Create new product</Text>
-      <Text style={styles.muted}>Pick from the Master lists. Missing something? Add it in Catalogue → 🗂️ Master.</Text>
+      <Text style={styles.muted}>Pick from the Master lists. Missing something? Add it in 🗂️ Master.</Text>
       {error ? <Text style={styles.bad}>⚠️ {error}</Text> : null}
-      {!cats.length ? <Text style={styles.bad}>The Master list is empty. Open Catalogue → 🗂️ Master and load the starter list first.</Text> : null}
+      {!cats.length ? <Text style={styles.bad}>The Master list is empty. Open 🗂️ Master and load the starter list first.</Text> : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>1. Category</Text>

@@ -2035,7 +2035,6 @@ export default function AdminScreen() {
       key: "g-catalogue", label: "Catalogue", icon: "pricetags-outline",
       items: [
         { key: "products", tab: "products", label: "Products", icon: "bag-handle-outline" },
-        { key: "master", tab: "master", label: "Master", icon: "albums-outline" },
         { key: "prices", tab: "prices", label: "Prices", icon: "cash-outline" },
         { key: "combos", tab: "combos", label: "Combos & coupons", icon: "gift-outline" },
       ],
@@ -2045,6 +2044,16 @@ export default function AdminScreen() {
       items: [
         { key: "customers", tab: "customers", label: "Users", icon: "person-outline" },
         { key: "wa-offers", tab: "combos", anchor: "wa-offers", label: "WhatsApp offers", icon: "logo-whatsapp" },
+      ],
+    },
+    {
+      key: "g-master", label: "Master", icon: "albums-outline",
+      items: [
+        { key: "master-category", tab: "master", label: "Categories", icon: "folder-outline" },
+        { key: "master-type", tab: "master", label: "Types", icon: "pricetag-outline" },
+        { key: "master-product", tab: "master", label: "Products", icon: "cube-outline" },
+        { key: "master-brand", tab: "master", label: "Brands", icon: "star-outline" },
+        { key: "master-size", tab: "master", label: "Quantities", icon: "scale-outline" },
       ],
     },
     { key: "g-reports", label: "Reports", icon: "stats-chart-outline", items: [{ key: "report", tab: "report", label: "Sales report", icon: "trending-up-outline" }] },
@@ -2153,7 +2162,7 @@ export default function AdminScreen() {
           )}
           {canSee(activeTab) && activeTab === "master" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <MasterPanel canEdit={canEdit} canDelete={canDelete} />
+              <MasterPanel kind={menuKey.startsWith("master-") ? menuKey.slice(7) : "category"} canEdit={canEdit} canDelete={canDelete} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "server" && (
