@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, Vi
 import SelectBox from "../store/SelectBox";
 import { showAlert } from "../../lib/alert";
 import { autoTamil } from "../../lib/tamil";
-import { KINDS, UNIT_KINDS, addMissingSeed, deleteMaster, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
+import { KINDS, UNIT_KINDS, addMissingSeed, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
 
 // Admin -> 🗂️ Master -> Categories / Types / Products / Brands / Quantities (one menu item each):
 // the common lists "Create new product" (and other screens) pick from.
@@ -13,7 +13,7 @@ const EMPTY = { id: "", name: "", nameTa: "", emoji: "", unitKind: "weight", ori
 /** "Chicken · சிக்கன்" for the dropdowns */
 export const withTa = (e) => (e?.nameTa && e.nameTa !== e.name ? `${e.name} · ${e.nameTa}` : e?.name || "");
 
-export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDelete = true }) {
+export default function MasterPanel({ kind: kindProp = "", canEdit = true }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [kindState, setKind] = useState("category");
@@ -90,7 +90,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
     if (!name) return showAlert("Name needed", "Type the English name.");
     if (needsParent && !parent) return showAlert("Choose first", kind === "product" ? "Choose the category and type first." : "Choose the category first.");
     const twin = shown.find((e) => e.id !== form.id && e.name.trim().toLowerCase() === name.toLowerCase());
-    if (twin) return showAlert("Already there", `"${twin.name}" is already in this list${twin.active ? "" : " (removed - restore it)"}.`);
+    if (twin) return showAlert("Already there", `"${twin.name}" is already in this list${twin.active ? "" : " (removed - restore it from the Bin)"}.`);
     setBusy("save");
     setMsg("");
     try {
@@ -132,28 +132,6 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
     } finally {
       setBusy("");
     }
-  };
-
-  const remove = (e) => {
-    const kids = childrenOf(e.id).length;
-    if (kids) return showAlert("Cannot delete yet", `"${e.name}" still has ${kids} item(s) under it. Delete those first.`);
-    showAlert("Delete for good?", `"${e.name}" will be deleted and cannot be restored. Products already made from it stay as they are.`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        onPress: async () => {
-          setBusy(e.id);
-          try {
-            await deleteMaster(e.id);
-            await load();
-          } catch (err) {
-            showAlert("Not deleted", err.message);
-          } finally {
-            setBusy("");
-          }
-        },
-      },
-    ]);
   };
 
   const missingTa = active.filter((e) => !e.nameTa);
@@ -219,21 +197,10 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
               <Text style={styles.smallBtnText}>✏️ Edit</Text>
             </Pressable>
             <Pressable nativeID={`master-remove-${e.id}`} onPress={() => toggle(e, false)} style={styles.smallBtn}>
-              <Text style={styles.smallBtnText}>🙈 Remove</Text>
+              <Text style={styles.smallBtnText}>🗑 Remove</Text>
             </Pressable>
           </View>
-        ) : (
-          <View style={styles.rowBtns}>
-            <Pressable nativeID={`master-restore-${e.id}`} onPress={() => toggle(e, true)} style={styles.smallBtn}>
-              <Text style={styles.smallBtnText}>↩️ Restore</Text>
-            </Pressable>
-            {canDelete ? (
-              <Pressable nativeID={`master-delete-${e.id}`} onPress={() => remove(e)} style={[styles.smallBtn, styles.dangerBtn]}>
-                <Text style={[styles.smallBtnText, { color: "#B3261E" }]}>🗑️ Delete</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        )}
+        ) : null}
       </View>
     );
   };
@@ -392,11 +359,9 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
           ) : null}
           {active.length ? active.map(row) : <Text style={styles.muted}>Nothing here yet. Add one above.</Text>}
           {removed.length ? (
-            <>
-              <Text style={[styles.h2, { marginTop: 14 }]}>🙈 Removed ({removed.length})</Text>
-              <Text style={styles.muted}>Hidden from the lists. Restore to use again, or Delete for good.</Text>
-              {removed.map(row)}
-            </>
+            <Text nativeID="master-in-bin" style={[styles.muted, { marginTop: 14 }]}>
+              🗑 {removed.length} removed item(s) are in the Bin. Only the owner can restore them or delete them for good (Admin → Bin).
+            </Text>
           ) : null}
         </View>
       ) : null}

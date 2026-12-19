@@ -32,6 +32,7 @@ import { formatPrice, parsePrice } from "../lib/price";
 import DistributorOrder from "../components/admin/DistributorOrder";
 import { cleanDate, daysLeft, expiringSoon, EXPIRY_WARN_DAYS } from "../lib/expiry";
 import { useCategories } from "../lib/masters";
+import { shopCan } from "../lib/roles";
 import {
   DELIVERY_MODES,
   SHOP_DELIVERY,
@@ -80,6 +81,11 @@ export function SellerScreen() {
       });
   }, [loggedIn]);
 
+  // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
+  const pageOf = (k) => (k === "shop" ? "settings" : k);
+  const allowedTabs = ["orders", "billing", "stock", "sales", "products", "shop"].filter((k) => shopCan(shop, pageOf(k)));
+  const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
+
   let body;
   if (loggedIn === null || (loggedIn && shop === undefined)) body = <ActivityIndicator color={COLORS.green} style={{ marginVertical: 40 }} />;
   else if (!loggedIn)
@@ -119,12 +125,13 @@ export function SellerScreen() {
           </Pressable>
         </View>
         <OpenCloseBar shop={shop} onSaved={setShop} />
-        {tab === "orders" && <OrdersTab shop={shop} feed={feed} />}
-        {tab === "billing" && <BillingTab shop={shop} />}
-        {tab === "stock" && <StockInTab shop={shop} />}
-        {tab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
-        {tab === "products" && <ProductsTab shop={shop} />}
-        {tab === "shop" && <ShopTab shop={shop} onSaved={setShop} />}
+        {!curTab ? <Text style={styles.muted}>{t("Your shop role does not allow this page. Please contact Kadai Veedhi.")}</Text> : null}
+        {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "edit")} />}
+        {curTab === "billing" && <BillingTab shop={shop} />}
+        {curTab === "stock" && <StockInTab shop={shop} />}
+        {curTab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
+        {curTab === "products" && <ProductsTab shop={shop} can={(k) => shopCan(shop, k)} />}
+        {curTab === "shop" && <ShopTab shop={shop} onSaved={setShop} />}
       </>
     );
 
@@ -166,6 +173,7 @@ export function SellerScreen() {
       ],
     },
   ];
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "shop"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : m.key !== "orders" && m.key !== "products" ? true : allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
@@ -175,7 +183,7 @@ export function SellerScreen() {
     <View style={{ flex: 1 }}>
       <Seo title="Shop - Kadai Veedhi" path="/shop" noindex />
       {ready ? (
-        <AppShell title={shop.shopName} subtitle={t("Seller dashboard")} menu={MENU} active={tab} onSelect={onMenu} right={<LanguageToggle compact />}>
+        <AppShell title={shop.shopName} subtitle={t("Seller dashboard")} menu={menu} active={curTab} onSelect={onMenu} right={<LanguageToggle compact />}>
           <ScrollView contentContainerStyle={styles.wrap}>{body}</ScrollView>
         </AppShell>
       ) : (
@@ -387,7 +395,7 @@ function OpenCloseBar({ shop, onSaved }) {
   );
 }
 
-function OrdersTab({ shop, feed }) {
+function OrdersTab({ shop, feed, canEdit = true }) {
   const { t } = useLang();
   const { orders, setOrders, error, load } = feed;
   const [show, setShow] = useState("Placed");
@@ -488,7 +496,7 @@ function OrdersTab({ shop, feed }) {
             ) : live && !selfPickup && shop.defaultDelivery !== "both" ? (
               // fixed setting: only the shop, or only Kadai Veedhi (change it in Shop settings -> Delivery)
               <Text style={styles.hint}>{pickup ? `🚚 ${t("Kadai Veedhi will send a delivery person to collect this order from your shop.")}` : `🛵 ${t("Your delivery boy delivers this order.")}`}</Text>
-            ) : live && !selfPickup ? (
+            ) : live && !selfPickup && canEdit ? (
               <>
                 <Text style={styles.label}>{t("Who delivers this order?")}</Text>
                 <View style={styles.chips}>
@@ -508,18 +516,18 @@ function OrdersTab({ shop, feed }) {
             ) : null}
 
             <View style={styles.chips}>
-              {o.advanceAmount > 0 && !o.paymentStatus?.match(/^(advance|paid)$/) && o.status !== "Cancelled" ? <Btn label="✅ Advance received" nativeID={`adv-${o.id}`} onPress={() => change(o, { paymentStatus: "advance", paidAt: new Date().toISOString() })} /> : null}
-              {o.paymentStatus !== "paid" && o.status !== "Cancelled" ? <Btn label="✅ Mark as paid" nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
+              {canEdit && o.advanceAmount > 0 && !o.paymentStatus?.match(/^(advance|paid)$/) && o.status !== "Cancelled" ? <Btn label="✅ Advance received" nativeID={`adv-${o.id}`} onPress={() => change(o, { paymentStatus: "advance", paidAt: new Date().toISOString() })} /> : null}
+              {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" ? <Btn label="✅ Mark as paid" nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
               <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop)))} />
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
               {phone ? <Btn label="💬 Status on WhatsApp" nativeID={`wa-status-${o.id}`} onPress={() => Linking.openURL(statusWhatsApp(o, shop.shopName))} /> : null}
               {o.location ? <Btn label="🗺️ Map" onPress={() => Linking.openURL(`https://www.openstreetmap.org/?mlat=${o.location.split(",")[0]}&mlon=${o.location.split(",")[1]}#map=17/${o.location.replace(",", "/")}`)} /> : null}
-              {o.status === "Placed" ? <Btn solid busy={busy === o.id} label="✅ Accept & pack" onPress={() => change(o, { status: "Processing" })} /> : null}
-              {o.status === "Processing" ? (
+              {canEdit && o.status === "Placed" ? <Btn solid busy={busy === o.id} label="✅ Accept & pack" onPress={() => change(o, { status: "Processing" })} /> : null}
+              {canEdit && o.status === "Processing" ? (
                 <Btn solid busy={busy === o.id} label={selfPickup ? "📦 Ready for pickup" : pickup ? "🚚 Picked up by Kadai Veedhi" : "🛵 Sent for delivery"} onPress={() => change(o, { status: "Out for Delivery" })} />
               ) : null}
-              {o.status === "Out for Delivery" ? <Btn solid busy={busy === o.id} label={selfPickup ? "✅ Collected by customer" : "✅ Delivered"} onPress={() => change(o, { status: "Delivered" })} /> : null}
-              {o.status === "Placed" || o.status === "Processing" ? (
+              {canEdit && o.status === "Out for Delivery" ? <Btn solid busy={busy === o.id} label={selfPickup ? "✅ Collected by customer" : "✅ Delivered"} onPress={() => change(o, { status: "Delivered" })} /> : null}
+              {canEdit && (o.status === "Placed" || o.status === "Processing") ? (
                 <Btn danger label="✕ Cancel" onPress={() => change(o, { status: "Cancelled" }, "Cancel this order? Please call the customer first.")} />
               ) : null}
             </View>
@@ -532,7 +540,7 @@ function OrdersTab({ shop, feed }) {
 
 // ---------------- Products ----------------
 
-function ProductsTab({ shop }) {
+function ProductsTab({ shop, can = () => true }) {
   const { t } = useLang();
   const catalog = useCatalog();
   const [list, setList] = useState(null);
@@ -578,7 +586,7 @@ function ProductsTab({ shop }) {
         text: t("Remove"),
         onPress: async () => {
           try {
-            await deleteListing(shop.id, item.id);
+            await deleteListing(shop.id, item.id, `${item.name} · ${shop.shopName}`);
             setList((l) => l.filter((x) => x.id !== item.id));
           } catch (e) {
             showAlert(t("Could not remove"), e.message);
@@ -602,7 +610,7 @@ function ProductsTab({ shop }) {
           ["mine", `🛍️ ${t("My products")} (${list.length})`],
           ["pick", "＋ Add from our list"],
           ["own", "＋ Add my own item"],
-        ].map(([k, l]) => (
+        ].filter(([k]) => k === "mine" || can("add")).map(([k, l]) => (
           <Pressable key={k} nativeID={`prod-${k}`} onPress={() => setMode(k)} style={[styles.chip, mode === k && styles.chipOn]}>
             <Text style={[styles.chipText, mode === k && { color: "#fff" }]}>{t(l)}</Text>
           </Pressable>
@@ -647,7 +655,7 @@ function ProductsTab({ shop }) {
           ) : null}
           {list.length === 0 ? <Text style={styles.muted}>{t("No products yet. Tap \"＋ Add from our list\" to add products with photos in one tap.")}</Text> : null}
           {mine.map((x) => (
-            <ListingRow key={x.id} shopId={shop.id} item={x} busy={busy === x.id} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
+            <ListingRow key={x.id} shopId={shop.id} item={x} busy={busy === x.id} canEdit={can("edit")} canRemove={can("remove")} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
           ))}
         </>
       ) : null}
@@ -661,7 +669,7 @@ function ProductsTab({ shop }) {
   );
 }
 
-function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
+function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSave, onRemove, onPhoto }) {
   const { t } = useLang();
   const [price, setPrice] = useState(String(item.price || ""));
   const [mrp, setMrp] = useState(String(item.mrp || ""));
@@ -730,10 +738,12 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
         <View style={styles.thumb}>
           {photoBusy ? <ActivityIndicator color={COLORS.green} /> : photo ? <Image source={photo} style={{ width: 52, height: 52, borderRadius: 8 }} /> : <Text style={{ fontSize: 28 }}>{item.emoji || "🛒"}</Text>}
         </View>
-        <Pressable nativeID={`photo-${item.id}`} onPress={upload} disabled={photoBusy}>
-          <Text style={styles.photoLink}>📷 {t(item.imageV ? "Change" : "My photo")}</Text>
-        </Pressable>
-        {item.imageV ? (
+        {canEdit ? (
+          <Pressable nativeID={`photo-${item.id}`} onPress={upload} disabled={photoBusy}>
+            <Text style={styles.photoLink}>📷 {t(item.imageV ? "Change" : "My photo")}</Text>
+          </Pressable>
+        ) : null}
+        {canEdit && item.imageV ? (
           <Pressable nativeID={`photo-reset-${item.id}`} onPress={useOurs} disabled={photoBusy}>
             <Text style={styles.photoLink}>{t(hasOurPhoto ? "Use our photo" : "Remove")}</Text>
           </Pressable>
@@ -762,7 +772,7 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
             <Text style={styles.priceLabel}>MRP ₹</Text>
             <TextInput value={mrp} onChangeText={(v) => setMrp(v.replace(/[^\d.]/g, ""))} keyboardType="numeric" placeholder="-" style={styles.priceInput} />
           </View>
-          {changed ? <Btn solid busy={busy} label="💾 Save" nativeID={`save-${item.id}`} onPress={() => {
+          {changed && canEdit ? <Btn solid busy={busy} label="💾 Save" nativeID={`save-${item.id}`} onPress={() => {
                 if (bad) return;
                 const exp = expiry.trim() ? cleanDate(expiry) : "";
                 if (expiry.trim() && !exp) return showAlert(t("Check the date"), t("Type the date like 31-12-2026."));
@@ -771,9 +781,9 @@ function ListingRow({ shopId, item, busy, onSave, onRemove, onPhoto }) {
             /> : null}
         </View>
         <View style={styles.chips}>
-          <Toggle label={t(item.inStock === false ? "Out of stock" : "In stock")} value={item.inStock !== false} onChange={(v) => onSave({ ...item, price: item.price, inStock: v })} />
-          <Toggle label={t(item.active === false ? "Hidden" : "Shown")} value={item.active !== false} onChange={(v) => onSave({ ...item, active: v })} />
-          <Btn danger label="🗑 Remove" onPress={onRemove} />
+          {canEdit ? <Toggle label={t(item.inStock === false ? "Out of stock" : "In stock")} value={item.inStock !== false} onChange={(v) => onSave({ ...item, price: item.price, inStock: v })} /> : null}
+          {canEdit ? <Toggle label={t(item.active === false ? "Hidden" : "Shown")} value={item.active !== false} onChange={(v) => onSave({ ...item, active: v })} /> : null}
+          {canRemove ? <Btn danger label="🗑 Remove" onPress={onRemove} /> : null}
           <Pressable nativeID={`more-${item.id}`} onPress={() => setMore(!more)}>
             <Text style={styles.photoLink}>⋯ {t("Stock, expiry, barcode, GST")}</Text>
           </Pressable>

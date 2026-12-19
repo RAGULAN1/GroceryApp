@@ -102,10 +102,10 @@ export default function ComboManager({ products, canEdit = true, canDelete = tru
   };
 
   const remove = (c) =>
-    showAlert("Delete combo", `Delete "${c.name}"? This cannot be undone.`, [
+    showAlert("Remove combo", `Remove "${c.name}"? It goes to the 🗑 Bin - only the owner can restore it or delete it for good.`, [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Delete",
+        text: "Remove",
         style: "destructive",
         onPress: async () => {
           setBusy(c.id);
@@ -363,7 +363,7 @@ export default function ComboManager({ products, canEdit = true, canDelete = tru
                 ) : null}
                 {canDelete ? (
                   <Pressable style={styles.delBtn} onPress={() => remove(c)}>
-                    <Text style={styles.delText}>🗑 Delete</Text>
+                    <Text style={styles.delText}>🗑 Remove</Text>
                   </Pressable>
                 ) : null}
               </View>

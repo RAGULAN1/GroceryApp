@@ -25,6 +25,8 @@ import PriceEditor from "../components/admin/PriceEditor";
 import ComboManager from "../components/admin/ComboManager";
 import StaffManager from "../components/admin/StaffManager";
 import RolesPanel from "../components/admin/RolesPanel";
+import BinPanel from "../components/admin/BinPanel";
+import { moveToBin } from "../lib/bin";
 import ShopsManager, { ShopSalesReport } from "../components/admin/ShopsManager";
 import PickupsPanel from "../components/admin/PickupsPanel";
 import NotifyPanel from "../components/admin/NotifyPanel";
@@ -133,7 +135,6 @@ export default function AdminScreen() {
   const [userSort, setUserSort] = useState("recent");
   const [reportProductSearch, setReportProductSearch] = useState("");
   const [dashRange, setDashRange] = useState("all");
-  const [showDeleted, setShowDeleted] = useState(false);
 
   useEffect(() => {
     loadAdminInfo();
@@ -281,18 +282,17 @@ export default function AdminScreen() {
   const deleteOrder = (order) => {
     const f = order.fields || {};
     const no = order.name.split("/").pop().slice(-6).toUpperCase();
-    showAlert("Delete order?", `Order #${no} - ${f.name?.stringValue || ""} - Rs.${f.total?.integerValue || 0}\n\nThis cannot be undone. It will also disappear from reports.`, [
+    showAlert("Remove order?", `Order #${no} - ${f.name?.stringValue || ""} - Rs.${f.total?.integerValue || 0}\n\nIt goes to the 🗑 Bin and disappears from reports. Only the owner can restore it or delete it for good.`, [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Delete",
+        text: "Remove",
         style: "destructive",
         onPress: async () => {
           try {
-            const res = await authFetch(`https://firestore.googleapis.com/v1/${order.name}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
-            if (!res.ok) throw new Error(String(res.status));
+            await moveToBin({ kind: "Order", label: `#${no} · ${f.name?.stringValue || ""} · ₹${f.total?.integerValue || 0}`, paths: [order.name] });
             setOrders((list) => list.filter((o) => o.name !== order.name));
-          } catch {
-            showAlert("Could not delete", "You may not have permission to delete orders.");
+          } catch (e) {
+            showAlert("Could not remove", e.message || "You may not have permission to remove orders.");
           }
         },
       },
@@ -304,22 +304,18 @@ export default function AdminScreen() {
   const deleteCustomer = (customer) => {
     const f = customer.fields || {};
     const label = f.displayName?.stringValue || f.email?.stringValue || "this customer";
-    showAlert("Delete customer?", `${label}\n\nTheir profile, saved addresses and mobile number link are removed. Their past orders stay in Orders.`, [
+    showAlert("Remove customer?", `${label}\n\nTheir profile, saved addresses and mobile number link go to the 🗑 Bin. Their past orders stay in Orders.`, [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Delete",
+        text: "Remove",
         style: "destructive",
         onPress: async () => {
           try {
-            const res = await authFetch(`https://firestore.googleapis.com/v1/${customer.name}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
-            if (!res.ok) throw new Error(String(res.status));
             const mobile = String(f.phone?.stringValue || "").replace(/\D/g, "").slice(-10);
-            if (mobile.length === 10) {
-              await authFetch(`${BASE_URL}/phoneIndex/${mobile}?key=${FIREBASE_API_KEY}`, { method: "DELETE" }).catch(() => {});
-            }
+            await moveToBin({ kind: "Buyer", label, paths: [customer.name, ...(mobile.length === 10 ? [`phoneIndex/${mobile}`] : [])] });
             setCustomers((list) => list.filter((c) => c.name !== customer.name));
-          } catch {
-            showAlert("Could not delete", "You may not have permission to delete customers.");
+          } catch (e) {
+            showAlert("Could not remove", e.message || "You may not have permission to remove customers.");
           }
         },
       },
@@ -557,43 +553,30 @@ export default function AdminScreen() {
     showAlert("Saved ✓", "Product updated on the website.");
   };
 
-  // Delete: products you added are removed for good; built-in products are moved to "Deleted products"
-  // (hidden everywhere) and can be restored later.
+  // Remove: products you added move to the 🗑 Bin (their photo stays for Restore); built-in products get
+  // deleted = true (hidden everywhere) and show in the Bin too. Only the owner restores or deletes for good.
   const deleteProduct = (product) => {
     const own = product.source === "admin";
     showAlert(
-      "Delete product",
-      own
-        ? `Delete "${product.name}" for good? This cannot be undone.`
-        : `Delete "${product.name}"? It will be removed from the website. You can restore it later from "Deleted products".`,
+      "Remove product",
+      `Remove "${product.name}"? It will be removed from the website and go to the 🗑 Bin. Only the owner can restore it or delete it for good.`,
       [
         { text: "Cancel" },
-        { text: "Delete", style: "destructive", onPress: async () => {
+        { text: "Remove", style: "destructive", onPress: async () => {
           try {
-            let res;
             if (own) {
-              res = await authFetch(`https://firestore.googleapis.com/v1/${product.path}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
-              if (product.imageV) removeProductPhoto({ ...product, imageV: "" }).catch(() => {});
+              await moveToBin({ kind: "Product", label: product.name, paths: [product.path] });
             } else {
-              res = await patchProductFields(product, { deleted: { booleanValue: true } });
+              const res = await patchProductFields(product, { deleted: { booleanValue: true } });
+              if (!res.ok) { showAlert("Error", "Could not remove. Make sure you are logged in."); return; }
             }
-            if (!res.ok) { showAlert("Error", "Could not delete. Make sure you are logged in as admin."); return; }
             setShowProductDetail(false);
             await fetchAdminProducts();
-            showAlert("Deleted", `"${product.name}" was removed from the website.`);
+            showAlert("Removed", `"${product.name}" was removed from the website and is in the 🗑 Bin.`);
           } catch (err) { showAlert("Error", err.message); }
         }},
       ],
     );
-  };
-
-  const restoreProduct = async (product) => {
-    try {
-      const res = await patchProductFields(product, { deleted: { booleanValue: false } });
-      if (!res.ok) { showAlert("Error", "Could not restore. Make sure you are logged in as admin."); return; }
-      await fetchAdminProducts();
-      showAlert("Restored ✓", `"${product.name}" is back on the website.`);
-    } catch (err) { showAlert("Error", err.message); }
   };
 
   // PATCH only the given fields on the product's admin record (creates base_<id> for built-in products).
@@ -682,7 +665,7 @@ export default function AdminScreen() {
     path: p.adminPath,
   }));
   const allProducts = everyProduct.filter((p) => !p.deleted);
-  const deletedProducts = everyProduct.filter((p) => p.deleted);
+  const deletedProducts = everyProduct.filter((p) => p.deleted && !p.gone);
 
   const categoryCounts = {};
   allProducts.forEach(p => { if (p.category) categoryCounts[p.category] = (categoryCounts[p.category] || 0) + 1; });
@@ -743,6 +726,7 @@ export default function AdminScreen() {
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
     { key: "riders", emoji: "🛵", label: "Riders", ownerOnly: true },
     { key: "roles", emoji: "🔑", label: "User roles", ownerOnly: true },
+    { key: "bin", emoji: "🗑", label: "Bin", ownerOnly: true },
     { key: "shopsales", emoji: "📈", label: "Sales by shop", ownerOnly: true },
     { key: "server", emoji: "🖥️", label: "Server", ownerOnly: true },
     { key: "account", emoji: isOwner || !adminInfo ? "👑" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
@@ -1028,7 +1012,7 @@ export default function AdminScreen() {
                   {fields.cancelledBy?.stringValue === "customer" ? <Text style={styles.cancelledNote}>Cancelled by the customer</Text> : null}
                   {canDelete ? (
                     <TouchableOpacity style={styles.deleteSmall} onPress={() => deleteOrder(order)}>
-                      <Text style={styles.deleteSmallText}>🗑 Delete order</Text>
+                      <Text style={styles.deleteSmallText}>🗑 Remove order</Text>
                     </TouchableOpacity>
                   ) : null}
                   <Text style={styles.deliverySlot}>🕐 {fields.selectedSlot?.stringValue}</Text>
@@ -1374,29 +1358,9 @@ export default function AdminScreen() {
         </View>
 
         {deletedProducts.length > 0 ? (
-          <View style={{ marginTop: 16 }}>
-            <TouchableOpacity onPress={() => setShowDeleted(!showDeleted)}>
-              <Text style={styles.sectionTitle}>🗑 Deleted products ({deletedProducts.length}) {showDeleted ? "▲" : "▼"}</Text>
-            </TouchableOpacity>
-            {showDeleted
-              ? deletedProducts.map((p) => (
-                  <View key={p.id} style={[styles.productCard, styles.productCardInactive]}>
-                    <View style={styles.productRow}>
-                      <Text style={styles.productEmoji}>{p.emoji || "🛒"}</Text>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.productName}>{p.name}</Text>
-                        <Text style={styles.productCategory}>{p.category} · Rs.{p.price}</Text>
-                      </View>
-                      {canDelete ? (
-                      <TouchableOpacity style={styles.restoreBtn} onPress={() => restoreProduct(p)}>
-                        <Text style={{ color: "#155724", fontWeight: "800", fontSize: 12 }}>↩ Restore</Text>
-                      </TouchableOpacity>
-                      ) : null}
-                    </View>
-                  </View>
-                ))
-              : null}
-          </View>
+          <Text nativeID="products-in-bin" style={[styles.productCategory, { marginTop: 16 }]}>
+            🗑 {deletedProducts.length} removed product(s) are in the Bin. Only the owner can restore them (Admin → Bin).
+          </Text>
         ) : null}
         <View style={{ height: 100 }} />
       </ScrollView>
@@ -1536,7 +1500,7 @@ export default function AdminScreen() {
               ) : null}
               {canDelete ? (
                 <TouchableOpacity style={styles.deleteSmall} onPress={() => deleteCustomer(customer)}>
-                  <Text style={styles.deleteSmallText}>🗑 Delete</Text>
+                  <Text style={styles.deleteSmallText}>🗑 Remove</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -2128,6 +2092,7 @@ export default function AdminScreen() {
         { key: "report-by", tab: "report", label: "Sales by", icon: "pie-chart-outline" },
         { key: "shopsales", tab: "shopsales", label: "Sales by shop", icon: "storefront-outline" },
       ] },
+    { key: "bin", tab: "bin", label: "Bin", icon: "trash-outline" },
     {
       key: "g-settings", label: "Settings", icon: "settings-outline",
       items: [
@@ -2242,6 +2207,23 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "master" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <MasterPanel kind={menuKey.startsWith("master-") ? menuKey.slice(7) : "category"} canEdit={canEdit} canDelete={canDelete} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "bin" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <BinPanel
+                removedProducts={deletedProducts}
+                onRestoreProduct={async (p) => {
+                  const res = await patchProductFields(p, { deleted: { booleanValue: false } });
+                  if (!res.ok) throw new Error(`Could not restore (${res.status}).`);
+                  await fetchAdminProducts();
+                }}
+                onForgetProduct={async (p) => {
+                  const res = await patchProductFields(p, { gone: { booleanValue: true } });
+                  if (!res.ok) throw new Error(`Could not delete (${res.status}).`);
+                  await fetchAdminProducts();
+                }}
+              />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "roles" && (
@@ -2371,7 +2353,7 @@ export default function AdminScreen() {
                       ) : null}
                       {canDelete ? (
                       <TouchableOpacity style={[styles.modalBtn, { backgroundColor: "#F8D7DA" }]} onPress={() => deleteProduct(viewingProduct)}>
-                        <Text style={{ color: "#721C24", fontWeight: "600", textAlign: "center" }}>🗑 Delete Product</Text>
+                        <Text style={{ color: "#721C24", fontWeight: "600", textAlign: "center" }}>🗑 Remove product</Text>
                       </TouchableOpacity>
                       ) : null}
                       {!canEdit && !canDelete ? <Text style={styles.viewOnly}>👁 View only</Text> : null}

@@ -33,6 +33,16 @@ service cloud.firestore {
     function staffCan(tab, action) {
       return isStaff(tab) && action in staffData().perms;
     }
+    // Master -> User roles: rider ticks ('r-pickup', 'r-cash', ...). Riders with no rider ticks yet may do everything.
+    function riderCan(k) {
+      return !staffData().perms.hasAny(['r-pickup', 'r-deliver', 'r-photo', 'r-cash', 'r-call', 'r-done'])
+        || k in staffData().perms;
+    }
+    // Master -> User roles: a partner shop's ticks (shops/<id>.perms). Shops with no ticks yet may do everything.
+    function shopCan(shopId, k) {
+      return !('perms' in get(/databases/$(database)/documents/shops/$(shopId)).data)
+        || k in get(/databases/$(database)/documents/shops/$(shopId)).data.perms;
+    }
     // true when a change only marks something deleted / restored (no other edits)
     function onlyDeleteFlag() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'name', 'baseId']);
@@ -82,10 +92,14 @@ service cloud.firestore {
                     || (isStaff('delivery')
                         && resource.data.get('riderUid', '') == request.auth.uid
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pickedUpAt', 'deliveredAt', 'riderNote', 'cashCollected', 'deliveryCode', 'proofType'])
-                        && request.resource.data.status in ['Out for Delivery', 'Delivered'])
+                        && request.resource.data.status in ['Out for Delivery', 'Delivered']
+                        && (request.resource.data.status != 'Out for Delivery' || riderCan('r-pickup'))
+                        && (request.resource.data.status != 'Delivered' || riderCan('r-deliver') || riderCan('r-photo'))
+                        && (request.resource.data.get('cashCollected', 0) == resource.data.get('cashCollected', 0) || riderCan('r-cash')))
                     // the partner shop moves its own order along and chooses who delivers
                     || (signedIn()
                         && resource.data.get('shopId', '') == request.auth.uid
+                        && shopCan(request.auth.uid, 'orders') && shopCan(request.auth.uid, 'edit')
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt', 'paymentStatus', 'paidAt'])
                         && request.resource.data.status in ['Placed', 'Processing', 'Out for Delivery', 'Delivered', 'Cancelled']
                         && request.resource.data.get('deliveryBy', 'self') in ['self', 'kadai']
@@ -105,16 +119,18 @@ service cloud.firestore {
     // Anyone may look up one number (not list them); each number can be claimed once.
     match /phoneIndex/{mobile} {
       allow get: if mobile.matches('^[6-9][0-9]{9}$');
-      allow create: if signedIn()
+      allow create: if (signedIn()
                     && mobile.matches('^[6-9][0-9]{9}$')
                     && request.resource.data.keys().hasOnly(['uid', 'email'])
-                    && request.resource.data.uid == request.auth.uid;
+                    && request.resource.data.uid == request.auth.uid)
+                    || isAdmin(); // 🗑 Bin -> Restore
       allow update, delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow delete: if staffCan('customers', 'delete');
     }
 
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
+      allow create: if isAdmin(); // 🗑 Bin -> Restore a removed buyer
       allow read: if isAdmin() || isStaff('customers');
       allow delete: if isAdmin() || staffCan('customers', 'delete');
     }
@@ -147,6 +163,20 @@ service cloud.firestore {
       allow create: if isAdmin() || (staffCan('products', 'edit') && request.resource.data.kind != 'role');
       allow update: if isAdmin() || (staffCan('products', 'edit') && resource.data.kind != 'role' && request.resource.data.kind != 'role');
       allow delete: if isAdmin() || (staffCan('products', 'delete') && resource.data.kind != 'role');
+    }
+
+    // 🗑 Bin: "Remove" copies the thing here, then deletes it (that delete is checked by its own rule).
+    // Anyone who may remove things (owner, active staff, a partner shop) adds; only the owner sees,
+    // restores or deletes for good.
+    match /bin/{itemId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if signedIn()
+                    && request.resource.data.byUid == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['kind', 'label', 'docs', 'by', 'byUid', 'at'])
+                    && request.resource.data.docs is string && request.resource.data.docs.size() < 900000
+                    && (isAdmin()
+                        || (exists(/databases/$(database)/documents/staff/$(request.auth.uid)) && staffData().active == true)
+                        || exists(/databases/$(database)/documents/shops/$(request.auth.uid)));
     }
 
     // Product ratings: anyone can read, signed-in customers can add, only the admin can edit/delete.
@@ -224,10 +254,13 @@ service cloud.firestore {
       // The owner creates seller logins + shops in Admin -> Shops -> Add shop (already approved).
       allow create: if isAdmin()
                     && request.resource.data.ownerUid == shopId;
+      // the shop changes its own details only with the "Shop settings" tick; open / close and its password are always allowed
       allow update: if isAdmin()
                     || (signedIn()
                         && request.auth.uid == shopId
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopOwnerFields()));
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopOwnerFields())
+                        && (!('perms' in resource.data) || 'settings' in resource.data.perms
+                            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'openUntilMs', 'closeAt', 'updatedAt', 'mustChangePassword'])));
       allow delete: if isAdmin();
 
       // Counter bills (walk-in customers) - private to the shop: only the approved shop itself reads / writes.
@@ -238,7 +271,8 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved';
       }
       match /bills/{billId} {
-        allow read, create: if isApprovedOwner();
+        allow read: if isApprovedOwner() && (shopCan(shopId, 'billing') || shopCan(shopId, 'sales'));
+        allow create: if isApprovedOwner() && shopCan(shopId, 'billing');
         allow update: if isApprovedOwner()
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidedAt'])
                       && request.resource.data.status == 'void';
@@ -255,18 +289,24 @@ service cloud.firestore {
         allow create, update: if (isAdmin()
                                   || (signedIn()
                                       && request.auth.uid == shopId
-                                      && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved'))
+                                      && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved'
+                                      && shopCan(shopId, 'edit')))
                               && request.resource.data.data is string
                               && request.resource.data.data.size() < 950000;
       }
 
       // A partner shop's products. Anyone can see them; only that approved shop (or the admin) changes them.
+      // Ticks (Master -> User roles): 'add' new products, 'edit' changes, 'remove' (to the Bin).
+      // Billing / Add stock may change only the stock count.
       match /products/{listingId} {
         allow read: if true;
-        allow write: if isAdmin()
-                     || (signedIn()
-                         && request.auth.uid == shopId
-                         && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved');
+        allow create: if isAdmin() || (isApprovedOwner() && shopCan(shopId, 'add'));
+        allow update: if isAdmin()
+                      || (isApprovedOwner()
+                          && (shopCan(shopId, 'edit')
+                              || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockQty', 'updatedAt'])
+                                  && (shopCan(shopId, 'billing') || shopCan(shopId, 'stock') || shopCan(shopId, 'orders')))));
+        allow delete: if isAdmin() || (isApprovedOwner() && shopCan(shopId, 'remove'));
       }
     }
 

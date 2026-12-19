@@ -6,12 +6,13 @@ import { makeTempPassword } from "../../lib/sellerAccounts";
 import { resetLoginPassword } from "../../lib/push";
 import { STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, isRiderOnly, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
 import UserTabs, { daysAgo, timeOf } from "./UserTabs";
-import { useStaffRoles } from "../../lib/roles";
+import { RIDER_KEYS, RIDER_PERMS, useStaffRoles } from "../../lib/roles";
+import RolePicker from "./RolePicker";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
 const EMPTY = { name: "", email: "", phone: "", password: "", role: "Order packing", perms: ["orders"], active: true };
-const EMPTY_RIDER = { ...EMPTY, role: "Delivery rider", perms: ["delivery"] };
+const EMPTY_RIDER = { ...EMPTY, role: "Delivery rider", perms: ["delivery", ...RIDER_KEYS] };
 const DONE = ["Delivered", "Cancelled"];
 
 /**
@@ -177,7 +178,7 @@ export default function StaffManager({ kind = "", orders = [] }) {
     ]);
 
   const remove = (s) =>
-    showAlert("Remove staff", `Remove ${s.name}? They will not be able to open Admin any more.`, [
+    showAlert(`Remove ${s.name}?`, "They will not be able to log in any more. It goes to the 🗑 Bin - you can restore it from Admin → Bin.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -241,6 +242,25 @@ export default function StaffManager({ kind = "", orders = [] }) {
           <TextInput style={styles.input} value={editing.phone} onChangeText={(v) => change("phone", v)} keyboardType="phone-pad" placeholder="e.g. 98765 43210" placeholderTextColor="#aaa" />
         </View>
 
+        {riders ? (
+          <View style={styles.card}>
+            <RolePicker
+              type="rider"
+              idPrefix="rider"
+              role={editing.role}
+              // older riders without rider ticks can do everything
+              perms={editing.perms.some((k) => RIDER_KEYS.includes(k)) ? editing.perms.filter((k) => k !== "delivery") : [...RIDER_KEYS]}
+              onChange={({ role, perms }) => setEditing((e) => ({ ...e, role, perms: ["delivery", ...perms] }))}
+            />
+            <View style={styles.activeRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Login allowed</Text>
+                <Text style={styles.muted}>Turn off to block this rider (e.g. on leave).</Text>
+              </View>
+              <Switch value={editing.active !== false} onValueChange={(v) => change("active", v)} trackColor={{ true: "#7FB27F" }} thumbColor={editing.active !== false ? GREEN : "#ccc"} />
+            </View>
+          </View>
+        ) : (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Job / role</Text>
           <View style={styles.chips}>
@@ -292,6 +312,7 @@ export default function StaffManager({ kind = "", orders = [] }) {
             <Switch value={editing.active !== false} onValueChange={(v) => change("active", v)} trackColor={{ true: "#7FB27F" }} thumbColor={editing.active !== false ? GREEN : "#ccc"} />
           </View>
         </View>
+        )}
 
         <View style={styles.btnRow}>
           <Pressable style={styles.cancelBtn} onPress={() => { setEditing(null); setShowPw(false); }} disabled={busy === "save"}>
@@ -380,10 +401,16 @@ export default function StaffManager({ kind = "", orders = [] }) {
                   💵 ₹{work[s.uid].cash} cash to collect ({work[s.uid].cashOrders} orders)
                 </Text>
               ) : null}
+              {riders ? (
+                <Text style={styles.permsLine}>
+                  Can: {s.perms.some((k) => RIDER_KEYS.includes(k)) ? RIDER_PERMS.filter((p) => s.perms.includes(p.key)).map((p) => p.label).join(", ") : "everything (no role yet)"}
+                </Text>
+              ) : (
               <Text style={styles.permsLine}>
                 Can open: {s.perms.map((k) => STAFF_PERMS.find((p) => p.key === k)?.label).filter(Boolean).join(", ") || "nothing"}
               </Text>
-              <Text style={[styles.permsLine, { color: s.perms.includes("edit") || s.perms.includes("delete") ? "#856404" : "#555" }]}>
+              )}
+              {riders ? null : <Text style={[styles.permsLine, { color: s.perms.includes("edit") || s.perms.includes("delete") ? "#856404" : "#555" }]}>
                 {s.perms.includes("edit") && s.perms.includes("delete")
                   ? "✏️ Can edit · 🗑 Can delete"
                   : s.perms.includes("edit")
@@ -391,7 +418,7 @@ export default function StaffManager({ kind = "", orders = [] }) {
                     : s.perms.includes("delete")
                       ? "🗑 Can delete · no edit"
                       : "👁 View only"}
-              </Text>
+              </Text>}
             </View>
             <Pressable
               onPress={() => toggleActive(s)}

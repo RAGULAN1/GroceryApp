@@ -4,6 +4,8 @@ import SelectBox from "../store/SelectBox";
 import DeliveryAreasEditor from "./DeliveryAreasEditor";
 import { showAlert } from "../../lib/alert";
 import { DISTRICT_AREAS, TN_DISTRICTS } from "../../lib/deliveryAreas";
+import RolePicker from "./RolePicker";
+import { SHOP_ACTIONS, SHOP_PAGES } from "../../lib/roles";
 import { CLOSE_TIMES, SHOP_DELIVERY, DEFAULT_CLOSE_AT, adminUpdateShop, shopAreas, timeLabel } from "../../lib/shops";
 
 const GREEN = "#1A2E1A";
@@ -31,6 +33,9 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
     deliveryTime: shop.deliveryTime || "",
     closeAt: shop.closeAt || DEFAULT_CLOSE_AT,
     deliveryAreas: shopAreas(shop).length ? JSON.stringify(shopAreas(shop)) : "[]",
+    // Master -> User roles: older shops without ticks have everything ("Full shop")
+    role: shop.role || "Full shop",
+    perms: Array.isArray(shop.perms) ? shop.perms : [...SHOP_PAGES, ...SHOP_ACTIONS].map((p) => p.key),
   }));
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
@@ -39,6 +44,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
   const save = async () => {
     if (f.shopName.trim().length < 2) return showAlert("Shop name", "Please type the shop name.");
     if (f.fssai && !/^\d{14}$/.test(f.fssai)) return showAlert("FSSAI", "FSSAI number has 14 digits (or leave it empty).");
+    if (!f.perms.some((k) => SHOP_PAGES.some((p) => p.key === k))) return showAlert("Choose access", "Tick at least one page this shop can open.");
     setBusy(true);
     try {
       onSaved(await adminUpdateShop(shop.id, { ...f, gstin: f.gstin.toUpperCase() }));
@@ -110,6 +116,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
         ))}
       </View>
       <DeliveryAreasEditor form={f} set={set} />
+      <RolePicker type="shop" idPrefix="shop" role={f.role} perms={f.perms} onChange={({ role, perms }) => setF((x) => ({ ...x, role, perms }))} />
       <View style={styles.row}>
         <Pressable nativeID="edit-save" onPress={save} disabled={busy} style={[styles.btn, styles.solid, busy && { opacity: 0.6 }]}>
           {busy ? <ActivityIndicator color="#fff" /> : <Text style={[styles.btnText, { color: "#fff" }]}>💾 Save shop</Text>}

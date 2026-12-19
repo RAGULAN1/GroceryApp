@@ -39,7 +39,7 @@ export default function CouponsPanel() {
           <Text style={[styles.code, !c.active && { opacity: 0.5 }]}>{c.code}</Text>
           <Text style={[styles.small, { flex: 1 }]}>{couponText(c)}</Text>
           <Switch value={c.active} onValueChange={(on) => save({ ...c, active: on })} />
-          <Pressable onPress={() => showAlert(`Delete ${c.code}?`, "", [{ text: "Cancel", style: "cancel" }, { text: "Delete", onPress: () => deleteCoupon(c.code).then(() => setList((l) => l.filter((x) => x.code !== c.code))) }])}>
+          <Pressable onPress={() => showAlert(`Remove ${c.code}?`, "It goes to the 🗑 Bin.", [{ text: "Cancel", style: "cancel" }, { text: "Remove", onPress: () => deleteCoupon(c.code).then(() => setList((l) => l.filter((x) => x.code !== c.code))).catch((e) => showAlert("Could not remove", e.message)) }])}>
             <Text style={{ color: "#B3261E" }}>✕</Text>
           </Pressable>
         </View>

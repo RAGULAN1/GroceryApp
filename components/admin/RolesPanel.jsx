@@ -1,22 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
-import { STAFF_ACTIONS, fetchStaffList, isRiderOnly } from "../../lib/staff";
-import { SITE_ROLES, STAFF_ROLE_TABS, loadRoles, roleId, saveRole, setRoleActive } from "../../lib/roles";
+import { fetchStaffList, isRiderOnly } from "../../lib/staff";
+import { fetchAllShops } from "../../lib/shops";
+import { BUYER_ROLE, ROLE_TYPES, loadAllRoles, roleId, roleOf, saveRole, setRoleActive } from "../../lib/roles";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
-const label = (k) => [...STAFF_ROLE_TABS, ...STAFF_ACTIONS].find((p) => p.key === k)?.label || k;
+const TABS = [
+  { key: "shop", emoji: "🏪", label: "Shop" },
+  { key: "buyer", emoji: "🛒", label: "Buyer" },
+  { key: "rider", emoji: "🛵", label: "Delivery rider" },
+  { key: "staff", emoji: "🧑‍💼", label: "Staff" },
+];
+const NOUN = { shop: "shops", rider: "riders", staff: "staff" };
+const EXAMPLE = { shop: "e.g. Small shop", rider: "e.g. Bike rider", staff: "e.g. Billing staff" };
+const WHERE = { shop: "Users → Shops → ⋮ → Edit", rider: "Users → Delivery riders", staff: "Users → Staff" };
 
 /**
  * Admin -> Master -> 🔑 User roles (owner only).
- * Shop / Buyer / Delivery rider: what they can and cannot do (fixed by the website).
- * Staff: roles the owner creates and edits; staff with a role get its ticks.
+ * Shop, Delivery rider and Staff roles: the owner ticks what each role can do; everyone with that role gets it.
+ * Buyer: fixed by the website (shown only). Removed roles go to the 🗑 Bin.
  */
 export default function RolesPanel() {
-  const [tab, setTab] = useState("staff");
+  const [tab, setTab] = useState("shop");
   const [roles, setRoles] = useState(null);
-  const [staff, setStaff] = useState([]);
+  const [people, setPeople] = useState({ staff: [], rider: [], shop: [] });
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -24,65 +33,89 @@ export default function RolesPanel() {
   const load = useCallback(async () => {
     try {
       setError("");
-      const [r, s] = await Promise.all([loadRoles(), fetchStaffList().catch(() => [])]);
+      const [r, s, shops] = await Promise.all([loadAllRoles(), fetchStaffList().catch(() => []), fetchAllShops().catch(() => [])]);
       setRoles(r);
-      setStaff(s.filter((x) => !isRiderOnly(x.perms)));
+      setPeople({ staff: s.filter((x) => !isRiderOnly(x.perms)), rider: s.filter((x) => isRiderOnly(x.perms)), shop: shops });
     } catch (e) {
       setError(e.message);
-      setRoles([]);
+      setRoles({ staff: [], rider: [], shop: [] });
     }
   }, []);
   useEffect(() => {
     load();
   }, [load]);
 
-  const countOf = (name) => staff.filter((s) => (s.role || "").trim().toLowerCase() === name.trim().toLowerCase()).length;
+  const type = tab;
+  const def = ROLE_TYPES[type];
+  const list = (roles?.[type] || []).filter((r) => r.active);
+  const countOf = (name) => (people[type] || []).filter((p) => roleOf(type, p).toLowerCase() === name.trim().toLowerCase()).length;
+  const label = (k) => [...(def?.pages || []), ...(def?.actions || [])].find((p) => p.key === k)?.label || k;
   const toggle = (k) => setEditing((e) => ({ ...e, perms: e.perms.includes(k) ? e.perms.filter((x) => x !== k) : [...e.perms, k] }));
 
   const save = async () => {
     const e = editing;
     const name = e.name.trim();
-    if (!name) return showAlert("Name needed", "Type the role name, e.g. Billing staff.");
-    if (!e.perms.some((k) => STAFF_ROLE_TABS.some((p) => p.key === k))) return showAlert("Choose access", "Tick at least one page this role can open.");
-    if ((roles || []).some((r) => r.id !== e.id && r.name.trim().toLowerCase() === name.toLowerCase())) return showAlert("Already there", `A role named "${name}" is already in the list.`);
+    if (!name) return showAlert("Name needed", `Type the role name, ${EXAMPLE[type]}.`);
+    if (!e.perms.some((k) => def.pages.some((p) => p.key === k))) return showAlert("Choose access", "Tick at least one box.");
+    if ((roles?.[type] || []).some((r) => r.id !== e.id && r.name.trim().toLowerCase() === name.toLowerCase())) return showAlert("Already there", `A role named "${name}" is already in the list.`);
     const n = e.id ? countOf(e.oldName || name) : 0;
     const go = async () => {
       setBusy("save");
       try {
-        const updated = await saveRole({ ...e, id: e.id || roleId(name) }, { oldName: e.oldName || "" });
+        const updated = await saveRole(type, { ...e, id: e.id || roleId(type, name) }, { oldName: e.oldName || "" });
         setEditing(null);
         await load();
-        showAlert("Saved ✅", updated ? `Role saved. ${updated} staff with this role got the new access.` : "Role saved.");
+        showAlert("Saved ✅", updated ? `Role saved. ${updated} ${NOUN[type]} with this role got the new access.` : "Role saved.");
       } catch (err) {
         showAlert("Could not save", err.message);
       } finally {
         setBusy("");
       }
     };
-    if (n) showAlert("Update staff?", `${n} staff have the role "${e.oldName || name}". They will get this new access.`, [{ text: "Cancel", style: "cancel" }, { text: "Save", onPress: go }]);
+    if (n) showAlert(`Update ${NOUN[type]}?`, `${n} ${NOUN[type]} have the role "${e.oldName || name}". They will get this new access.`, [{ text: "Cancel", style: "cancel" }, { text: "Save", onPress: go }]);
     else go();
   };
 
-  const toggleActive = async (r) => {
-    setBusy(r.id);
-    try {
-      await setRoleActive(r, !r.active);
-      await load();
-    } catch (err) {
-      showAlert("Could not change", err.message);
-    } finally {
-      setBusy("");
-    }
+  const remove = (r) =>
+    showAlert("Remove role?", `"${r.name}" goes to the 🗑 Bin. ${NOUN[type].replace(/^./, (c) => c.toUpperCase())} who already have it keep their ticks.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        onPress: async () => {
+          setBusy(r.id);
+          try {
+            await setRoleActive(r, false);
+            await load();
+          } catch (err) {
+            showAlert("Could not remove", err.message);
+          } finally {
+            setBusy("");
+          }
+        },
+      },
+    ]);
+
+  const box = (p) => {
+    const on = editing.perms.includes(p.key);
+    return (
+      <Pressable key={p.key} nativeID={`role-perm-${p.key}`} onPress={() => toggle(p.key)} style={styles.permRow}>
+        <View style={[styles.box, on && styles.boxOn]}>{on ? <Text style={styles.tick}>✓</Text> : null}</View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.permLabel}>{p.label}</Text>
+          <Text style={styles.muted}>{p.help}</Text>
+        </View>
+      </Pressable>
+    );
   };
 
   return (
     <View style={styles.wrap}>
       <Text style={styles.title}>🔑 User roles</Text>
-      <Text style={styles.sub}>Who can do what on the website. Staff roles can be changed here; Shop, Buyer and Delivery rider access is set by the website.</Text>
+      <Text style={styles.sub}>Make roles and tick what each one can do. Then give a role to each shop, rider or staff member - you can still change ticks just for one person.</Text>
 
       <View style={styles.tabs}>
-        {[...SITE_ROLES, { key: "staff", emoji: "🧑‍💼", label: "Staff" }].map((r) => (
-          <Pressable key={r.key} nativeID={`role-tab-${r.key}`} onPress={() => setTab(r.key)} style={[styles.tabPill, tab === r.key && styles.tabOn]}>
+        {TABS.map((r) => (
+          <Pressable key={r.key} nativeID={`role-tab-${r.key}`} onPress={() => { setTab(r.key); setEditing(null); }} style={[styles.tabPill, tab === r.key && styles.tabOn]}>
             <Text style={[styles.tabText, tab === r.key && { color: "#fff" }]}>
               {r.emoji} {r.label}
             </Text>
@@ -90,58 +123,45 @@ export default function RolesPanel() {
         ))}
       </View>
 
-      {SITE_ROLES.filter((r) => r.key === tab).map((r) => (
-        <View key={r.key} nativeID={`role-${r.key}`} style={styles.card}>
-          <Text style={styles.cardTitle}>
-            {r.emoji} {r.label} role
-          </Text>
-          <Text style={styles.muted}>{r.who}</Text>
-          <Text style={[styles.muted, { marginTop: 4 }]}>🔐 {r.login}</Text>
+      {tab === "buyer" ? (
+        <View nativeID="role-buyer" style={styles.card}>
+          <Text style={styles.cardTitle}>🛒 Buyer</Text>
+          <Text style={styles.muted}>{BUYER_ROLE.who}</Text>
           <Text style={styles.head}>✅ Can</Text>
-          {r.can.map((c) => (
+          {BUYER_ROLE.can.map((c) => (
             <Text key={c} style={styles.line}>
               • {c}
             </Text>
           ))}
           <Text style={styles.head}>🚫 Cannot</Text>
-          {r.cannot.map((c) => (
+          {BUYER_ROLE.cannot.map((c) => (
             <Text key={c} style={[styles.line, { color: "#721C24" }]}>
               • {c}
             </Text>
           ))}
-          <Text style={[styles.muted, { marginTop: 10 }]}>🔒 This access is fixed and checked by the security rules, so it cannot be changed here.</Text>
+          <Text style={[styles.muted, { marginTop: 10 }]}>🔒 Every buyer has the same access.</Text>
         </View>
-      ))}
-
-      {tab === "staff" ? (
-        <View nativeID="role-staff">
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>👑 Admin (you)</Text>
-            <Text style={styles.line}>Everything: all pages, Store settings, Users, Staff, Credit, Shops, Reports, User roles.</Text>
-          </View>
+      ) : (
+        <View nativeID={`role-${type}`}>
+          {type === "staff" ? (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>👑 Admin (you)</Text>
+              <Text style={styles.line}>Everything: all pages, Store settings, Users, Staff, Credit, Shops, Reports, User roles, 🗑 Bin (only you can delete for good).</Text>
+            </View>
+          ) : null}
 
           {editing ? (
             <View nativeID="role-form" style={styles.card}>
-              <Text style={styles.cardTitle}>{editing.id ? `Edit role: ${editing.oldName}` : "➕ New staff role"}</Text>
+              <Text style={styles.cardTitle}>{editing.id ? `Edit role: ${editing.oldName}` : `➕ New ${def.label.toLowerCase()} role`}</Text>
               <Text style={styles.label}>Role name</Text>
-              <TextInput nativeID="role-name" style={styles.input} value={editing.name} onChangeText={(v) => setEditing((e) => ({ ...e, name: v }))} placeholder="e.g. Billing staff" placeholderTextColor="#aaa" />
-              <Text style={styles.label}>Pages they can open in Admin</Text>
-              {[...STAFF_ROLE_TABS, ...STAFF_ACTIONS].map((p, i) => {
-                const on = editing.perms.includes(p.key);
-                return (
-                  <View key={p.key}>
-                    {i === STAFF_ROLE_TABS.length ? <Text style={styles.label}>What they can do there</Text> : null}
-                    <Pressable nativeID={`role-perm-${p.key}`} onPress={() => toggle(p.key)} style={styles.permRow}>
-                      <View style={[styles.box, on && styles.boxOn]}>{on ? <Text style={styles.tick}>✓</Text> : null}</View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.permLabel}>{p.label}</Text>
-                        <Text style={styles.muted}>{p.help}</Text>
-                      </View>
-                    </Pressable>
-                  </View>
-                );
-              })}
-              <Text style={[styles.muted, { marginTop: 8 }]}>Without &quot;Can add &amp; edit&quot; they can only look. Store settings, Staff, Credit and Shops stay only for you.</Text>
+              <TextInput nativeID="role-name" style={styles.input} value={editing.name} onChangeText={(v) => setEditing((e) => ({ ...e, name: v }))} placeholder={EXAMPLE[type]} placeholderTextColor="#aaa" />
+              <Text style={styles.label}>{def.pagesTitle}</Text>
+              {def.pages.map(box)}
+              {def.actions.length ? <Text style={styles.label}>{def.actionsTitle}</Text> : null}
+              {def.actions.map(box)}
+              <Text style={[styles.muted, { marginTop: 8 }]}>
+                {type === "rider" ? "They always see only the deliveries you give them." : "Without the edit boxes they can only look. Remove sends things to your 🗑 Bin - only you can delete for good."}
+              </Text>
               <View style={styles.btnRow}>
                 <Pressable onPress={() => setEditing(null)} style={styles.cancelBtn}>
                   <Text style={styles.cancelText}>Cancel</Text>
@@ -152,45 +172,44 @@ export default function RolesPanel() {
               </View>
             </View>
           ) : (
-            <Pressable nativeID="role-add" onPress={() => setEditing({ id: "", name: "", oldName: "", perms: ["orders"], saved: false })} style={[styles.createBtn, { marginTop: 12 }]}>
-              <Text style={styles.createText}>➕ Add new staff role</Text>
+            <Pressable nativeID="role-add" onPress={() => setEditing({ id: "", name: "", oldName: "", perms: [def.pages[0].key], saved: false })} style={[styles.createBtn, { marginTop: 12 }]}>
+              <Text style={styles.createText}>➕ Add new {def.label.toLowerCase()} role</Text>
             </Pressable>
           )}
 
           {error ? <Text style={styles.warn}>{error}</Text> : null}
           {roles === null ? <ActivityIndicator color={GREEN} style={{ marginTop: 20 }} /> : null}
-          {(roles || []).map((r) => (
-            <View key={r.id} nativeID={`role-row-${r.id}`} style={[styles.card, !r.active && { opacity: 0.55 }]}>
+          {list.map((r) => (
+            <View key={r.id} nativeID={`role-row-${r.id}`} style={styles.card}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Text style={[styles.cardTitle, { flex: 1 }]}>
-                  🧑‍💼 {r.name}
-                  {!r.active ? "  (removed)" : ""}
+                  {def.emoji} {r.name}
                 </Text>
-                <Text style={styles.muted}>{countOf(r.name)} staff</Text>
+                <Text style={styles.muted}>
+                  {countOf(r.name)} {NOUN[type]}
+                </Text>
               </View>
               <View style={styles.chips}>
                 {r.perms.map((k) => (
-                  <Text key={k} style={[styles.chip, STAFF_ACTIONS.some((a) => a.key === k) && styles.chipAction]}>
+                  <Text key={k} style={[styles.chip, def.actions.some((a) => a.key === k) && styles.chipAction]}>
                     {label(k)}
                   </Text>
                 ))}
-                {!r.perms.some((k) => STAFF_ACTIONS.some((a) => a.key === k)) ? <Text style={[styles.chip, styles.chipView]}>👁 View only</Text> : null}
+                {def.actions.length && !r.perms.some((k) => def.actions.some((a) => a.key === k)) ? <Text style={[styles.chip, styles.chipView]}>👁 View only</Text> : null}
               </View>
               <View style={styles.btnRow}>
-                {r.active ? (
-                  <Pressable nativeID={`role-edit-${r.id}`} onPress={() => setEditing({ ...r, oldName: r.name })} style={styles.editBtn}>
-                    <Text style={styles.editText}>✏️ Edit</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable nativeID={`role-active-${r.id}`} onPress={() => toggleActive(r)} disabled={busy === r.id} style={r.active ? styles.delBtn : styles.editBtn}>
-                  <Text style={r.active ? styles.delText : styles.editText}>{busy === r.id ? "..." : r.active ? "Remove" : "Restore"}</Text>
+                <Pressable nativeID={`role-edit-${r.id}`} onPress={() => setEditing({ ...r, oldName: r.name })} style={styles.editBtn}>
+                  <Text style={styles.editText}>✏️ Edit</Text>
+                </Pressable>
+                <Pressable nativeID={`role-remove-${r.id}`} onPress={() => remove(r)} disabled={busy === r.id} style={styles.delBtn}>
+                  <Text style={styles.delText}>{busy === r.id ? "..." : "🗑 Remove"}</Text>
                 </Pressable>
               </View>
             </View>
           ))}
-          <Text style={[styles.muted, { marginTop: 10 }]}>Use these roles in Users → Staff when you add a staff member. Removing a role does not change staff who already have it.</Text>
+          <Text style={[styles.muted, { marginTop: 10 }]}>Give these roles in {WHERE[type]}.</Text>
         </View>
-      ) : null}
+      )}
     </View>
   );
 }

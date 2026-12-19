@@ -6,6 +6,7 @@ import { RESUME_EVENT } from "../components/store/AppRefresher";
 import Seo from "../components/store/Seo";
 import { COLORS } from "../constants/store";
 import { showAlert } from "../lib/alert";
+import { riderCan } from "../lib/roles";
 import { useLang } from "../lib/i18n";
 import { formatPrice } from "../lib/price";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
@@ -16,7 +17,7 @@ import { saveProofPhoto } from "../lib/deliveryProof";
 import { useStoreSettings } from "../lib/storeSettings";
 
 const isToday = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
-const cashToCollect = (o) => /cash|cod/i.test(o.paymentMethod);
+const isCashOrder = (o) => /cash|cod/i.test(o.paymentMethod);
 
 /** /rider - delivery rider screen: assigned deliveries, pickup + drop details, Picked up / Delivered. */
 /** Old address /rider -> the Delivery app /delivery (old notification links keep working). */
@@ -27,6 +28,9 @@ export default function RiderRedirect() {
 /** The Delivery app (kadaiveedhistore.com/delivery) for delivery riders. */
 export function RiderScreen() {
   const router = useRouter();
+  // Master -> User roles: what this rider may do (riders without ticks may do everything)
+  const can = (k) => riderCan(rider?.perms || [], k);
+  const cashToCollect = (o) => isCashOrder(o) && can("r-cash");
   const { t, lang, setLang } = useLang();
   const settings = useStoreSettings();
   const [rider, setRider] = useState(undefined);
@@ -134,7 +138,7 @@ export function RiderScreen() {
     const todo = (list || []).filter((o) => o.status !== "Delivered" && o.status !== "Cancelled");
     const doneToday = (list || []).filter((o) => o.status === "Delivered" && isToday(o.deliveredAt));
     const cashToday = doneToday.filter(cashToCollect).reduce((s, o) => s + o.total, 0);
-    const shown = show === "todo" ? todo : doneToday;
+    const shown = show === "todo" || !can("r-done") ? todo : doneToday;
     body = (
       <>
         <View style={styles.head}>
@@ -161,7 +165,7 @@ export function RiderScreen() {
           {[
             ["todo", `${t("To deliver")} (${todo.length})`],
             ["done", `${t("Delivered today")} (${doneToday.length})`],
-          ].map(([k, l]) => (
+          ].filter(([k]) => k === "todo" || can("r-done")).map(([k, l]) => (
             <Pressable key={k} nativeID={`rider-${k}`} onPress={() => setShow(k)} style={[styles.chip, show === k && styles.chipOn]}>
               <Text style={[styles.chipText, show === k && { color: "#fff" }]}>{l}</Text>
             </Pressable>
@@ -194,7 +198,7 @@ export function RiderScreen() {
                 <Text style={styles.big}>{pickupName}</Text>
                 {pickupAddr ? <Text style={styles.line}>{pickupAddr}</Text> : null}
                 <View style={styles.row}>
-                  {pickupPhone ? <Small label={`📞 ${t("Call shop")}`} onPress={() => Linking.openURL(`tel:${pickupPhone}`)} /> : null}
+                  {pickupPhone && can("r-call") ? <Small label={`📞 ${t("Call shop")}`} onPress={() => Linking.openURL(`tel:${pickupPhone}`)} /> : null}
                   {pickupAddr ? <Small label={`🧭 ${t("Navigate")}`} onPress={() => Linking.openURL(mapsLink("", pickupAddr))} /> : null}
                 </View>
               </View>
@@ -204,7 +208,7 @@ export function RiderScreen() {
                 <Text style={styles.big}>{o.name}</Text>
                 <Text style={styles.line}>{o.address}</Text>
                 <View style={styles.row}>
-                  {phone ? <Small label={`📞 ${t("Call customer")}`} onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
+                  {phone && can("r-call") ? <Small label={`📞 ${t("Call customer")}`} onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
                   <Small label={`🧭 ${o.location ? t("Navigate (map pin)") : t("Navigate")}`} onPress={() => Linking.openURL(mapsLink(o.location, o.address))} />
                 </View>
               </View>
@@ -212,15 +216,16 @@ export function RiderScreen() {
               <Text style={styles.line}>
                 🧺 {t("{n} items", { n: count })} ·{" "}
                 {cashToCollect(o) ? <Text style={styles.cash}>{t("Collect {amount} in cash", { amount: formatPrice(o.total) })}</Text> : `${o.paymentMethod} · ${formatPrice(o.total)}`}
+                {isCashOrder(o) && !can("r-cash") ? <Text style={styles.mu}>{"\n"}💵 {t("Kadai Veedhi collects the payment for this order - do not take cash.")}</Text> : null}
               </Text>
 
               <View style={styles.row}>
-                {o.status === "Placed" || o.status === "Processing" ? (
+                {can("r-pickup") && (o.status === "Placed" || o.status === "Processing") ? (
                   <Pressable nativeID={`picked-${o.id}`} disabled={busy === o.id} onPress={() => mark(o, "Out for Delivery")} style={[styles.btn, styles.solid, { flex: 1 }]}>
                     <Text style={[styles.btnText, { color: "#fff" }]}>📦 {t("Picked up")}</Text>
                   </Pressable>
                 ) : null}
-                {o.status === "Out for Delivery" ? (
+                {can("r-deliver") && o.status === "Out for Delivery" ? (
                   <Pressable nativeID={`delivered-${o.id}`} disabled={busy === o.id} onPress={() => mark(o, "Delivered")} style={[styles.btn, styles.done, { flex: 1 }]}>
                     <Text style={[styles.btnText, { color: "#fff" }]}>✅ {t("Delivered")}</Text>
                   </Pressable>
@@ -250,12 +255,15 @@ export function RiderScreen() {
                   <Pressable nativeID="proof-code-ok" disabled={codeIn.length !== 4 || busy === proofFor.id} onPress={() => finish(proofFor, "Delivered", { code: codeIn })} style={[styles.btn, styles.done, codeIn.length !== 4 && { opacity: 0.5 }]}>
                     <Text style={[styles.btnText, { color: "#fff" }]}>✅ {t("Confirm with code")}</Text>
                   </Pressable>
-                  <Text style={[styles.mu, { textAlign: "center" }]}>{t("or")}</Text>
+                  {can("r-photo") ? <Text style={[styles.mu, { textAlign: "center" }]}>{t("or")}</Text> : null}
                 </>
               ) : null}
+              {!proofFor.hasCode && !can("r-photo") ? <Text style={styles.line}>{t("No code for this order. Please call Kadai Veedhi to finish it.")}</Text> : null}
+              {can("r-photo") ? (
               <Pressable nativeID="proof-photo" disabled={busy === proofFor.id} onPress={() => takeProofPhoto(proofFor)} style={styles.btn}>
                 <Text style={styles.btnText}>📷 {t("Take a photo of the delivered order")}</Text>
               </Pressable>
+              ) : null}
               <Pressable onPress={() => setProofFor(null)}>
                 <Text style={[styles.mu, { textAlign: "center", marginTop: 6 }]}>{t("Cancel")}</Text>
               </Pressable>

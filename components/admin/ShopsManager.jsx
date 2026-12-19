@@ -67,17 +67,17 @@ export default function ShopsManager({ orders = [] }) {
   };
 
   const remove = (shop) =>
-    showAlert("Delete this application?", `"${shop.shopName}" will be removed. The owner can apply again.`, [
+    showAlert("Remove this shop?", `"${shop.shopName}" goes to the 🗑 Bin. You can restore it from Admin → Bin.`, [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Delete",
+        text: "Remove",
         style: "destructive",
         onPress: async () => {
           try {
-            await deleteShop(shop.id);
+            await deleteShop(shop.id, shop.shopName);
             setList((l) => l.filter((x) => x.id !== shop.id));
           } catch (e) {
-            showAlert("Could not delete", e.message);
+            showAlert("Could not remove", e.message);
           }
         },
       },
@@ -245,7 +245,7 @@ export default function ShopsManager({ orders = [] }) {
               {x.status === "approved" && (notes[x.id] ?? x.adminNote ?? "") !== (x.adminNote ?? "") ? (
                 <Btn label="💾 Save note" busy={busy === x.id + "approved"} onPress={() => change(x, "approved")} />
               ) : null}
-              {x.status !== "approved" && x.status !== "pending" ? <Btn label="🗑 Delete" danger onPress={() => remove(x)} /> : null}
+              {x.status !== "approved" && x.status !== "pending" ? <Btn label="🗑 Remove" danger onPress={() => remove(x)} /> : null}
             </View>
           </View>
         );
