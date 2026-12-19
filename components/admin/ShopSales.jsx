@@ -23,7 +23,7 @@ const PERIODS = [
 ];
 
 /**
- * Admin -> 🏪 Shops -> 📈 Sales by shop: delivered orders per partner shop, their item sales,
+ * Admin -> 📊 Reports -> 📈 Sales by shop (and one shop on its details page): delivered orders per partner shop, their item sales,
  * Kadai Veedhi's commission (% set per shop) and what the shop gets. Money is settled outside the app.
  */
 export default function ShopSales({ orders, shops, onShopChanged }) {

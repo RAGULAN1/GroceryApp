@@ -27,7 +27,7 @@ import StoreSettingsPanel from "../components/admin/StoreSettingsPanel";
 import PriceEditor from "../components/admin/PriceEditor";
 import ComboManager from "../components/admin/ComboManager";
 import StaffManager from "../components/admin/StaffManager";
-import ShopsManager from "../components/admin/ShopsManager";
+import ShopsManager, { ShopSalesReport } from "../components/admin/ShopsManager";
 import PickupsPanel from "../components/admin/PickupsPanel";
 import NotifyPanel from "../components/admin/NotifyPanel";
 import { pushNudge, pushOrderStatus } from "../lib/push";
@@ -830,6 +830,7 @@ export default function AdminScreen() {
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
     { key: "riders", emoji: "🛵", label: "Riders", ownerOnly: true },
+    { key: "shopsales", emoji: "📈", label: "Sales by shop", ownerOnly: true },
     { key: "server", emoji: "🖥️", label: "Server", ownerOnly: true },
     { key: "account", emoji: isOwner || !adminInfo ? "👑" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
   ];
@@ -2129,7 +2130,10 @@ export default function AdminScreen() {
         { key: "master-size", tab: "master", label: "Quantities", icon: "scale-outline" },
       ],
     },
-    { key: "g-reports", label: "Reports", icon: "stats-chart-outline", items: [{ key: "report", tab: "report", label: "Sales report", icon: "trending-up-outline" }] },
+    { key: "g-reports", label: "Reports", icon: "stats-chart-outline", items: [
+        { key: "report", tab: "report", label: "Sales report", icon: "trending-up-outline" },
+        { key: "shopsales", tab: "shopsales", label: "Sales by shop", icon: "storefront-outline" },
+      ] },
     {
       key: "g-settings", label: "Settings", icon: "settings-outline",
       items: [
@@ -2208,6 +2212,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "staff" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <StaffManager kind="staff" orders={orders} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "shopsales" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <ShopSalesReport orders={orders} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "riders" && (

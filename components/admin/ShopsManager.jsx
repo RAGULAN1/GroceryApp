@@ -363,7 +363,27 @@ export default function ShopsManager({ orders = [] }) {
         <ShopRow key={x.id} shop={x} quiet={x.status === "approved" && (lastOrder[x.id] || 0) < month} onOpen={() => openShop(x)} onMenu={() => setMenuFor(x)} />
       ))}
 
-      <ShopSales orders={orders} shops={list} onShopChanged={(saved) => setList((l) => l.map((x) => (x.id === saved.id ? saved : x)))} />
+    </View>
+  );
+}
+
+/** Admin -> 📊 Reports -> 📈 Sales by shop: every partner shop's sales and commission. */
+export function ShopSalesReport({ orders = [] }) {
+  const [shops, setShops] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    fetchAllShops()
+      .then(setShops)
+      .catch((e) => {
+        setError(e.message);
+        setShops([]);
+      });
+  }, []);
+  if (shops === null) return <ActivityIndicator color={GREEN} style={{ marginTop: 30 }} />;
+  return (
+    <View style={{ gap: 12 }} nativeID="shop-sales-report">
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <ShopSales orders={orders} shops={shops} onShopChanged={(saved) => setShops((l) => l.map((x) => (x.id === saved.id ? saved : x)))} />
     </View>
   );
 }
