@@ -42,6 +42,7 @@ import { statusWhatsApp } from "../lib/statusMessage";
 import { reduceKvStock } from "../lib/kvStock";
 import { CREDIT_METHOD, addEntry, fetchBooks } from "../lib/credit";
 import UserTabs from "../components/admin/UserTabs";
+import SalesBreakdown from "../components/admin/SalesBreakdown";
 import { changePoints, pointsEarned } from "../lib/loyalty";
 import CreditPanel from "../components/admin/CreditPanel";
 import DailyPrices from "../components/admin/DailyPrices";
@@ -1702,18 +1703,6 @@ export default function AdminScreen() {
     });
     const popularSlot = Object.entries(slotCounts).sort((a,b) => b[1]-a[1])[0]?.[0] || "N/A";
 
-    const categoryRevenue = {};
-    filteredOrds.forEach(o => {
-      try {
-        const items = JSON.parse(o.fields?.items?.stringValue || "[]");
-        items.forEach(item => {
-          const cat = item.category || "Other";
-          const price = parseInt(String(item.price || "0").replace("Rs.", "").trim()) * (item.qty || 1);
-          categoryRevenue[cat] = (categoryRevenue[cat] || 0) + price;
-        });
-      } catch {}
-    });
-
     const productRevenue = {};
     filteredOrds.forEach(o => {
       try {
@@ -1727,7 +1716,6 @@ export default function AdminScreen() {
     });
 
     const topProducts = Object.entries(productRevenue).sort((a,b) => b[1]-a[1]).slice(0, 5);
-    const topCategories = Object.entries(categoryRevenue).sort((a,b) => b[1]-a[1]);
 
     const filters = [
       { key: "all", label: "All Time" },
@@ -1947,28 +1935,7 @@ export default function AdminScreen() {
           <Text style={{ color: "#888", fontSize: 11, marginTop: 6 }}>Cancelled orders are left out. &quot;UPI paid&quot; = orders you marked as paid.</Text>
         </View>
 
-        <Text style={styles.sectionTitle}>📦 Revenue by Category</Text>
-        {topCategories.length === 0 ? (
-          <View style={styles.emptyBox}><Text style={styles.emptyText}>No data</Text></View>
-        ) : topCategories.map(([cat, rev], i) => (
-          <TouchableOpacity key={i} style={styles.reportBarCard} onPress={() => {
-            const catOrders = filteredOrds.filter(o => {
-              try {
-                const items = JSON.parse(o.fields?.items?.stringValue || "[]");
-                return items.some(item => (item.category || "Other") === cat);
-              } catch { return false; }
-            });
-            openDetail(cat + " Orders", catOrders);
-          }}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.reportBarLabel}>{cat}</Text>
-              <View style={styles.reportBarBg}>
-                <View style={[styles.reportBarFill, { width: (rev / (topCategories[0]?.[1] || 1) * 100) + "%" }]} />
-              </View>
-            </View>
-            <Text style={styles.reportBarValue}>Rs.{rev} →</Text>
-          </TouchableOpacity>
-        ))}
+        <SalesBreakdown orders={filteredOrds} products={allProducts} onOpen={openDetail} />
 
         <Text style={styles.sectionTitle}>🏆 Top Products</Text>
         {topProducts.length === 0 ? (
