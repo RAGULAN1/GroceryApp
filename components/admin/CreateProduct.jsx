@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import SelectBox from "../store/SelectBox";
+import { withTa } from "./MasterPanel";
 import { showAlert } from "../../lib/alert";
 import { entriesOf, loadMasters } from "../../lib/masters";
 import { ruleType } from "../../lib/types";
@@ -49,7 +50,7 @@ export default function CreateProduct({ products = [], startCategory = "", onAdd
   const prod = names.find((p) => p.id === prodId);
   const brandRow = brands.find((b) => b.name === brand);
 
-  const catLabel = (c) => `${c.emoji || "📂"} ${c.name}`;
+  const catLabel = (c) => `${c.emoji || "📂"} ${withTa(c)}`;
   const catOptions = cats.map(catLabel);
   const chosen = sizes.filter((s) => picked[s.id]); // in the Master order
   const name = prod ? [brandRow?.name, prod.name].filter(Boolean).join(" ") : "";
@@ -143,12 +144,12 @@ export default function CreateProduct({ products = [], startCategory = "", onAdd
         <SelectBox
           nativeID="cp-type"
           title="Type"
-          value={type?.name || ""}
-          options={types.map((t) => t.name)}
+          value={withTa(type)}
+          options={types.map(withTa)}
           placeholder={!cat ? "Choose the category first" : types.length ? "Choose a type" : "No types - add them in Master"}
           disabled={!types.length}
           onChange={(v) => {
-            setTypeId(types.find((t) => t.name === v)?.id || "");
+            setTypeId(types.find((t) => withTa(t) === v)?.id || "");
             setProdId("");
             setDone("");
           }}
@@ -158,12 +159,12 @@ export default function CreateProduct({ products = [], startCategory = "", onAdd
         <SelectBox
           nativeID="cp-product"
           title="Product"
-          value={prod?.name || ""}
-          options={names.map((p) => p.name)}
+          value={withTa(prod)}
+          options={names.map(withTa)}
           placeholder={!type ? "Choose the type first" : names.length ? "Choose a product" : "No products - add them in Master"}
           disabled={!names.length}
           onChange={(v) => {
-            setProdId(names.find((p) => p.name === v)?.id || "");
+            setProdId(names.find((p) => withTa(p) === v)?.id || "");
             setDone("");
           }}
         />
@@ -172,11 +173,11 @@ export default function CreateProduct({ products = [], startCategory = "", onAdd
         <SelectBox
           nativeID="cp-brand"
           title="Brand"
-          value={brand}
-          options={[NO_BRAND, ...brands.map((b) => b.name)]}
+          value={brandRow ? withTa(brandRow) : brand}
+          options={[NO_BRAND, ...brands.map(withTa)]}
           placeholder="Choose a brand"
           onChange={(v) => {
-            setBrand(v);
+            setBrand(brands.find((b) => withTa(b) === v)?.name || v);
             setDone("");
           }}
         />

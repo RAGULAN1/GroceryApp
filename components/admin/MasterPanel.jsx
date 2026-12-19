@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import SelectBox from "../store/SelectBox";
 import { showAlert } from "../../lib/alert";
+import { autoTamil } from "../../lib/tamil";
 import { KINDS, UNIT_KINDS, addMissingSeed, deleteMaster, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
 
 // Admin -> 🗂️ Master -> Categories / Types / Products / Brands / Quantities (one menu item each):
 // the common lists "Create new product" (and other screens) pick from.
 //   Categories -> Types (per category) -> Product names (per type); Brands; Quantities (per category).
 // Add / Edit / Save, Remove (hidden, can be restored), Delete (for good, only after Remove).
-const EMPTY = { id: "", name: "", nameTa: "", emoji: "", unitKind: "weight" };
+const EMPTY = { id: "", name: "", nameTa: "", emoji: "", unitKind: "weight", origName: "", taTouched: false };
+/** "Chicken · சிக்கன்" for the dropdowns */
+export const withTa = (e) => (e?.nameTa && e.nameTa !== e.name ? `${e.name} · ${e.nameTa}` : e?.name || "");
 
 export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDelete = true }) {
   const [list, setList] = useState(null);
@@ -47,7 +50,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
   const all = useMemo(() => list || [], [list]);
   const cats = all.filter((e) => e.kind === "category" && e.active);
   const types = all.filter((e) => e.kind === "type" && e.active && e.parent === catId);
-  const catLabel = (c) => `${c.emoji || "📂"} ${c.name}`;
+  const catLabel = (c) => `${c.emoji || "📂"} ${withTa(c)}`;
   const kindInfo = KINDS.find((k) => k.key === kind);
   const parent = kind === "type" || kind === "size" ? catId : kind === "product" ? typeId : "";
   const needsParent = kind !== "category" && kind !== "brand";
@@ -67,6 +70,20 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
     setQ("");
   };
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  const [taNote, setTaNote] = useState(""); // "busy" | "auto" | "none"
+
+  // Tamil name follows the English name by itself (unless the admin typed Tamil)
+  useEffect(() => {
+    const name = form.name.trim();
+    if (form.taTouched || !name || name === form.origName) return undefined;
+    setTaNote("busy");
+    const timer = setTimeout(async () => {
+      const ta = await autoTamil(name, kind, all);
+      setForm((f) => (f.taTouched || f.name.trim() !== name ? f : { ...f, nameTa: ta }));
+      setTaNote(ta ? "auto" : "none");
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [form.name, form.taTouched, form.origName, kind, all]);
 
   const save = async () => {
     const name = form.name.trim();
@@ -77,7 +94,8 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
     setBusy("save");
     setMsg("");
     try {
-      const data = { name, nameTa: form.nameTa.trim() };
+      const nameTa = form.nameTa.trim() || (await autoTamil(name, kind, all));
+      const data = { name, nameTa };
       if (kind === "category") Object.assign(data, { emoji: form.emoji.trim() || "🛒", unitKind: form.unitKind || "weight" });
       if (form.id) {
         await saveMaster({ id: form.id, ...data });
@@ -97,7 +115,8 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
   };
 
   const edit = (e) => {
-    setForm({ id: e.id, name: e.name, nameTa: e.nameTa, emoji: e.emoji, unitKind: e.unitKind || "weight", builtin: e.builtin });
+    setForm({ id: e.id, name: e.name, nameTa: e.nameTa, emoji: e.emoji, unitKind: e.unitKind || "weight", builtin: e.builtin, origName: e.name, taTouched: false });
+    setTaNote("");
     setOpen(true);
     setMsg("");
     if (Platform.OS === "web") setTimeout(() => document.getElementById("master-form")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
@@ -135,6 +154,28 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
         },
       },
     ]);
+  };
+
+  const missingTa = active.filter((e) => !e.nameTa);
+  const fillTamil = async () => {
+    setBusy("fill");
+    setMsg("");
+    let done = 0;
+    try {
+      for (const e of missingTa.slice(0, 40)) {
+        const ta = await autoTamil(e.name, e.kind, all);
+        if (ta) {
+          await saveMaster({ id: e.id, nameTa: ta });
+          done += 1;
+        }
+      }
+      setMsg(`✅ Filled ${done} Tamil name(s).${missingTa.length > 40 ? " Press again for the rest." : ""}`);
+      await load();
+    } catch (err) {
+      showAlert("Not saved", err.message);
+    } finally {
+      setBusy("");
+    }
   };
 
   const seed = async () => {
@@ -198,7 +239,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
   };
 
   const catOptions = cats.map(catLabel);
-  const typeOptions = types.map((t) => t.name);
+  const typeOptions = types.map(withTa);
   const unitHint = UNIT_KINDS.find((u) => u.key === cats.find((c) => c.id === catId)?.unitKind)?.hint || "e.g. 100g, 1L, 1 piece";
 
   return (
@@ -263,7 +304,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
               <SelectBox
                 nativeID="master-type"
                 title="Type"
-                value={types.find((t) => t.id === typeId)?.name || ""}
+                value={withTa(types.find((t) => t.id === typeId))}
                 options={typeOptions}
                 placeholder={catId ? (types.length ? "Choose a type" : "No types yet - add them in Types") : "Choose the category first"}
                 disabled={!catId || !types.length}
@@ -297,7 +338,21 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
             placeholderTextColor="#999"
           />
           {form.builtin ? <Text style={styles.note}>Website category: the English name stays the same (old products use it). Tamil name and emoji can change.</Text> : null}
-          <TextInput nativeID="master-name-ta" style={styles.input} value={form.nameTa} onChangeText={set("nameTa")} placeholder="தமிழ் பெயர் (Tamil name)" placeholderTextColor="#999" />
+          <TextInput
+            nativeID="master-name-ta"
+            style={styles.input}
+            value={form.nameTa}
+            onChangeText={(v) => setForm((f) => ({ ...f, nameTa: v, taTouched: true }))}
+            placeholder="தமிழ் பெயர் - comes by itself from the English name"
+            placeholderTextColor="#999"
+          />
+          {taNote === "busy" ? (
+            <Text style={styles.taNote}>⏳ Finding the Tamil name…</Text>
+          ) : taNote === "auto" && !form.taTouched ? (
+            <Text nativeID="master-ta-auto" style={styles.taNote}>✨ Tamil name filled by itself. Change it only if it is wrong.</Text>
+          ) : taNote === "none" && !form.taTouched ? (
+            <Text style={[styles.taNote, { color: "#B3261E" }]}>Could not find the Tamil name (no internet?). You can save without it and fill it later.</Text>
+          ) : null}
           {kind === "category" ? (
             <>
               <TextInput nativeID="master-emoji" style={[styles.input, { width: 90 }]} value={form.emoji} onChangeText={set("emoji")} placeholder="Emoji 🛒" placeholderTextColor="#999" />
@@ -329,6 +384,11 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canDe
           </Text>
           {shown.length > 12 ? (
             <TextInput nativeID="master-search" style={styles.input} value={q} onChangeText={setQ} placeholder="🔍 Search this list" placeholderTextColor="#999" />
+          ) : null}
+          {canEdit && missingTa.length ? (
+            <Pressable nativeID="master-fill-ta" disabled={!!busy} onPress={fillTamil} style={[styles.btn, styles.btnGhost, { alignSelf: "flex-start", marginBottom: 8 }]}>
+              {busy === "fill" ? <ActivityIndicator color="#1A2E1A" /> : <Text style={[styles.btnText, { color: "#1A2E1A" }]}>✨ Fill missing Tamil names ({missingTa.length})</Text>}
+            </Pressable>
           ) : null}
           {active.length ? active.map(row) : <Text style={styles.muted}>Nothing here yet. Add one above.</Text>}
           {removed.length ? (
@@ -377,6 +437,7 @@ const styles = StyleSheet.create({
   rowEmoji: { fontSize: 22, width: 30, textAlign: "center" },
   rowName: { fontSize: 15, fontWeight: "700", color: "#1A2E1A" },
   rowTa: { fontSize: 13, color: "#444" },
+  taNote: { fontSize: 12, color: "#155724", marginTop: -4, marginBottom: 8 },
   rowMissing: { fontSize: 12, color: "#B3261E" },
   rowMeta: { fontSize: 12, color: "#6B7468", marginTop: 2 },
   rowBtns: { flexDirection: "row", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" },
