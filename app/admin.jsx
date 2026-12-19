@@ -37,7 +37,7 @@ import { orderCopyText, whatsappLink } from "../lib/orderText";
 import { billText, orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
 import { reduceKvStock } from "../lib/kvStock";
-import { CREDIT_METHOD, addEntry, fetchBooks } from "../lib/credit";
+import { CREDIT_METHOD, addEntry, fetchBooks, fetchEntries } from "../lib/credit";
 import UserTabs from "../components/admin/UserTabs";
 import SalesBreakdown, { MonthTopSellers } from "../components/admin/SalesBreakdown";
 import ExportButtons from "../components/admin/ExportButtons";
@@ -127,6 +127,7 @@ export default function AdminScreen() {
   const [userSearch, setUserSearch] = useState("");
   const [userShow, setUserShow] = useState("all");
   const [creditBooks, setCreditBooks] = useState([]); // Users -> Buyers -> 💰 Credit to collect
+  const [creditEntries, setCreditEntries] = useState(null); // Reports -> Day by day: every credit purchase / payment
   const [nudging, setNudging] = useState("");
   const [userSort, setUserSort] = useState("recent");
   const [reportProductSearch, setReportProductSearch] = useState("");
@@ -214,6 +215,23 @@ export default function AdminScreen() {
   useEffect(() => {
     if (activeTab === "customers" && adminInfo && !adminInfo.isStaff) fetchBooks().then(setCreditBooks).catch(() => {});
   }, [activeTab, adminInfo]);
+  // Reports -> Day by day: credit book purchases and payments (owner only - the books are private)
+  useEffect(() => {
+    if (activeTab !== "report" || menuKey !== "report-days" || !adminInfo || adminInfo.isStaff) return;
+    let alive = true;
+    fetchBooks()
+      .then(async (books) => {
+        const lists = await Promise.all(books.map((b) => fetchEntries(b.uid).then((es) => es.map((e) => ({ ...e, uid: b.uid, name: b.name || b.phone || "Family", balance: b.balance })))));
+        if (alive) {
+          setCreditBooks(books);
+          setCreditEntries(lists.flat());
+        }
+      })
+      .catch(() => alive && setCreditEntries([]));
+    return () => {
+      alive = false;
+    };
+  }, [activeTab, menuKey, adminInfo]);
 
   const fetchOrders = async () => {
     try {
@@ -1545,6 +1563,15 @@ export default function AdminScreen() {
   const renderReport = () => {
     const now = new Date();
 
+    const inPeriod = (createdAt) => {
+      if (reportFilter === "all") return true;
+      if (isNaN(createdAt.getTime())) return false;
+      if (reportFilter === "today") return createdAt.toDateString() === now.toDateString();
+      if (reportFilter === "week") return createdAt >= new Date(now - 7 * 24 * 60 * 60 * 1000);
+      if (reportFilter === "month") return createdAt.getMonth() === now.getMonth() && createdAt.getFullYear() === now.getFullYear();
+      if (reportFilter === "year") return createdAt.getFullYear() === now.getFullYear();
+      return true;
+    };
     const getFilteredOrders = () => {
       if (reportFilter === "all") return orders;
       return orders.filter(o => {
@@ -1700,6 +1727,8 @@ export default function AdminScreen() {
 
     const reportView = menuKey === "report-days" ? "days" : menuKey === "report-by" ? "by" : "summary";
     const periodLabel = filters.find((fl) => fl.key === reportFilter)?.label || "All time";
+    const EMPTY_DAY = { orders: 0, sales: 0, cash: 0, upi: 0, upiPaid: 0, creditOrders: 0, creditGiven: 0, creditPaid: 0 };
+    const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const dayMap = {};
     filteredOrds.filter((o) => o.fields?.status?.stringValue !== "Cancelled").forEach((o) => {
       const when = o.fields?.createdAt?.stringValue || o.createTime;
@@ -1708,15 +1737,30 @@ export default function AdminScreen() {
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       const total = parseInt(o.fields?.total?.integerValue) || 0;
       const pm = o.fields?.paymentMethod?.stringValue || "";
-      const row = dayMap[key] || (dayMap[key] = { orders: 0, sales: 0, cash: 0, upi: 0, upiPaid: 0, list: [] });
+      const row = dayMap[key] || (dayMap[key] = { ...EMPTY_DAY, list: [] });
       row.orders += 1;
       row.sales += total;
       row.list.push(o);
-      if (/upi/i.test(pm)) {
+      if (pm === CREDIT_METHOD) row.creditOrders += total;
+      else if (/upi/i.test(pm)) {
         row.upi += total;
         if (o.fields?.paymentStatus?.stringValue === "paid") row.upiPaid += total;
       } else row.cash += total;
     });
+    // credit book: given on credit (purchases) and money paid back (payments), per day and per family
+    const creditInPeriod = (creditEntries || []).filter((e) => e.at && inPeriod(new Date(e.at)));
+    const families = {};
+    creditInPeriod.forEach((e) => {
+      const key = dayKey(new Date(e.at));
+      const row = dayMap[key] || (dayMap[key] = { ...EMPTY_DAY, list: [] });
+      if (e.type === "payment") row.creditPaid += e.amount;
+      else row.creditGiven += e.amount;
+      const fam = families[e.uid] || (families[e.uid] = { name: e.name, given: 0, paid: 0, balance: e.balance });
+      if (e.type === "payment") fam.paid += e.amount;
+      else fam.given += e.amount;
+    });
+    const familyRows = Object.values(families).sort((a, b) => b.balance - a.balance);
+    const creditDueNow = creditBooks.reduce((sum, b) => sum + Math.max(0, b.balance), 0);
     const dayRows = Object.entries(dayMap).sort((a, b) => b[0].localeCompare(a[0]));
     return (
       <ScrollView showsVerticalScrollIndicator={false}>
@@ -1817,19 +1861,19 @@ export default function AdminScreen() {
               id="days"
               title="Day by day"
               note={periodLabel}
-              head={["Day", "Orders", "Sales (Rs)", "Cash (Rs)", "UPI (Rs)", "UPI paid (Rs)"]}
-              rows={() => dayRows.map(([k, d]) => [k, d.orders, d.sales, d.cash, d.upi, d.upiPaid])}
+              head={["Day", "Orders", "Sales (Rs)", "Cash (Rs)", "UPI (Rs)", "UPI paid (Rs)", "Credit given (Rs)", "Credit paid back (Rs)"]}
+              rows={() => dayRows.map(([k, d]) => [k, d.orders, d.sales, d.cash, d.upi, d.upiPaid, d.creditGiven || d.creditOrders, d.creditPaid])}
             />
             <View nativeID="report-days" style={{ backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#eee", padding: 10, marginBottom: 16 }}>
               <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#ddd", paddingBottom: 6 }}>
-                {["Day", "Orders", "Sales", "💵 Cash", "📱 UPI", "UPI paid"].map((h, i) => (
+                {["Day", "Orders", "Sales", "💵 Cash", "📱 UPI", "UPI paid", "📒 Credit given", "📒 Paid back"].map((h, i) => (
                   <Text key={h} style={{ flex: i === 0 ? 1.4 : 1, fontWeight: "800", fontSize: 12, color: "#444", textAlign: i === 0 ? "left" : "right" }}>{h}</Text>
                 ))}
               </View>
               {!dayRows.length ? <Text style={{ color: "#888", paddingVertical: 8 }}>No orders in this period.</Text> : dayRows.map(([k, d]) => (
                 <TouchableOpacity key={k} onPress={() => openDetail(`${new Date(`${k}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} Orders`, d.list)} style={{ flexDirection: "row", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: "#f3f3f3" }}>
                   <Text style={{ flex: 1.4, fontSize: 13 }}>{new Date(`${k}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</Text>
-                  {[d.orders, `₹${d.sales}`, `₹${d.cash}`, `₹${d.upi}`, `₹${d.upiPaid}`].map((val, i) => (
+                  {[d.orders, `₹${d.sales}`, `₹${d.cash}`, `₹${d.upi}`, `₹${d.upiPaid}`, `₹${d.creditGiven || d.creditOrders}`, `₹${d.creditPaid}`].map((val, i) => (
                     <Text key={i} style={{ flex: 1, fontSize: 13, textAlign: "right", fontWeight: i === 1 ? "800" : "400" }}>{val}</Text>
                   ))}
                 </TouchableOpacity>
@@ -1837,14 +1881,65 @@ export default function AdminScreen() {
               {dayRows.length ? (
                 <View style={{ flexDirection: "row", paddingTop: 8 }}>
                   <Text style={{ flex: 1.4, fontSize: 13, fontWeight: "800" }}>Total</Text>
-                  {["orders", "sales", "cash", "upi", "upiPaid"].map((k2, i) => {
-                    const t = dayRows.reduce((sum, [, d]) => sum + d[k2], 0);
+                  {["orders", "sales", "cash", "upi", "upiPaid", "creditGiven", "creditPaid"].map((k2, i) => {
+                    const t = dayRows.reduce((sum, [, d]) => sum + (k2 === "creditGiven" ? d.creditGiven || d.creditOrders : d[k2]), 0);
                     return <Text key={k2} style={{ flex: 1, fontSize: 13, textAlign: "right", fontWeight: "800" }}>{i === 0 ? t : `₹${t}`}</Text>;
                   })}
                 </View>
               ) : null}
-              <Text style={{ color: "#888", fontSize: 11, marginTop: 6 }}>Cancelled orders are left out. &quot;UPI paid&quot; = orders you marked as paid. Tap a day to see its orders.</Text>
+              <Text style={{ color: "#888", fontSize: 11, marginTop: 6 }}>Cancelled orders are left out. &quot;UPI paid&quot; = orders you marked as paid. Credit book orders are not counted in Cash. Tap a day to see its orders.</Text>
             </View>
+
+            {isOwner ? (
+              <View nativeID="report-credit" style={{ backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#eee", padding: 12, marginBottom: 16 }}>
+                <Text style={{ fontSize: 17, fontWeight: "800", color: "#1A2E1A", marginBottom: 8 }}>📒 Credit book - {periodLabel}</Text>
+                {creditEntries === null ? (
+                  <ActivityIndicator color="#1A2E1A" />
+                ) : (
+                  <>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                      {[
+                        ["Given on credit", familyRows.reduce((t, f) => t + f.given, 0), "#856404"],
+                        ["Paid back", familyRows.reduce((t, f) => t + f.paid, 0), "#155724"],
+                        ["Due now (all families)", creditDueNow, "#B3261E"],
+                      ].map(([label, amount, color]) => (
+                        <View key={label} style={{ flexGrow: 1, flexBasis: 150, backgroundColor: "#F7F9F5", borderRadius: 10, padding: 10 }}>
+                          <Text style={{ fontSize: 12, color: "#6B7468", fontWeight: "700" }}>{label}</Text>
+                          <Text style={{ fontSize: 18, fontWeight: "800", color }}>₹{amount}</Text>
+                        </View>
+                      ))}
+                    </View>
+                    {familyRows.length ? (
+                      <>
+                        <ExportButtons
+                          id="credit"
+                          title="Credit book"
+                          note={periodLabel}
+                          head={["Family", "Given on credit (Rs)", "Paid back (Rs)", "Due now (Rs)"]}
+                          rows={() => familyRows.map((f) => [f.name, f.given, f.paid, f.balance])}
+                        />
+                        <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#ddd", paddingBottom: 6 }}>
+                          {["Family", "Given", "Paid back", "Due now"].map((h, i) => (
+                            <Text key={h} style={{ flex: i === 0 ? 2 : 1, fontWeight: "800", fontSize: 12, color: "#444", textAlign: i === 0 ? "left" : "right" }}>{h}</Text>
+                          ))}
+                        </View>
+                        {familyRows.map((f) => (
+                          <View key={f.name + f.balance} style={{ flexDirection: "row", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: "#f3f3f3" }}>
+                            <Text style={{ flex: 2, fontSize: 13, fontWeight: "700" }}>{f.name}</Text>
+                            <Text style={{ flex: 1, fontSize: 13, textAlign: "right" }}>₹{f.given}</Text>
+                            <Text style={{ flex: 1, fontSize: 13, textAlign: "right", color: "#155724" }}>₹{f.paid}</Text>
+                            <Text style={{ flex: 1, fontSize: 13, textAlign: "right", fontWeight: "800", color: f.balance > 0 ? "#B3261E" : "#155724" }}>₹{f.balance}</Text>
+                          </View>
+                        ))}
+                      </>
+                    ) : (
+                      <Text style={{ color: "#888" }}>No credit given or paid back in this period.</Text>
+                    )}
+                    <Text style={{ color: "#888", fontSize: 11, marginTop: 6 }}>From Orders → Credit book. &quot;Due now&quot; is today&apos;s balance.</Text>
+                  </>
+                )}
+              </View>
+            ) : null}
           </>
         ) : null}
 
