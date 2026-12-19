@@ -20,12 +20,8 @@ const itemsOf = (o) => {
   }
 };
 
-export default function SalesBreakdown({ orders = [], products = [], onOpen }) {
-  const [view, setView] = useState("category");
-  const [all, setAll] = useState(false);
-
-  const byId = useMemo(() => new Map(products.map((p) => [String(p.id), p])), [products]);
-  const rows = useMemo(() => {
+/** Rows [{ name, qty, sales, orders:Set }] biggest first. view: category | type | brand | store | product */
+export function salesRows(orders, byId, view) {
     const map = new Map();
     const add = (key, qty, amount, order) => {
       const r = map.get(key) || { name: key, qty: 0, sales: 0, orders: new Set() };
@@ -49,12 +45,25 @@ export default function SalesBreakdown({ orders = [], products = [], onOpen }) {
         const qty = Number(it.qty) || 1;
         const amount = (parsePrice(it.price) || 0) * qty;
         const key =
-          view === "category" ? it.category || p.category || "Other" : view === "brand" ? brandOf(p) || "No brand (loose)" : typeOf({ ...p, category: p.category || it.category }) || "Other";
+          view === "product"
+            ? p.name || String(it.name || "Item").replace(/\s*\([^)]*\)$/, "")
+            : view === "category"
+              ? it.category || p.category || "Other"
+              : view === "brand"
+                ? brandOf(p) || "No brand (loose)"
+                : typeOf({ ...p, category: p.category || it.category }) || "Other";
         add(key, qty, amount, o);
       }
     }
     return [...map.values()].sort((a, b) => b.sales - a.sales);
-  }, [orders, byId, view]);
+}
+
+export default function SalesBreakdown({ orders = [], products = [], onOpen }) {
+  const [view, setView] = useState("category");
+  const [all, setAll] = useState(false);
+
+  const byId = useMemo(() => new Map(products.map((p) => [String(p.id), p])), [products]);
+  const rows = useMemo(() => salesRows(orders, byId, view), [orders, byId, view]);
 
   const total = rows.reduce((s, r) => s + r.sales, 0);
   const top = rows[0]?.sales || 1;
@@ -127,4 +136,70 @@ const styles = StyleSheet.create({
   cell: { flex: 1, fontSize: 13, textAlign: "right", color: "#333" },
   more: { color: "#C4622D", fontWeight: "800" },
   note: { color: "#888", fontSize: 11, marginTop: 8 },
+  bestBox: { flexGrow: 1, flexBasis: 140, backgroundColor: "#F7F9F5", borderRadius: 10, padding: 10 },
+  bestLabel: { fontSize: 12, color: "#6B7468", fontWeight: "700" },
+  bestName: { fontSize: 15, fontWeight: "800", color: "#1A2E1A", marginTop: 2 },
+  bestAmt: { fontSize: 13, color: "#C4622D", fontWeight: "800" },
 });
+
+/** Admin -> Dashboard: 🏆 Most sold this month - top 5 products, and the top category, type, brand and store. */
+export function MonthTopSellers({ orders = [], products = [], onMore }) {
+  const byId = useMemo(() => new Map(products.map((p) => [String(p.id), p])), [products]);
+  const now = new Date();
+  const month = useMemo(
+    () =>
+      orders.filter((o) => {
+        const d = new Date(o.fields?.createdAt?.stringValue || o.createTime || 0);
+        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orders, now.getMonth()],
+  );
+  const top = useMemo(() => {
+    const out = {};
+    for (const v of ["product", "category", "type", "brand", "store"]) out[v] = salesRows(month, byId, v);
+    return out;
+  }, [month, byId]);
+  const monthName = now.toLocaleDateString("en-IN", { month: "long" });
+  const best = (v) => (v === "brand" ? top[v].find((r) => r.name !== "No brand (loose)") : top[v][0]);
+  return (
+    <View style={[styles.card, { marginBottom: 16, padding: 14 }]} nativeID="month-top">
+      <Text style={styles.title}>🏆 Most sold in {monthName}</Text>
+      {!top.product.length ? (
+        <Text style={styles.muted}>No sales yet this month.</Text>
+      ) : (
+        <>
+          {top.product.slice(0, 5).map((r, i) => (
+            <View key={r.name} style={styles.row} nativeID={`month-top-${i}`}>
+              <Text style={[styles.cell, { flex: 0.4, textAlign: "left", fontWeight: "800", color: "#C4622D" }]}>#{i + 1}</Text>
+              <Text style={[styles.name, { flex: 3 }]} numberOfLines={1}>{r.name}</Text>
+              <Text style={styles.cell}>{r.qty} sold</Text>
+              <Text style={[styles.cell, { fontWeight: "800" }]}>₹{Math.round(r.sales)}</Text>
+            </View>
+          ))}
+          <View style={[styles.tabs, { marginTop: 12, marginBottom: 0 }]}>
+            {[
+              ["category", "📦 Category"],
+              ["type", "🏷️ Type"],
+              ["brand", "⭐ Brand"],
+              ["store", "🏪 Store"],
+            ].map(([k, label]) =>
+              best(k) ? (
+                <View key={k} style={styles.bestBox} nativeID={`month-best-${k}`}>
+                  <Text style={styles.bestLabel}>Top {label}</Text>
+                  <Text style={styles.bestName} numberOfLines={1}>{best(k).name}</Text>
+                  <Text style={styles.bestAmt}>₹{Math.round(best(k).sales)}</Text>
+                </View>
+              ) : null,
+            )}
+          </View>
+        </>
+      )}
+      {onMore ? (
+        <Pressable nativeID="month-top-more" onPress={onMore} style={{ paddingTop: 10 }}>
+          <Text style={styles.more}>See the full sales report →</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}

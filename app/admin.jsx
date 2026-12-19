@@ -42,7 +42,7 @@ import { statusWhatsApp } from "../lib/statusMessage";
 import { reduceKvStock } from "../lib/kvStock";
 import { CREDIT_METHOD, addEntry, fetchBooks } from "../lib/credit";
 import UserTabs from "../components/admin/UserTabs";
-import SalesBreakdown from "../components/admin/SalesBreakdown";
+import SalesBreakdown, { MonthTopSellers } from "../components/admin/SalesBreakdown";
 import { changePoints, pointsEarned } from "../lib/loyalty";
 import CreditPanel from "../components/admin/CreditPanel";
 import DailyPrices from "../components/admin/DailyPrices";
@@ -858,6 +858,7 @@ export default function AdminScreen() {
     <ScrollView showsVerticalScrollIndicator={false}>
       <LowStockPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} />
       <ExpiryPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} />
+      <MonthTopSellers orders={orders} products={allProducts} onMore={canSee("report") ? () => { setMenuKey("report"); setActiveTab("report"); } : null} />
       <Text style={styles.sectionTitle}>📊 Overview</Text>
       <FilterPanel active={dashRange !== "all"} onClear={() => setDashRange("all")} count={dOrders.length} noun="orders in this period">
         <FRow label="Period:">
