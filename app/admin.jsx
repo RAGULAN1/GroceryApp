@@ -1,7 +1,4 @@
 import { useRouter } from "expo-router";
-import * as Print from "expo-print";
-import * as Sharing from "expo-sharing";
-import * as FileSystem from "expo-file-system/legacy";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -43,6 +40,7 @@ import { reduceKvStock } from "../lib/kvStock";
 import { CREDIT_METHOD, addEntry, fetchBooks } from "../lib/credit";
 import UserTabs from "../components/admin/UserTabs";
 import SalesBreakdown, { MonthTopSellers } from "../components/admin/SalesBreakdown";
+import ExportButtons from "../components/admin/ExportButtons";
 import { changePoints, pointsEarned } from "../lib/loyalty";
 import CreditPanel from "../components/admin/CreditPanel";
 import DailyPrices from "../components/admin/DailyPrices";
@@ -648,112 +646,6 @@ export default function AdminScreen() {
         router.replace("/(tabs)");
       }},
     ]);
-  };
-
-  const generateReport = async (type) => {
-    try {
-      const totalRevenue = getTotalRevenue();
-      const placed = orders.filter(o => o.fields?.status?.stringValue === "Placed").length;
-      const processing = orders.filter(o => o.fields?.status?.stringValue === "Processing").length;
-      const delivered = orders.filter(o => o.fields?.status?.stringValue === "Delivered").length;
-      const cancelled = orders.filter(o => o.fields?.status?.stringValue === "Cancelled").length;
-      const outForDelivery = orders.filter(o => o.fields?.status?.stringValue === "Out for Delivery").length;
-      const today = new Date().toLocaleDateString("en-IN");
-
-      if (type === "pdf") {
-        const html = `
-          <html>
-          <head>
-            <style>
-              body { font-family: Arial, sans-serif; padding: 20px; color: #1A2E1A; }
-              h1 { color: #1A2E1A; text-align: center; border-bottom: 2px solid #1A2E1A; padding-bottom: 10px; }
-              h2 { color: #C4622D; margin-top: 20px; }
-              table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-              th { background: #1A2E1A; color: white; padding: 10px; text-align: left; }
-              td { padding: 8px 10px; border-bottom: 1px solid #eee; }
-              tr:nth-child(even) { background: #f9f9f9; }
-              .stat { display: inline-block; width: 45%; background: #f0f8f0; border-radius: 8px; padding: 12px; margin: 5px; text-align: center; }
-              .stat-num { font-size: 24px; font-weight: bold; color: #1A2E1A; }
-              .stat-label { font-size: 12px; color: #888; }
-              .revenue { background: #1A2E1A; color: white; padding: 16px; border-radius: 8px; text-align: center; margin: 10px 0; }
-              .revenue-num { font-size: 32px; font-weight: bold; }
-              .footer { text-align: center; color: #888; font-size: 12px; margin-top: 20px; }
-            </style>
-          </head>
-          <body>
-            <h1>Kadai Veedhi - Sales Report</h1>
-            <p style="text-align:center; color:#888;">Generated on ${today}</p>
-            
-            <div class="revenue">
-              <div>Total Revenue</div>
-              <div class="revenue-num">Rs.${totalRevenue}</div>
-              <div>from ${orders.length} orders</div>
-            </div>
-
-            <h2>Order Summary</h2>
-            <div>
-              <div class="stat"><div class="stat-num">${orders.length}</div><div class="stat-label">Total Orders</div></div>
-              <div class="stat"><div class="stat-num">${placed}</div><div class="stat-label">New Orders</div></div>
-              <div class="stat"><div class="stat-num">${processing}</div><div class="stat-label">Processing</div></div>
-              <div class="stat"><div class="stat-num">${outForDelivery}</div><div class="stat-label">Out for Delivery</div></div>
-              <div class="stat"><div class="stat-num">${delivered}</div><div class="stat-label">Delivered</div></div>
-              <div class="stat"><div class="stat-num">${cancelled}</div><div class="stat-label">Cancelled</div></div>
-            </div>
-
-            <h2>Customer Summary</h2>
-            <div>
-              <div class="stat"><div class="stat-num">${customers.length}</div><div class="stat-label">Total Customers</div></div>
-              <div class="stat"><div class="stat-num">${allProducts.length}</div><div class="stat-label">Total Products</div></div>
-            </div>
-
-            <h2>Order Details</h2>
-            <table>
-              <tr>
-                <th>#</th>
-                <th>Customer</th>
-                <th>Phone</th>
-                <th>Amount</th>
-                <th>Slot</th>
-                <th>Status</th>
-                <th>Date</th>
-              </tr>
-              ${orders.map((o, i) => {
-                const f = o.fields || {};
-                const date = f.createdAt?.stringValue ? new Date(f.createdAt.stringValue).toLocaleDateString("en-IN") : "N/A";
-                return `<tr>
-                  <td>${i+1}</td>
-                  <td>${f.name?.stringValue || ""}</td>
-                  <td>${f.phone?.stringValue || ""}</td>
-                  <td>Rs.${f.total?.integerValue || 0}</td>
-                  <td>${f.selectedSlot?.stringValue || ""}</td>
-                  <td>${f.status?.stringValue || ""}</td>
-                  <td>${date}</td>
-                </tr>`;
-              }).join("")}
-            </table>
-            <div class="footer">Kadai Veedhi - Quality groceries at your doorstep</div>
-          </body>
-          </html>
-        `;
-        const { uri } = await Print.printToFileAsync({ html, base64: false });
-        const newUri = FileSystem.documentDirectory + "KadaiVeedhi_Report_" + Date.now() + ".pdf";
-        await FileSystem.moveAsync({ from: uri, to: newUri });
-        await Sharing.shareAsync(newUri, { mimeType: "application/pdf" });
-
-      } else if (type === "csv") {
-        let csv = "Order#,Customer,Phone,Address,Amount,Slot,Status,Date\n";
-        orders.forEach((o, i) => {
-          const f = o.fields || {};
-          const date = f.createdAt?.stringValue ? new Date(f.createdAt.stringValue).toLocaleDateString("en-IN") : "N/A";
-          csv += `${i+1},"${f.name?.stringValue || ""}","${f.phone?.stringValue || ""}","${f.address?.stringValue || ""}",${f.total?.integerValue || 0},"${f.selectedSlot?.stringValue || ""}","${f.status?.stringValue || ""}","${date}"\n`;
-        });
-        const csvUri = FileSystem.documentDirectory + "KadaiVeedhi_Report_" + Date.now() + ".csv";
-        await FileSystem.writeAsStringAsync(csvUri, csv);
-        await Sharing.shareAsync(csvUri, { mimeType: "text/csv" });
-      }
-    } catch (err) {
-      showAlert("Error", "Failed to generate report: " + err.message);
-    }
   };
 
   const getTotalRevenue = () => orders.reduce((sum, o) => sum + (parseInt(o.fields?.total?.integerValue) || 0), 0);
@@ -1806,9 +1698,29 @@ export default function AdminScreen() {
       );
     }
 
+    const reportView = menuKey === "report-days" ? "days" : menuKey === "report-by" ? "by" : "summary";
+    const periodLabel = filters.find((fl) => fl.key === reportFilter)?.label || "All time";
+    const dayMap = {};
+    filteredOrds.filter((o) => o.fields?.status?.stringValue !== "Cancelled").forEach((o) => {
+      const when = o.fields?.createdAt?.stringValue || o.createTime;
+      if (!when) return;
+      const d = new Date(when);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const total = parseInt(o.fields?.total?.integerValue) || 0;
+      const pm = o.fields?.paymentMethod?.stringValue || "";
+      const row = dayMap[key] || (dayMap[key] = { orders: 0, sales: 0, cash: 0, upi: 0, upiPaid: 0, list: [] });
+      row.orders += 1;
+      row.sales += total;
+      row.list.push(o);
+      if (/upi/i.test(pm)) {
+        row.upi += total;
+        if (o.fields?.paymentStatus?.stringValue === "paid") row.upiPaid += total;
+      } else row.cash += total;
+    });
+    const dayRows = Object.entries(dayMap).sort((a, b) => b[0].localeCompare(a[0]));
     return (
       <ScrollView showsVerticalScrollIndicator={false}>
-        <Text style={styles.sectionTitle}>📈 Sales Report</Text>
+        <Text style={styles.sectionTitle}>{reportView === "days" ? "📅 Day by day" : reportView === "by" ? "📊 Sales by" : "📈 Sales Report"}</Text>
 
         <FilterPanel
           active={reportFilter !== "all" || itemFilterOn}
@@ -1836,6 +1748,8 @@ export default function AdminScreen() {
           ) : null}
         </FilterPanel>
 
+        {reportView === "summary" ? (
+          <>
         {itemFilterOn ? (
           <View style={[styles.revenueBox, { marginBottom: 12 }]}>
             <Text style={styles.revenueEmoji}>🧾</Text>
@@ -1894,50 +1808,63 @@ export default function AdminScreen() {
           <Text style={styles.reportInfoValue}>{popularSlot}</Text>
         </View>
 
-        {/* PLAN.md: daily sales report with the cash / UPI split per day */}
-        <Text style={styles.sectionTitle}>📅 Day by day</Text>
-        <View nativeID="report-days" style={{ backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#eee", padding: 10, marginBottom: 16 }}>
-          <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#ddd", paddingBottom: 6 }}>
-            {["Day", "Orders", "Sales", "💵 Cash", "📱 UPI", "UPI paid"].map((h, i) => (
-              <Text key={h} style={{ flex: i === 0 ? 1.4 : 1, fontWeight: "800", fontSize: 12, color: "#444", textAlign: i === 0 ? "left" : "right" }}>{h}</Text>
-            ))}
-          </View>
-          {(() => {
-            const days = {};
-            filteredOrds.filter((o) => o.fields?.status?.stringValue !== "Cancelled").forEach((o) => {
-              const iso = o.fields?.createdAt?.stringValue || o.createTime;
-              if (!iso) return;
-              const d = new Date(iso);
-              const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-              const total = parseInt(o.fields?.total?.integerValue) || 0;
-              const pm = o.fields?.paymentMethod?.stringValue || "";
-              const row = days[key] || (days[key] = { orders: 0, sales: 0, cash: 0, upi: 0, upiPaid: 0 });
-              row.orders += 1;
-              row.sales += total;
-              if (/upi/i.test(pm)) {
-                row.upi += total;
-                if (o.fields?.paymentStatus?.stringValue === "paid") row.upiPaid += total;
-              } else row.cash += total;
-            });
-            const keys = Object.keys(days).sort().reverse().slice(0, 62);
-            if (!keys.length) return <Text style={{ color: "#888", paddingVertical: 8 }}>No orders in this period.</Text>;
-            return keys.map((k) => {
-              const r = days[k];
-              return (
-                <View key={k} style={{ flexDirection: "row", paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: "#f3f3f3" }}>
+          </>
+        ) : null}
+
+        {reportView === "days" ? (
+          <>
+            <ExportButtons
+              id="days"
+              title="Day by day"
+              note={periodLabel}
+              head={["Day", "Orders", "Sales (Rs)", "Cash (Rs)", "UPI (Rs)", "UPI paid (Rs)"]}
+              rows={() => dayRows.map(([k, d]) => [k, d.orders, d.sales, d.cash, d.upi, d.upiPaid])}
+            />
+            <View nativeID="report-days" style={{ backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#eee", padding: 10, marginBottom: 16 }}>
+              <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#ddd", paddingBottom: 6 }}>
+                {["Day", "Orders", "Sales", "💵 Cash", "📱 UPI", "UPI paid"].map((h, i) => (
+                  <Text key={h} style={{ flex: i === 0 ? 1.4 : 1, fontWeight: "800", fontSize: 12, color: "#444", textAlign: i === 0 ? "left" : "right" }}>{h}</Text>
+                ))}
+              </View>
+              {!dayRows.length ? <Text style={{ color: "#888", paddingVertical: 8 }}>No orders in this period.</Text> : dayRows.map(([k, d]) => (
+                <TouchableOpacity key={k} onPress={() => openDetail(`${new Date(`${k}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} Orders`, d.list)} style={{ flexDirection: "row", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: "#f3f3f3" }}>
                   <Text style={{ flex: 1.4, fontSize: 13 }}>{new Date(`${k}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</Text>
-                  {[r.orders, `₹${r.sales}`, `₹${r.cash}`, `₹${r.upi}`, `₹${r.upiPaid}`].map((v, i) => (
-                    <Text key={i} style={{ flex: 1, fontSize: 13, textAlign: "right", fontWeight: i === 1 ? "800" : "400" }}>{v}</Text>
+                  {[d.orders, `₹${d.sales}`, `₹${d.cash}`, `₹${d.upi}`, `₹${d.upiPaid}`].map((val, i) => (
+                    <Text key={i} style={{ flex: 1, fontSize: 13, textAlign: "right", fontWeight: i === 1 ? "800" : "400" }}>{val}</Text>
                   ))}
+                </TouchableOpacity>
+              ))}
+              {dayRows.length ? (
+                <View style={{ flexDirection: "row", paddingTop: 8 }}>
+                  <Text style={{ flex: 1.4, fontSize: 13, fontWeight: "800" }}>Total</Text>
+                  {["orders", "sales", "cash", "upi", "upiPaid"].map((k2, i) => {
+                    const t = dayRows.reduce((sum, [, d]) => sum + d[k2], 0);
+                    return <Text key={k2} style={{ flex: 1, fontSize: 13, textAlign: "right", fontWeight: "800" }}>{i === 0 ? t : `₹${t}`}</Text>;
+                  })}
                 </View>
-              );
-            });
-          })()}
-          <Text style={{ color: "#888", fontSize: 11, marginTop: 6 }}>Cancelled orders are left out. &quot;UPI paid&quot; = orders you marked as paid.</Text>
-        </View>
+              ) : null}
+              <Text style={{ color: "#888", fontSize: 11, marginTop: 6 }}>Cancelled orders are left out. &quot;UPI paid&quot; = orders you marked as paid. Tap a day to see its orders.</Text>
+            </View>
+          </>
+        ) : null}
 
-        <SalesBreakdown orders={filteredOrds} products={allProducts} onOpen={openDetail} />
+        {reportView === "by" ? <SalesBreakdown orders={filteredOrds} products={allProducts} onOpen={openDetail} period={periodLabel} /> : null}
 
+        {reportView === "summary" ? (
+          <>
+            <Text style={styles.sectionTitle}>📑 Detailed reports</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
+              {[
+                ["report-days", "📅", "Day by day", "Orders, sales, cash and UPI for each day"],
+                ["report-by", "📊", "Sales by", "Categories, types, brands and stores"],
+                ...(canSee("shopsales") ? [["shopsales", "🏪", "Sales by shop", "Each partner shop's sales and commission"]] : []),
+              ].map(([key, emoji, label, sub]) => (
+                <TouchableOpacity key={key} nativeID={`open-${key}`} onPress={() => openMenu({ key, tab: key === "shopsales" ? "shopsales" : "report" })} style={{ flexGrow: 1, flexBasis: 220, backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#E7E2D6", padding: 14 }}>
+                  <Text style={{ fontSize: 16, fontWeight: "800", color: "#1A2E1A" }}>{emoji} {label} →</Text>
+                  <Text style={{ fontSize: 12, color: "#6B7468", marginTop: 4 }}>{sub}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
         <Text style={styles.sectionTitle}>🏆 Top Products</Text>
         {topProducts.length === 0 ? (
           <View style={styles.emptyBox}><Text style={styles.emptyText}>No data</Text></View>
@@ -1988,21 +1915,20 @@ export default function AdminScreen() {
           })()}
         </View>
 
-        <Text style={styles.sectionTitle}>Export Report</Text>
-        <TouchableOpacity style={styles.reportBtn} onPress={() => generateReport("pdf")}>
-          <Text style={styles.reportBtnEmoji}>📄</Text>
-          <View>
-            <Text style={styles.reportBtnTitle}>Export as PDF</Text>
-            <Text style={styles.reportBtnSub}>Full report with order details</Text>
-          </View>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.reportBtn, { backgroundColor: "#E5FFE5" }]} onPress={() => generateReport("csv")}>
-          <Text style={styles.reportBtnEmoji}>📊</Text>
-          <View>
-            <Text style={[styles.reportBtnTitle, { color: "#155724" }]}>Export as CSV</Text>
-            <Text style={styles.reportBtnSub}>Open in Excel or Google Sheets</Text>
-          </View>
-        </TouchableOpacity>
+            <Text style={styles.sectionTitle}>⬇️ Export this report</Text>
+            <ExportButtons
+              id="orders"
+              title="Sales report"
+              note={periodLabel}
+              head={["Order", "Date", "Customer", "Phone", "Store", "Items", "Amount (Rs)", "Delivery (Rs)", "Payment", "Status", "Slot"]}
+              rows={() => filteredOrds.map((o) => {
+                const f = o.fields || {};
+                const n = itemsOf(o).reduce((c, i) => c + (Number(i.qty) || 1), 0);
+                return ["#" + (o.name || "").split("/").pop().slice(-6).toUpperCase(), new Date(f.createdAt?.stringValue || o.createTime || 0).toLocaleString("en-IN"), f.name?.stringValue || "", f.phone?.stringValue || "", f.shopName?.stringValue || "Kadai Veedhi", n, parseInt(f.total?.integerValue) || 0, parseInt(f.deliveryFee?.integerValue) || 0, f.paymentMethod?.stringValue || "", f.status?.stringValue || "", f.selectedSlot?.stringValue || ""];
+              })}
+            />
+          </>
+        ) : null}
         <View style={{ height: 100 }} />
       </ScrollView>
     );
@@ -2100,6 +2026,8 @@ export default function AdminScreen() {
     },
     { key: "g-reports", label: "Reports", icon: "stats-chart-outline", items: [
         { key: "report", tab: "report", label: "Sales report", icon: "trending-up-outline" },
+        { key: "report-days", tab: "report", label: "Day by day", icon: "calendar-outline" },
+        { key: "report-by", tab: "report", label: "Sales by", icon: "pie-chart-outline" },
         { key: "shopsales", tab: "shopsales", label: "Sales by shop", icon: "storefront-outline" },
       ] },
     {

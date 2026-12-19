@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { FIREBASE_API_KEY, authFetch } from "../../lib/session";
+import ExportButtons from "./ExportButtons";
 import { FChip, FRow, FilterPanel } from "./AdminFilters";
 
 const GREEN = "#1A2E1A";
@@ -91,6 +92,13 @@ export default function ShopSales({ orders, shops, onShopChanged }) {
           ))}
         </FRow>
       </FilterPanel>
+      <ExportButtons
+        id="shops"
+        title={rows.length === 1 ? `Sales - ${rows[0].shop.shopName}` : "Sales by shop"}
+        note={PERIODS.find((p) => p[0] === period)[1]}
+        head={["Shop", "Orders", "Delivered", "Open", "Cancelled", "Our pickups", "Sales (Rs)", "Delivery charges (Rs)", "Commission %", "Commission (Rs)", "Shop gets (Rs)"]}
+        rows={() => rows.map((r) => [r.shop.shopName, r.orders, r.delivered, r.open, r.cancelled, r.pickups, Math.round(r.sales), Math.round(r.fees), r.pct, Math.round(r.commission), Math.round(r.sales - r.commission)])}
+      />
       {rows.length === 0 ? <Text style={styles.muted}>No approved shops yet.</Text> : null}
       {rows.map((r) => (
         <View key={r.shop.id} style={styles.card} nativeID={`sales-${r.shop.id}`}>

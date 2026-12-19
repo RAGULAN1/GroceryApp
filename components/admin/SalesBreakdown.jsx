@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { brandOf } from "../../lib/brands";
 import { typeOf } from "../../lib/types";
 import { parsePrice } from "../../lib/price";
+import ExportButtons from "./ExportButtons";
 
 // Admin -> Reports -> Sales report -> 📊 Sales by: Categories / Types / Brands / Stores.
 // Uses the orders of the chosen period (cancelled orders left out). Tap a row to see its orders.
@@ -58,7 +59,7 @@ export function salesRows(orders, byId, view) {
     return [...map.values()].sort((a, b) => b.sales - a.sales);
 }
 
-export default function SalesBreakdown({ orders = [], products = [], onOpen }) {
+export default function SalesBreakdown({ orders = [], products = [], onOpen, period = "" }) {
   const [view, setView] = useState("category");
   const [all, setAll] = useState(false);
 
@@ -79,6 +80,13 @@ export default function SalesBreakdown({ orders = [], products = [], onOpen }) {
           </Pressable>
         ))}
       </View>
+      <ExportButtons
+        id="by"
+        title={`Sales by ${VIEWS.find((v) => v[0] === view)[1].slice(3)}`}
+        note={period}
+        head={[VIEWS.find((v) => v[0] === view)[1].slice(3), "Qty", "Orders", "Sales (Rs)", "Share %"]}
+        rows={() => rows.map((r) => [r.name, r.qty, r.orders.size, Math.round(r.sales), total ? Math.round((r.sales / total) * 100) : 0])}
+      />
       {!rows.length ? (
         <Text style={styles.muted}>No sales in this period.</Text>
       ) : (
