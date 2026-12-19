@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { SHOP_DELIVERY, SHOP_PLANS, SHOP_STATUS, deleteShop, fetchAllShops, nextPaidUntil, planDue, setShopPlan, setShopStatus } from "../../lib/shops";
@@ -117,7 +117,7 @@ export default function ShopsManager({ orders = [] }) {
       (!sq || [x.shopName, x.ownerName, x.mobile, x.area, x.district, x.email].some((v) => String(v || "").toLowerCase().includes(sq))),
   );
 
-  // the full details of one shop (its own page: double-tap the name, or ⋮ -> Edit / Make payment / Reports)
+  // the full details of one shop (its own page: tap the name, or ⋮ -> Edit / Make payment / Reports)
   const fullCard = (x) => {
         const st = SHOP_STATUS[x.status] || SHOP_STATUS.pending;
         const phone = String(x.mobile || "").replace(/\D/g, "");
@@ -352,7 +352,7 @@ export default function ShopsManager({ orders = [] }) {
 
       {shown.length ? (
         <View style={styles.rowHead}>
-          <Text style={[styles.colHead, { flex: 2.2 }]}>Shop (double-tap for full details)</Text>
+          <Text style={[styles.colHead, { flex: 2.2 }]}>Shop (tap for full details)</Text>
           <Text style={[styles.colHead, { flex: 2 }]}>Contact</Text>
           <Text style={[styles.colHead, { flex: 2.2 }]}>Plan</Text>
           <Text style={[styles.colHead, { flex: 1.3 }]}>Status</Text>
@@ -388,16 +388,8 @@ export function ShopSalesReport({ orders = [] }) {
   );
 }
 
-/** One compact line in Users -> Shops: name, contact, plan, status, ⋮. Double-tap the name for full details. */
+/** One compact line in Users -> Shops: name, contact, plan, status, ⋮. Tap the name for full details. */
 function ShopRow({ shop, quiet, onOpen, onMenu }) {
-  const lastTap = useRef(0);
-  const tap = () => {
-    const now = Date.now();
-    if (now - lastTap.current < 450) {
-      lastTap.current = 0;
-      onOpen();
-    } else lastTap.current = now;
-  };
   const plan = SHOP_PLANS[shop.plan];
   const due = planDue(shop);
   const till = shop.planPaidUntil ? new Date(`${shop.planPaidUntil}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
@@ -407,8 +399,8 @@ function ShopRow({ shop, quiet, onOpen, onMenu }) {
     shop.status === "approved" ? ["● Active", "#155724", "#D4EDDA"] : shop.status === "pending" ? ["🆕 New", "#856404", "#FFF3CD"] : ["○ Inactive", "#721C24", "#F8D7DA"];
   return (
     <View style={styles.row} nativeID={`shop-row-${shop.id}`}>
-      <Pressable nativeID={`shop-name-${shop.id}`} onPress={tap} style={{ flex: 2.2, minWidth: 150 }} accessibilityHint="Double-tap for full details">
-        <Text style={styles.rowName}>{shop.shopName}</Text>
+      <Pressable nativeID={`shop-name-${shop.id}`} onPress={onOpen} style={({ hovered }) => [{ flex: 2.2, minWidth: 150 }, hovered && { opacity: 0.7 }]} accessibilityHint="Opens the full details">
+        <Text style={[styles.rowName, styles.link]}>{shop.shopName}</Text>
         <Text style={styles.small}>{[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
       </Pressable>
       <View style={{ flex: 2, minWidth: 130 }}>
@@ -502,6 +494,7 @@ const styles = StyleSheet.create({
   colHead: { fontSize: 12, fontWeight: "800", color: "#888", textTransform: "uppercase" },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, backgroundColor: "#fff", borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, borderWidth: 1, borderColor: "#eee" },
   rowName: { fontSize: 16, fontWeight: "800", color: GREEN },
+  link: { textDecorationLine: "underline", textDecorationColor: "#C9D6C3" },
   rowText: { color: "#333", fontSize: 13, lineHeight: 19 },
   dots: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "#F3F7F0" },
   dotsText: { fontSize: 22, fontWeight: "900", color: GREEN, lineHeight: 24 },
