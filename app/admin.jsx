@@ -24,6 +24,7 @@ import StoreSettingsPanel from "../components/admin/StoreSettingsPanel";
 import PriceEditor from "../components/admin/PriceEditor";
 import ComboManager from "../components/admin/ComboManager";
 import StaffManager from "../components/admin/StaffManager";
+import RolesPanel from "../components/admin/RolesPanel";
 import ShopsManager, { ShopSalesReport } from "../components/admin/ShopsManager";
 import PickupsPanel from "../components/admin/PickupsPanel";
 import NotifyPanel from "../components/admin/NotifyPanel";
@@ -741,6 +742,7 @@ export default function AdminScreen() {
     { key: "store", emoji: "⚙️", label: "Store", ownerOnly: true },
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
     { key: "riders", emoji: "🛵", label: "Riders", ownerOnly: true },
+    { key: "roles", emoji: "🔑", label: "User roles", ownerOnly: true },
     { key: "shopsales", emoji: "📈", label: "Sales by shop", ownerOnly: true },
     { key: "server", emoji: "🖥️", label: "Server", ownerOnly: true },
     { key: "account", emoji: isOwner || !adminInfo ? "👑" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
@@ -2117,6 +2119,7 @@ export default function AdminScreen() {
         { key: "master-product", tab: "master", label: "Products", icon: "cube-outline" },
         { key: "master-brand", tab: "master", label: "Brands", icon: "star-outline" },
         { key: "master-size", tab: "master", label: "Quantities", icon: "scale-outline" },
+        { key: "master-role", tab: "roles", label: "User roles", icon: "key-outline" },
       ],
     },
     { key: "g-reports", label: "Reports", icon: "stats-chart-outline", items: [
@@ -2239,6 +2242,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "master" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <MasterPanel kind={menuKey.startsWith("master-") ? menuKey.slice(7) : "category"} canEdit={canEdit} canDelete={canDelete} />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "roles" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <RolesPanel />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "server" && (

@@ -4,8 +4,9 @@ import { showAlert } from "../../lib/alert";
 import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
 import { makeTempPassword } from "../../lib/sellerAccounts";
 import { resetLoginPassword } from "../../lib/push";
-import { ROLE_PRESETS, STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, isRiderOnly, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
+import { STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, isRiderOnly, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
 import UserTabs, { daysAgo, timeOf } from "./UserTabs";
+import { useStaffRoles } from "../../lib/roles";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -27,6 +28,9 @@ export default function StaffManager({ kind = "", orders = [] }) {
   const [staffShow, setStaffShow] = useState("all");
   const [tab, setTab] = useState("all");
   const riders = kind === "rider";
+  // job chips: the owner's roles from Master -> User roles (+ the fixed Delivery rider role)
+  const staffRoles = useStaffRoles();
+  const presets = [...staffRoles.map((r) => ({ role: r.name, perms: r.perms.filter((k) => !STAFF_ACTIONS.some((a) => a.key === k)), actions: r.perms.filter((k) => STAFF_ACTIONS.some((a) => a.key === k)) })), { role: "Delivery rider", perms: ["delivery"], actions: [] }];
 
   const load = useCallback(async () => {
     try {
@@ -91,9 +95,9 @@ export default function StaffManager({ kind = "", orders = [] }) {
   const change = (k, v) => setEditing((e) => ({ ...e, [k]: v }));
   const togglePerm = (k) =>
     setEditing((e) => ({ ...e, perms: e.perms.includes(k) ? e.perms.filter((x) => x !== k) : [...e.perms, k] }));
-  // presets set the tabs only; "can edit / can delete" stay as the owner chose
+  // a role sets its tabs and its "can edit / can delete" (a role with no actions keeps what the owner ticked)
   const applyPreset = (p) =>
-    setEditing((e) => ({ ...e, role: p.role, perms: [...p.perms, ...e.perms.filter((k) => STAFF_ACTIONS.some((a) => a.key === k))] }));
+    setEditing((e) => ({ ...e, role: p.role, perms: [...p.perms, ...(p.actions.length ? p.actions : e.perms.filter((k) => STAFF_ACTIONS.some((a) => a.key === k)))] }));
 
   const save = async () => {
     const e = editing;
@@ -240,7 +244,7 @@ export default function StaffManager({ kind = "", orders = [] }) {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Job / role</Text>
           <View style={styles.chips}>
-            {ROLE_PRESETS.map((p) => (
+            {presets.map((p) => (
               <Pressable key={p.role} onPress={() => applyPreset(p)} style={[styles.chip, editing.role === p.role && styles.chipOn]}>
                 <Text style={[styles.chipText, editing.role === p.role && { color: "#fff" }]}>{p.role}</Text>
               </Pressable>

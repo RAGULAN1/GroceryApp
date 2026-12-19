@@ -141,10 +141,12 @@ service cloud.firestore {
     // Master lists (Admin -> Catalogue -> Master): categories, types, product names, brands,
     // quantities. Anyone can read (the website shows new categories); owner or staff with
     // Products 'edit' add/change/remove, Products 'delete' deletes for good.
+    // kind "role" (Master -> User roles: staff roles and their ticks) is owner only.
     match /masters/{entryId} {
       allow read: if true;
-      allow create, update: if isAdmin() || staffCan('products', 'edit');
-      allow delete: if isAdmin() || staffCan('products', 'delete');
+      allow create: if isAdmin() || (staffCan('products', 'edit') && request.resource.data.kind != 'role');
+      allow update: if isAdmin() || (staffCan('products', 'edit') && resource.data.kind != 'role' && request.resource.data.kind != 'role');
+      allow delete: if isAdmin() || (staffCan('products', 'delete') && resource.data.kind != 'role');
     }
 
     // Product ratings: anyone can read, signed-in customers can add, only the admin can edit/delete.
