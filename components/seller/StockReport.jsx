@@ -1,0 +1,180 @@
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { COLORS } from "../../constants/store";
+import { fetchBills, periodRange } from "../../lib/bills";
+import { fetchListings, stockOf } from "../../lib/shops";
+import { useLang } from "../../lib/i18n";
+import ExportButtons from "../admin/ExportButtons";
+
+const PERIODS = [
+  ["today", "Today"],
+  ["yesterday", "Yesterday"],
+  ["week", "Last 7 days"],
+  ["month", "This month"],
+];
+const LOW = 5;
+const num = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+// online orders count once the shop accepts them (that is when the stock goes down)
+const ACCEPTED = ["Processing", "Out for Delivery", "Delivered"];
+
+/**
+ * Shop -> Reports -> 📦 Stock report: every product with how many were sold in the period
+ * (counter bills + accepted online orders) and the stock left now.
+ */
+export default function StockReport({ shop, orders }) {
+  const { t } = useLang();
+  const [period, setPeriod] = useState("today");
+  const [list, setList] = useState(null);
+  const [bills, setBills] = useState(null);
+  const [show, setShow] = useState("all");
+  const [q, setQ] = useState("");
+  const [from, to] = periodRange(period);
+
+  useEffect(() => {
+    fetchListings(shop.id, { signedIn: true })
+      .then(setList)
+      .catch(() => setList([]));
+  }, [shop.id]);
+  useEffect(() => {
+    setBills(null);
+    fetchBills(shop.id, from, to)
+      .then(setBills)
+      .catch(() => setBills([]));
+  }, [shop.id, from, to]);
+
+  const inRange = (iso) => iso && iso >= from && (!to || iso < to);
+  const sold = {}; // listing id -> { counter, online }
+  const add = (id, k, qty) => {
+    if (!id) return;
+    const r = (sold[id] ||= { counter: 0, online: 0 });
+    r[k] += Number(qty) || 0;
+  };
+  (bills || []).filter((b) => b.status !== "void").forEach((b) => b.items.forEach((i) => add(i.listingId, "counter", i.qty)));
+  (orders || [])
+    .filter((o) => inRange(o.createdAt) && ACCEPTED.includes(o.status))
+    .forEach((o) => o.items.forEach((i) => add(String(i.id || "").split("~").pop(), "online", i.qty)));
+
+  const rows = (list || [])
+    .filter((x) => x.active !== false)
+    .map((x) => {
+      const s = sold[x.id] || { counter: 0, online: 0 };
+      const left = stockOf(x);
+      return { ...x, counter: num(s.counter), online: num(s.online), total: num(s.counter + s.online), left: left === null ? null : num(left) };
+    })
+    .sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name)));
+  const state = (r) => (r.left === null ? "none" : r.left <= 0 ? "out" : r.left <= LOW ? "low" : "ok");
+  const counts = {
+    all: rows.length,
+    sold: rows.filter((r) => r.total > 0).length,
+    low: rows.filter((r) => state(r) === "low").length,
+    out: rows.filter((r) => state(r) === "out").length,
+  };
+  const sq = q.trim().toLowerCase();
+  const shown = rows.filter(
+    (r) =>
+      (show === "all" || (show === "sold" ? r.total > 0 : state(r) === show)) && (!sq || String(r.name).toLowerCase().includes(sq) || String(r.nameTa || "").includes(q.trim())),
+  );
+  const totalSold = num(rows.reduce((s, r) => s + r.total, 0));
+  const periodText = t(PERIODS.find(([k]) => k === period)?.[1] || "");
+  const leftText = (r) => (r.left === null ? t("Not counted") : `${r.left}`);
+
+  return (
+    <View style={{ gap: 12 }} nativeID="stock-report">
+      <Text style={styles.h2}>📦 {t("Stock report")}</Text>
+      <View style={styles.row}>
+        {PERIODS.map(([k, l]) => (
+          <Pressable key={k} nativeID={`stock-period-${k}`} onPress={() => setPeriod(k)} style={[styles.chip, period === k && styles.chipOn]}>
+            <Text style={[styles.chipText, period === k && { color: "#fff" }]}>{t(l)}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {list === null || bills === null ? <ActivityIndicator color={COLORS.green} /> : null}
+      <View style={styles.grid} nativeID="stock-grid">
+        <Cell big label={`${t("Sold")} · ${periodText}`} value={`${totalSold}`} />
+        <Cell label={t("Products sold")} value={`${counts.sold} / ${counts.all}`} />
+        <Cell label={`⚠️ ${t("Low stock")} (≤${LOW})`} value={`${counts.low}`} warn={counts.low > 0} />
+        <Cell label={`❌ ${t("Out of stock")}`} value={`${counts.out}`} warn={counts.out > 0} />
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.row}>
+          {[
+            ["all", t("All")],
+            ["sold", t("Sold")],
+            ["low", t("Low stock")],
+            ["out", t("Out of stock")],
+          ].map(([k, l]) => (
+            <Pressable key={k} nativeID={`stock-show-${k}`} onPress={() => setShow(k)} style={[styles.chip, show === k && styles.chipOn]}>
+              <Text style={[styles.chipText, show === k && { color: "#fff" }]}>
+                {l} ({counts[k]})
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <TextInput value={q} onChangeText={setQ} placeholder={t("Search my products")} placeholderTextColor="#9AA096" style={styles.input} />
+        <ExportButtons
+          id="shop-stock"
+          title={`${shop.shopName} - Stock report`}
+          note={periodText}
+          head={["Product", "Pack", "Sold at counter", "Sold online", "Sold total", "Stock left"]}
+          rows={() => shown.map((r) => [r.name, r.unit, r.counter, r.online, r.total, r.left === null ? "Not counted" : r.left])}
+        />
+        <View style={[styles.tr, styles.th]}>
+          {[t("Product"), t("Shop counter"), t("Online"), t("Sold"), t("Stock left")].map((h, i) => (
+            <Text key={h} style={[styles.td, i === 0 && styles.tdFirst, { fontWeight: "800" }]}>
+              {h}
+            </Text>
+          ))}
+        </View>
+        {list && !shown.length ? <Text style={styles.mu}>{t("No products here.")}</Text> : null}
+        {shown.map((r) => {
+          const st = state(r);
+          return (
+            <View key={r.id} nativeID={`stock-row-${r.id}`} style={styles.tr}>
+              <View style={[styles.tdFirst, { flex: 1.8 }]}>
+                <Text style={{ fontWeight: "700", color: COLORS.text }}>{r.name}</Text>
+                {r.unit ? <Text style={styles.mu}>{r.unit}</Text> : null}
+              </View>
+              <Text style={styles.td}>{r.counter}</Text>
+              <Text style={styles.td}>{r.online}</Text>
+              <Text style={[styles.td, { fontWeight: "800" }]}>{r.total}</Text>
+              <Text style={[styles.td, { fontWeight: "800", color: st === "out" ? COLORS.danger : st === "low" ? "#B26A00" : st === "none" ? COLORS.muted : "#155724" }]}>
+                {leftText(r)}
+                {st === "out" ? " ❌" : st === "low" ? " ⚠️" : ""}
+              </Text>
+            </View>
+          );
+        })}
+        <Text style={styles.mu}>{t("Online orders count after you accept them. \"Not counted\" = stock is not counted for this product (set it in My products → Stock).")}</Text>
+      </View>
+    </View>
+  );
+}
+
+function Cell({ label, value, big, warn }) {
+  return (
+    <View style={[styles.cell, big && { backgroundColor: COLORS.green }, warn && { borderColor: "#E8A1A8", backgroundColor: "#FDF0F1" }]}>
+      <Text style={[styles.cellLabel, big && { color: "#CFE0C8" }]}>{label}</Text>
+      <Text style={[styles.cellValue, big && { color: "#fff", fontSize: 24 }]}>{value}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  h2: { fontSize: 20, fontWeight: "800", color: COLORS.text },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: COLORS.white },
+  chipOn: { backgroundColor: COLORS.green, borderColor: COLORS.green },
+  chipText: { color: COLORS.text, fontWeight: "700" },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  cell: { flexGrow: 1, minWidth: 150, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, padding: 12 },
+  cellLabel: { color: COLORS.muted, fontSize: 13 },
+  cellValue: { color: COLORS.text, fontSize: 20, fontWeight: "800", marginTop: 2 },
+  card: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 14, gap: 8 },
+  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 10, fontSize: 14, color: COLORS.text, backgroundColor: "#FAFAF7" },
+  mu: { color: COLORS.muted, fontSize: 12 },
+  tr: { flexDirection: "row", alignItems: "center", paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: "#f1f1f1" },
+  th: { borderBottomColor: "#ddd" },
+  td: { flex: 1, fontSize: 13, textAlign: "right", color: COLORS.text },
+  tdFirst: { flex: 1.8, textAlign: "left" },
+});

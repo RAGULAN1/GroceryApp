@@ -9,6 +9,7 @@ import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
 import BillingTab from "../components/seller/BillingTab";
 import StockInTab from "../components/seller/StockInTab";
 import SalesTab from "../components/seller/SalesTab";
+import StockReport from "../components/seller/StockReport";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
 import { RESUME_EVENT } from "../components/store/AppRefresher";
@@ -84,7 +85,10 @@ export function SellerScreen() {
 
   // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
   const pageOf = (k) => (k === "shop" ? "settings" : k);
-  const allowedTabs = ["orders", "billing", "stock", "sales", "products", "master", "shop"].filter((k) => shopCan(shop, pageOf(k)));
+  // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
+  const allowedTabs = ["orders", "billing", "stock", "sales", "stockreport", "products", "master", "shop"].filter((k) =>
+    k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
+  );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
 
   let body;
@@ -131,6 +135,7 @@ export function SellerScreen() {
         {curTab === "billing" && <BillingTab shop={shop} />}
         {curTab === "stock" && <StockInTab shop={shop} />}
         {curTab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
+        {curTab === "stockreport" && <StockReport shop={shop} orders={feed.orders} />}
         {curTab === "products" && <ProductsTab shop={shop} can={(k) => shopCan(shop, `products:${k}`)} />}
         {curTab === "master" && (
           <MasterPanel shopMode kinds={["category", "type", "brand", "size"]} canAdd={shopCan(shop, "master:add")} canEdit={shopCan(shop, "master:edit")} canRemove={shopCan(shop, "master:remove")} />
@@ -168,7 +173,10 @@ export function SellerScreen() {
       key: "g-reports",
       label: t("Reports"),
       icon: "stats-chart-outline",
-      items: [{ key: "sales", label: t("Sales & bills"), icon: "document-text-outline" }],
+      items: [
+        { key: "sales", label: t("Sales & bills"), icon: "document-text-outline" },
+        { key: "stockreport", label: t("Stock report"), icon: "cube-outline" },
+      ],
     },
     { key: "products", label: t("My products"), icon: "bag-handle-outline" },
     { key: "master", label: t("Master"), icon: "albums-outline" },
@@ -183,7 +191,7 @@ export function SellerScreen() {
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "shop"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "master"].includes(m.key) || allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "stockreport", "shop"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
