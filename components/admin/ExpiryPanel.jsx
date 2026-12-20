@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
+import DateField from "../DateField";
 import { refreshCatalog } from "../../lib/catalog";
 import { EXPIRY_WARN_DAYS, cleanDate, daysLeft, expiringSoon, leftText } from "../../lib/expiry";
 import { BASE_URL, FIREBASE_API_KEY, PROJECT_ID, authFetch } from "../../lib/session";
@@ -86,7 +87,7 @@ export default function ExpiryPanel({ products, onSaved, canEdit }) {
               {pick ? (
                 <View style={styles.row}>
                   <Text style={styles.name}>{pick.name}</Text>
-                  <TextInput nativeID="expiry-date" value={date} onChangeText={setDate} placeholder="31-12-2026" placeholderTextColor="#aaa" style={styles.input} />
+                  <DateField english nativeID="expiry-date" value={date} onChange={setDate} inputStyle={styles.input} />
                   <Pressable nativeID="expiry-save" disabled={busy} onPress={() => save(pick, date)} style={styles.btnSolid}>
                     <Text style={styles.btnSolidText}>💾 Save</Text>
                   </Pressable>

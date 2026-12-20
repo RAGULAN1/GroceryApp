@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { couponText, deleteCoupon, fetchCoupons, saveCoupon } from "../../lib/coupons";
+import { cleanDate } from "../../lib/expiry";
+import DateField from "../DateField";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -19,9 +21,11 @@ export default function CouponsPanel() {
   }, []);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const save = async (c = f) => {
+    const validTill = c.validTill ? cleanDate(c.validTill) : "";
+    if (c.validTill && !validTill) return showAlert("Check the date", "Type the date like 31-12-2026.");
     setBusy(true);
     try {
-      const saved = await saveCoupon(c);
+      const saved = await saveCoupon({ ...c, validTill });
       setList((l) => [...l.filter((x) => x.code !== saved.code), saved].sort((a, b) => a.code.localeCompare(b.code)));
       if (c === f) setF(EMPTY);
     } catch (e) {
@@ -57,7 +61,8 @@ export default function CouponsPanel() {
       </View>
       <View style={styles.row}>
         <TextInput value={f.minOrder} onChangeText={(v) => set("minOrder")(v.replace(/\D/g, ""))} placeholder="Min order ₹" keyboardType="number-pad" placeholderTextColor="#999" style={[styles.input, { width: 110 }]} />
-        <TextInput value={f.validTill} onChangeText={set("validTill")} placeholder="Valid till YYYY-MM-DD" placeholderTextColor="#999" style={[styles.input, { width: 170 }]} />
+        <Text style={styles.small}>Valid till</Text>
+        <DateField english nativeID="coupon-till" value={f.validTill} onChange={set("validTill")} inputStyle={[styles.input, { width: 130, flex: 0 }]} />
         <Switch nativeID="coupon-first" value={f.firstOrderOnly} onValueChange={set("firstOrderOnly")} />
         <Text style={styles.small}>First order only</Text>
       </View>

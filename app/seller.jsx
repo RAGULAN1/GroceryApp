@@ -4,6 +4,7 @@ import { Redirect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import AppShell from "../components/admin/AppShell";
+import DateField from "../components/DateField";
 import { LanguageToggle } from "../components/store/SiteHeader";
 import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
 import BillingTab from "../components/seller/BillingTab";
@@ -815,7 +816,7 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
               </View>
               <View style={styles.priceBox}>
                 <Text style={styles.priceLabel}>⏳ {t("Expiry date")}</Text>
-                <TextInput nativeID={`expiry-${item.id}`} value={expiry} onChangeText={setExpiry} placeholder="31-12-2026" placeholderTextColor="#aaa" style={[styles.priceInput, { width: 120 }]} />
+                <DateField nativeID={`expiry-${item.id}`} value={expiry} onChange={setExpiry} inputStyle={[styles.priceInput, { width: 120, flex: 0 }]} />
               </View>
               <View style={styles.priceBox}>
                 <Text style={styles.priceLabel}>{t("Barcode")}</Text>

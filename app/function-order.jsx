@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import DateField from "../components/DateField";
 import Seo from "../components/store/Seo";
 import StorePage from "../components/store/StorePage";
 import { useLoggedIn } from "../components/store/LoginGate";
@@ -85,9 +86,9 @@ export default function FunctionOrderScreen() {
           ))}
         </View>
         <View style={styles.row}>
-          <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 260, gap: 4 }}>
             <Text style={styles.label}>2. {t("Function date")}</Text>
-            <TextInput nativeID="fn-date" value={date} onChangeText={setDate} placeholder="31-12-2026" placeholderTextColor="#9AA096" style={styles.input} />
+            <DateField nativeID="fn-date" value={date} onChange={setDate} inputStyle={styles.input} />
           </View>
           <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
             <Text style={styles.label}>3. {t("How many people?")}</Text>
