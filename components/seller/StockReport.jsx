@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { fetchBills, periodRange } from "../../lib/bills";
 import { fetchListings, stockOf } from "../../lib/shops";
 import { useLang } from "../../lib/i18n";
 import ExportButtons from "../admin/ExportButtons";
+import { RESUME_EVENT } from "../store/AppRefresher";
+import { formatPrice, parsePrice } from "../../lib/price";
 
 const PERIODS = [
   ["today", "Today"],
@@ -18,9 +20,12 @@ const num = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
 const ACCEPTED = ["Processing", "Out for Delivery", "Delivered"];
 
 /**
- * Shop -> Reports -> 📦 Stock report: every product with how many were sold in the period
- * (counter bills + accepted online orders) and the stock left now.
+ * Shop -> Reports -> 📦 Stock report: the live stock in the shop now (refreshes every 30 seconds)
+ * and every product with how many were sold in the period (counter bills + accepted online orders).
  */
+const LIVE_MS = 30000;
+const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
+const clock = (d) => (d ? d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", second: "2-digit" }) : "");
 export default function StockReport({ shop, orders }) {
   const { t } = useLang();
   const [period, setPeriod] = useState("today");
@@ -28,19 +33,30 @@ export default function StockReport({ shop, orders }) {
   const [bills, setBills] = useState(null);
   const [show, setShow] = useState("all");
   const [q, setQ] = useState("");
+  const [updated, setUpdated] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [from, to] = periodRange(period);
 
-  useEffect(() => {
-    fetchListings(shop.id, { signedIn: true })
-      .then(setList)
-      .catch(() => setList([]));
-  }, [shop.id]);
+  // live: products (stock) + bills again every 30 seconds, and when the app comes back to the front
+  const load = useCallback(async () => {
+    setBusy(true);
+    const [l, b] = await Promise.all([fetchListings(shop.id, { signedIn: true }).catch(() => null), fetchBills(shop.id, from, to).catch(() => null)]);
+    setList((old) => l || old || []);
+    setBills((old) => b || old || []);
+    setUpdated(new Date());
+    setBusy(false);
+  }, [shop.id, from, to]);
   useEffect(() => {
     setBills(null);
-    fetchBills(shop.id, from, to)
-      .then(setBills)
-      .catch(() => setBills([]));
-  }, [shop.id, from, to]);
+    load();
+    const timer = setInterval(load, LIVE_MS);
+    const again = () => load();
+    if (typeof window !== "undefined") window.addEventListener(RESUME_EVENT, again);
+    return () => {
+      clearInterval(timer);
+      if (typeof window !== "undefined") window.removeEventListener(RESUME_EVENT, again);
+    };
+  }, [load]);
 
   const inRange = (iso) => iso && iso >= from && (!to || iso < to);
   const sold = {}; // listing id -> { counter, online }
@@ -59,12 +75,14 @@ export default function StockReport({ shop, orders }) {
     .map((x) => {
       const s = sold[x.id] || { counter: 0, online: 0 };
       const left = stockOf(x);
-      return { ...x, counter: num(s.counter), online: num(s.online), total: num(s.counter + s.online), left: left === null ? null : num(left) };
+      const price = parsePrice(x.price) || 0;
+      return { ...x, counter: num(s.counter), online: num(s.online), total: num(s.counter + s.online), left: left === null ? null : num(left), value: left === null || left <= 0 ? 0 : Math.round(left * price * 100) / 100 };
     })
     .sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name)));
   const state = (r) => (r.left === null ? "none" : r.left <= 0 ? "out" : r.left <= LOW ? "low" : "ok");
   const counts = {
     all: rows.length,
+    instock: rows.filter((r) => state(r) === "ok" || state(r) === "low").length,
     sold: rows.filter((r) => r.total > 0).length,
     low: rows.filter((r) => state(r) === "low").length,
     out: rows.filter((r) => state(r) === "out").length,
@@ -72,15 +90,34 @@ export default function StockReport({ shop, orders }) {
   const sq = q.trim().toLowerCase();
   const shown = rows.filter(
     (r) =>
-      (show === "all" || (show === "sold" ? r.total > 0 : state(r) === show)) && (!sq || String(r.name).toLowerCase().includes(sq) || String(r.nameTa || "").includes(q.trim())),
+      (show === "all" || (show === "sold" ? r.total > 0 : show === "instock" ? state(r) === "ok" || state(r) === "low" : state(r) === show)) && (!sq || String(r.name).toLowerCase().includes(sq) || String(r.nameTa || "").includes(q.trim())),
   );
   const totalSold = num(rows.reduce((s, r) => s + r.total, 0));
+  const units = num(rows.reduce((s, r) => s + (r.left > 0 ? r.left : 0), 0));
+  const stockValue = rows.reduce((s, r) => s + r.value, 0);
+  const counted = rows.filter((r) => r.left !== null).length;
   const periodText = t(PERIODS.find(([k]) => k === period)?.[1] || "");
   const leftText = (r) => (r.left === null ? t("Not counted") : `${r.left}`);
 
   return (
     <View style={{ gap: 12 }} nativeID="stock-report">
       <Text style={styles.h2}>📦 {t("Stock report")}</Text>
+
+      <View style={styles.liveCard} nativeID="stock-live">
+        <View style={styles.liveHead}>
+          <Text style={styles.liveTitle}>🟢 {t("Live stock in the shop")}</Text>
+          <Pressable nativeID="stock-refresh" onPress={load} disabled={busy} style={styles.refresh}>
+            {busy ? <ActivityIndicator size="small" color={COLORS.green} /> : <Text style={styles.refreshText}>↻</Text>}
+          </Pressable>
+        </View>
+        <Text style={styles.mu}>{t("Updates by itself every 30 seconds. Last updated {time}.", { time: clock(updated) })}</Text>
+        <View style={styles.grid}>
+          <Cell label={t("Products in stock")} value={`${counts.instock} / ${counted}`} />
+          <Cell label={t("Units in the shop")} value={`${units}`} />
+          <Cell label={t("Stock value")} value={rs(stockValue)} />
+        </View>
+      </View>
+
       <View style={styles.row}>
         {PERIODS.map(([k, l]) => (
           <Pressable key={k} nativeID={`stock-period-${k}`} onPress={() => setPeriod(k)} style={[styles.chip, period === k && styles.chipOn]}>
@@ -100,6 +137,7 @@ export default function StockReport({ shop, orders }) {
         <View style={styles.row}>
           {[
             ["all", t("All")],
+            ["instock", t("In stock")],
             ["sold", t("Sold")],
             ["low", t("Low stock")],
             ["out", t("Out of stock")],
@@ -116,11 +154,11 @@ export default function StockReport({ shop, orders }) {
           id="shop-stock"
           title={`${shop.shopName} - Stock report`}
           note={periodText}
-          head={["Product", "Pack", "Sold at counter", "Sold online", "Sold total", "Stock left"]}
-          rows={() => shown.map((r) => [r.name, r.unit, r.counter, r.online, r.total, r.left === null ? "Not counted" : r.left])}
+          head={["Product", "Pack", "Sold at counter", "Sold online", "Sold total", "Stock left", "Price (Rs)", "Stock value (Rs)"]}
+          rows={() => shown.map((r) => [r.name, r.unit, r.counter, r.online, r.total, r.left === null ? "Not counted" : r.left, parsePrice(r.price) || 0, r.value])}
         />
         <View style={[styles.tr, styles.th]}>
-          {[t("Product"), t("Shop counter"), t("Online"), t("Sold"), t("Stock left")].map((h, i) => (
+          {[t("Product"), t("Shop counter"), t("Online"), t("Sold"), t("Stock left"), t("Value")].map((h, i) => (
             <Text key={h} style={[styles.td, i === 0 && styles.tdFirst, { fontWeight: "800" }]}>
               {h}
             </Text>
@@ -142,6 +180,7 @@ export default function StockReport({ shop, orders }) {
                 {leftText(r)}
                 {st === "out" ? " ❌" : st === "low" ? " ⚠️" : ""}
               </Text>
+              <Text style={styles.td}>{r.left === null ? "-" : rs(r.value)}</Text>
             </View>
           );
         })}
@@ -177,4 +216,9 @@ const styles = StyleSheet.create({
   th: { borderBottomColor: "#ddd" },
   td: { flex: 1, fontSize: 13, textAlign: "right", color: COLORS.text },
   tdFirst: { flex: 1.8, textAlign: "left" },
+  liveCard: { backgroundColor: "#F1F8EE", borderRadius: 14, borderWidth: 1, borderColor: "#B9D8B0", padding: 14, gap: 8 },
+  liveHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  liveTitle: { fontSize: 16, fontWeight: "800", color: "#155724" },
+  refresh: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, width: 36, height: 36, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.white },
+  refreshText: { fontSize: 18, fontWeight: "800", color: COLORS.green },
 });
