@@ -162,8 +162,13 @@ export function SellerScreen() {
       items: [
         { key: "billing", label: t("Counter billing"), icon: "cash-outline" },
         { key: "stock", label: t("Add stock"), icon: "cube-outline" },
-        { key: "sales", label: t("Sales & bills"), icon: "stats-chart-outline" },
       ],
+    },
+    {
+      key: "g-reports",
+      label: t("Reports"),
+      icon: "stats-chart-outline",
+      items: [{ key: "sales", label: t("Sales & bills"), icon: "document-text-outline" }],
     },
     { key: "products", label: t("My products"), icon: "bag-handle-outline" },
     { key: "master", label: t("Master"), icon: "albums-outline" },
