@@ -171,6 +171,18 @@ export default function AdminScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount (sets up back handler + polling)
   }, []);
 
+  // Someone logged in as a shop / customer in another tab of this browser: that ends the Admin login here.
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const onStorage = (e) => {
+      if (e.key !== "kadai_admin" || e.newValue) return;
+      showAlert("Logged out of Admin", "Someone logged in as a shop or customer in this browser, so the Admin login ended. Please log in as Admin again. (Use a different browser or a private window for the shop login.)");
+      router.replace("/login-screen");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [router]);
+
   const loadAdminInfo = async () => {
     try {
       const saved = await AsyncStorage.getItem("kadai_admin");

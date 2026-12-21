@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
@@ -41,6 +41,7 @@ export default function BillingTab({ shop }) {
   const { isWide } = useStoreLayout();
   const [products, setProducts] = useState(null);
   const [q, setQ] = useState("");
+  const searchRef = useRef(null);
   const [lines, setLines] = useState([]); // { key, name, unit, price, qty }
   const [discount, setDiscount] = useState("");
   const [payment, setPayment] = useState("cash");
@@ -105,11 +106,13 @@ export default function BillingTab({ shop }) {
   }, [shop.id, loadHistory]);
 
   const sq = q.trim().toLowerCase();
+  // Products show only while something is typed in the search box (a list under the box).
   const shown = useMemo(() => {
+    if (!sq) return [];
     const code = cleanCode(sq);
     return (products || [])
       .filter((p) => !sq || `${p.name} ${p.nameTa || ""}`.toLowerCase().includes(sq) || (code && p.code === code) || String(p.barcode || "") === sq.trim() || String(p.code || "").toLowerCase().startsWith(sq.replace(/^#/, "")))
-      .slice(0, sq ? 40 : 24);
+      .slice(0, 30);
   }, [products, sq]);
   const tot = billTotals(lines, discount);
   const change = payment === "cash" && Number(cash) > 0 ? Number(cash) - tot.total : null;
@@ -249,7 +252,12 @@ export default function BillingTab({ shop }) {
               nativeID="bill-search"
               value={q}
               onChangeText={setQ}
-              onSubmitEditing={() => addByBarcode(q) && setQ("")}
+              onSubmitEditing={() => {
+                // Enter: barcode / code first, else the only (or first) match
+                if (addByBarcode(q) || (shown[0] && add(shown[0]) !== false)) setQ("");
+                searchRef.current?.focus();
+              }}
+              ref={searchRef}
               placeholder={t("Search, code (#MA01) or scan barcode")}
               placeholderTextColor="#9AA096"
               style={[styles.input, { flex: 1 }]}
@@ -258,22 +266,38 @@ export default function BillingTab({ shop }) {
           </View>
           {products === null ? <ActivityIndicator color={COLORS.green} style={{ margin: 16 }} /> : null}
           {products && products.length === 0 ? <Text style={styles.muted}>{t("Add products in \"My products\" first - or type items below.")}</Text> : null}
-          <View style={styles.tiles}>
-            {shown.map((p) => (
-              <Pressable key={p.id} nativeID={`tile-${p.id}`} onPress={() => add(p)} style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }, p.inStock === false && { opacity: 0.5 }]}>
-                <Text style={styles.tileEmoji}>{p.emoji || "🛒"}</Text>
-                {p.code ? <Text style={styles.tileCode}>{showCode(p.code)}</Text> : null}
-                <Text style={styles.tileName} numberOfLines={2}>
-                  {p.name}
-                </Text>
-                <Text style={styles.tilePrice}>
-                  {rs(parsePrice(p.price))}
-                  {p.unit ? <Text style={styles.tileUnit}> /{p.unit}</Text> : null}
-                </Text>
-                {stockOf(p) !== null ? <Text style={[styles.tileUnit, stockOf(p) <= 5 && { color: COLORS.danger, fontWeight: "800" }]}>{t("Stock")}: {stockOf(p)}</Text> : null}
-              </Pressable>
-            ))}
-          </View>
+          {products?.length > 0 && !sq ? <Text style={styles.muted} nativeID="bill-search-hint">🔎 {t("Type a product name, code or barcode to find it.")}</Text> : null}
+          {sq && products ? (
+            <View style={styles.results} nativeID="bill-results">
+              {shown.length === 0 ? <Text style={[styles.muted, { padding: 10 }]}>{t("No product found")}</Text> : null}
+              {shown.map((p) => (
+                <Pressable
+                  key={p.id}
+                  nativeID={`tile-${p.id}`}
+                  onPress={() => {
+                    add(p);
+                    setQ("");
+                    searchRef.current?.focus();
+                  }}
+                  style={({ pressed }) => [styles.result, pressed && { backgroundColor: "#F1F3EE" }, p.inStock === false && { opacity: 0.5 }]}
+                >
+                  <Text style={styles.tileEmoji}>{p.emoji || "🛒"}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.tileName} numberOfLines={1}>
+                      {p.code ? <Text style={styles.tileCode}>{showCode(p.code)} </Text> : null}
+                      {p.name}
+                    </Text>
+                    {stockOf(p) !== null ? <Text style={[styles.tileUnit, stockOf(p) <= 5 && { color: COLORS.danger, fontWeight: "800" }]}>{t("Stock")}: {stockOf(p)}</Text> : null}
+                  </View>
+                  <Text style={styles.tilePrice}>
+                    {rs(parsePrice(p.price))}
+                    {p.unit ? <Text style={styles.tileUnit}> /{p.unit}</Text> : null}
+                  </Text>
+                  <Text style={styles.resultAdd}>＋</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
           <Text style={styles.label}>{t("Item not in the list")}</Text>
           <View style={styles.row}>
             <TextInput nativeID="extra-name" value={extraName} onChangeText={setExtraName} placeholder={t("Item name")} placeholderTextColor="#9AA096" style={[styles.input, { flex: 2, minWidth: 140 }]} />
@@ -459,8 +483,9 @@ const styles = StyleSheet.create({
   muted: { color: COLORS.muted, textAlign: "center", marginVertical: 8 },
   mu: { color: COLORS.muted, fontSize: 13 },
   label: { fontWeight: "700", color: COLORS.text, marginTop: 4 },
-  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tile: { width: 108, minHeight: 92, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, padding: 8, backgroundColor: "#FFFDF8", gap: 2 },
+  results: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, backgroundColor: "#FFFDF8", maxHeight: 360, overflow: "scroll" },
+  result: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  resultAdd: { color: COLORS.green, fontWeight: "900", fontSize: 20, paddingHorizontal: 4 },
   tileEmoji: { fontSize: 20 },
   tileCode: { color: COLORS.terracotta, fontWeight: "900", fontSize: 12 },
   tileName: { fontWeight: "700", color: COLORS.text, fontSize: 13 },
