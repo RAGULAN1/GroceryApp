@@ -3,6 +3,7 @@ import LocationBar from "../../components/store/LocationPicker";
 import ProductBrowser from "../../components/store/ProductBrowser";
 import Seo from "../../components/store/Seo";
 import StorePage from "../../components/store/StorePage";
+import { useHydrated } from "../../hooks/use-store-layout";
 
 // Product data lives in lib/products.js (built-in) + the admin panel (lib/catalog.js).
 // Re-exported here so older imports keep working.
@@ -17,8 +18,11 @@ export { CATEGORIES, PRODUCTS_DATA } from "../../lib/products";
 export default function ProductsScreen() {
   const { category, type } = useLocalSearchParams();
   const router = useRouter();
-  const selected = typeof category === "string" && category ? category : "All";
-  const selectedType = typeof type === "string" ? type : "";
+  // The ready-made /products page is built for "All"; the category from the link is used right after
+  // the page takes over (otherwise React #418 / a hydration mismatch on /products?category=...).
+  const hydrated = useHydrated();
+  const selected = hydrated && typeof category === "string" && category ? category : "All";
+  const selectedType = hydrated && typeof type === "string" ? type : "";
 
   // Category / type are kept in the address, so they survive a refresh and can be shared.
   const setCategory = (name) => router.setParams({ category: name === "All" ? undefined : name, type: undefined });
