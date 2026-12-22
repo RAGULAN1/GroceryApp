@@ -177,7 +177,7 @@ export default function AdminScreen() {
     const onStorage = (e) => {
       if (e.key !== "kadai_admin" || e.newValue) return;
       showAlert("Logged out of Admin", "Admin was logged out in another tab of this browser. Please log in again.");
-      router.replace("/admin-login");
+      router.replace(/"isStaff":true/.test(e.oldValue || "") ? "/staff-login" : "/admin-login");
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -190,7 +190,7 @@ export default function AdminScreen() {
       // The data itself is protected by Firestore rules; this just avoids an empty screen.
       if (!saved || !(await hasValidSession())) {
         await AsyncStorage.removeItem("kadai_admin");
-        router.replace("/admin-login");
+        router.replace(/"isStaff":true/.test(saved || "") ? "/staff-login" : "/admin-login");
         return;
       }
       const info = JSON.parse(saved);
@@ -200,7 +200,7 @@ export default function AdminScreen() {
         if (!rec || !rec.active) {
           await AsyncStorage.removeItem("kadai_admin");
           showAlert("No access", "Your staff login is turned off or removed. Please contact the shop owner.");
-          router.replace("/admin-login");
+          router.replace("/staff-login");
           return;
         }
         const updated = { ...info, displayName: rec.name, role: rec.role, perms: rec.perms };

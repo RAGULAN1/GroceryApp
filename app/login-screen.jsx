@@ -43,20 +43,23 @@ const PERKS = [
   { icon: "🌿", text: "Millets, nuts, masala & household needs" },
 ];
 
-// Separate links, so the Admin login and a shop login can stay logged in side by side in one browser:
-//   /admin-login - Kadai Veedhi owner + staff (+ delivery riders)    -> saved as kadai_admin
-//   /shop-login  - partner shop owners                                -> saved as kadai_user
+// Separate links, so different logins can stay logged in side by side in one browser:
+//   /admin-login - the Kadai Veedhi owner only       -> saved as kadai_admin
+//   /staff-login - office staff (Admin tabs they're given) -> saved as kadai_admin
+//   /rider-login - delivery riders (the Delivery app) -> saved as kadai_rider
+//   /shop-login  - partner shop owners                 -> saved as kadai_user
 //   /signin, /login-screen - customers (and still everyone, as before)
-const OTHER_LINKS = {
-  admin: "This page is only for the Kadai Veedhi admin and staff. Shop owners: please use kadaiveedhistore.com/shop-login. Customers: kadaiveedhistore.com/signin.",
-  shop: "This page is only for partner shop owners. Admin and staff: please use kadaiveedhistore.com/admin-login. Customers: kadaiveedhistore.com/signin.",
-};
+const LINKS = { admin: "/admin-login", staff: "/staff-login", rider: "/rider-login", shop: "/shop-login" };
+const WHO = { admin: "the Kadai Veedhi owner", staff: "Kadai Veedhi office staff", rider: "delivery riders", shop: "partner shop owners" };
+/** "This page is only for ... Please use kadaiveedhistore.com/<their link>." */
+const wrongLink = (only, theirs) =>
+  `This page is only for ${WHO[only]}. Please use kadaiveedhistore.com${theirs ? LINKS[theirs] : "/signin"}${theirs ? "" : " (customers)"}.`;
 
 export default function LoginScreen({ as: asProp }) {
   const router = useRouter();
   // e.g. /login-screen?returnTo=/checkout - where to go back to after logging in
   const { returnTo, reason, as: asParam } = useLocalSearchParams();
-  const only = asProp || (asParam === "admin" || asParam === "shop" ? asParam : ""); // "admin" | "shop" | ""
+  const only = asProp || (LINKS[asParam] ? asParam : ""); // "admin" | "staff" | "rider" | "shop" | ""
   const insets = useSafeAreaInsets();
   const { isWide } = useStoreLayout();
   const [isLogin, setIsLogin] = useState(true);
@@ -96,7 +99,7 @@ export default function LoginScreen({ as: asProp }) {
 
   /** Shop owner -> Admin, staff -> Admin (if active), everyone else -> customer. Returns false if handled with an error. */
   const routeAfterAuth = async (auth) => {
-    if (only === "shop" && auth.email === ADMIN_EMAIL) throw new Error(OTHER_LINKS.shop);
+    if (only && only !== "admin" && auth.email === ADMIN_EMAIL) throw new Error(wrongLink(only, "admin"));
     if (auth.email === ADMIN_EMAIL) {
       const adminData = withTokens({ email: auth.email, uid: auth.localId, displayName: "Admin", isAdmin: true }, auth);
       await AsyncStorage.setItem("kadai_admin", JSON.stringify(adminData)); // a shop login (kadai_user) stays
@@ -107,26 +110,30 @@ export default function LoginScreen({ as: asProp }) {
     }
     // Worker / office staff login (created by the owner in Admin -> Staff)
     const staff = await fetchMyStaffRecord(auth.localId, auth.idToken).catch(() => null);
-    if (staff && only === "shop") throw new Error(OTHER_LINKS.shop);
     if (staff) {
+      const riderOnly = isRiderOnly(staff.perms);
+      const isRider = (staff.perms || []).includes("delivery");
+      // which page this login belongs to: riders -> /rider-login, others -> /staff-login (staff with both may use either)
+      if (only === "admin" || only === "shop" || (only === "rider" && !isRider) || (only === "staff" && riderOnly)) throw new Error(wrongLink(only, riderOnly ? "rider" : "staff"));
       if (!staff.active) throw new Error("Your staff login is turned off. Please contact the shop owner.");
       const staffData = withTokens(
         { email: auth.email, uid: auth.localId, displayName: staff.name, isAdmin: false, isStaff: true, role: staff.role, perms: staff.perms },
         auth,
       );
-      await AsyncStorage.setItem("kadai_admin", JSON.stringify(staffData));
-      // delivery riders (only "🛵 Delivery rider" ticked) get the rider screen
-      router.replace(isRiderOnly(staff.perms) ? "/delivery" : "/admin");
+      // Delivery riders get their own saved login (kadai_rider), so it never logs out the Admin login.
+      const asRider = only === "rider" || (!only && riderOnly);
+      await AsyncStorage.setItem(asRider ? "kadai_rider" : "kadai_admin", JSON.stringify(staffData));
+      router.replace(asRider ? "/delivery" : "/admin");
       return "done";
     }
     // Shop owner (login created by Kadai Veedhi in Admin -> Shops) -> seller dashboard
     const shop = await shopOfLogin(auth.localId, auth.idToken).catch(() => null);
     if (shop?.status === "approved" || shop?.status === "blocked") {
-      if (only === "admin") throw new Error(OTHER_LINKS.admin);
+      if (only && only !== "shop") throw new Error(wrongLink(only, "shop"));
       await startCustomer(auth, { name: shop.shopName }, "/shop");
       return "done";
     }
-    if (only) throw new Error(only === "shop" ? "Please check - no shop is linked to this login. Use the mobile number Kadai Veedhi gave for your shop, or call us." : OTHER_LINKS.admin);
+    if (only) throw new Error(only === "shop" ? "Please check - no shop is linked to this login. Use the mobile number Kadai Veedhi gave for your shop, or call us." : wrongLink(only, ""));
     return "customer";
   };
 
@@ -401,11 +408,15 @@ export default function LoginScreen({ as: asProp }) {
         </View>
       )}
 
-      <Text style={styles.formTitle} nativeID="login-title">{only === "admin" ? "🔐 Admin & staff login" : only === "shop" ? "🏪 Shop owner login" : isLogin ? "Welcome back" : "Create your account"}</Text>
+      <Text style={styles.formTitle} nativeID="login-title">{only === "admin" ? "🔐 Admin login" : only === "staff" ? "🧑‍💼 Staff login" : only === "rider" ? "🛵 Delivery rider login" : only === "shop" ? "🏪 Shop owner login" : isLogin ? "Welcome back" : "Create your account"}</Text>
       <Text style={styles.formSub}>
         {only === "admin"
-          ? "For the Kadai Veedhi owner, office staff and delivery riders."
-          : only === "shop"
+          ? "For the Kadai Veedhi owner only."
+          : only === "staff"
+            ? "For Kadai Veedhi office staff - log in with the email (or mobile number) and password the owner gave you."
+            : only === "rider"
+              ? "For delivery riders - log in with your mobile number and password. டெலிவரி ரைடர்கள் - உங்கள் மொபைல் எண் மற்றும் கடவுச்சொல்லுடன் உள்நுழையவும்."
+              : only === "shop"
             ? "Partner shops - log in with the mobile number (or email) and password Kadai Veedhi gave you. கடை உரிமையாளர்கள் - கொடுக்கப்பட்ட மொபைல் எண் மற்றும் கடவுச்சொல்லுடன் உள்நுழையவும்."
             : isLogin
               ? "Customers - log in with your mobile number or email."
@@ -444,9 +455,10 @@ export default function LoginScreen({ as: asProp }) {
           </TouchableOpacity>
         ) : null}
         <View style={styles.otherLogins} nativeID="other-logins">
-          {only !== "shop" ? link("🏪 Shop owner login", () => router.replace("/shop-login"), styles.otherLink) : null}
-          {only !== "admin" ? link("🔐 Admin & staff login", () => router.replace("/admin-login"), styles.otherLink) : null}
-          {only ? link("🛒 Customer login", () => router.replace("/signin"), styles.otherLink) : null}
+          {[["shop", "🏪 Shop owner"], ["rider", "🛵 Delivery rider"], ["staff", "🧑‍💼 Staff"], ["admin", "🔐 Admin"]].map(([k, l]) =>
+            only !== k ? <View key={k}>{link(l, () => router.replace(LINKS[k]), styles.otherLink)}</View> : null,
+          )}
+          {only ? link("🛒 Customer", () => router.replace("/signin"), styles.otherLink) : null}
         </View>
       </View>
     </View>

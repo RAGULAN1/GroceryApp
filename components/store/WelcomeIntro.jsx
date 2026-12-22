@@ -33,7 +33,7 @@ export default function WelcomeIntro({ forceOpen, onClose }) {
   useEffect(() => {
     if (forceOpen) return setOpen(true);
     if (Platform.OS !== "web" || typeof window === "undefined") return;
-    if (/^\/(admin|seller|rider|login-screen|signin|admin-login|shop-login|checkout|order-confirmed)/.test(pathname || "")) return;
+    if (/^\/(admin|seller|rider|login-screen|signin|admin-login|staff-login|rider-login|shop-login|checkout|order-confirmed)/.test(pathname || "")) return;
     try {
       if (!localStorage.getItem(SEEN)) setOpen(true);
     } catch {}

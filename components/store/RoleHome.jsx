@@ -27,6 +27,7 @@ export default function RoleHome() {
     if (!first || pathname !== "/") return;
     (async () => {
       try {
+        if (await AsyncStorage.getItem("kadai_rider")) return router.replace("/delivery");
         const staff = JSON.parse((await AsyncStorage.getItem("kadai_admin")) || "null");
         if (staff?.isStaff && isRiderOnly(staff.perms || [])) return router.replace("/delivery");
         if (await AsyncStorage.getItem("kadai_user")) {
