@@ -119,7 +119,7 @@ export function RiderScreen() {
   };
   const logout = async () => {
     await AsyncStorage.removeItem("kadai_admin");
-    router.replace("/login-screen");
+    router.replace("/admin-login");
   };
 
   let body;
@@ -129,7 +129,7 @@ export function RiderScreen() {
       <View style={styles.card}>
         <Text style={styles.h2}>🛵 {t("Rider login")}</Text>
         <Text style={styles.mu}>{t("Log in with the mobile number and password Kadai Veedhi gave you.")}</Text>
-        <Pressable style={[styles.btn, styles.solid]} onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: "/delivery" } })}>
+        <Pressable style={[styles.btn, styles.solid]} onPress={() => router.push("/admin-login")}>
           <Text style={[styles.btnText, { color: "#fff" }]}>{t("Log in")}</Text>
         </Pressable>
       </View>

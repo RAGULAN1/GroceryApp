@@ -97,7 +97,7 @@ export function SellerScreen() {
   else if (!loggedIn)
     body = (
       <Box title="Seller login" text="Log in with the mobile number and password Kadai Veedhi gave you.">
-        <Btn solid label="Log in" nativeID="shop-login" onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: "/shop" } })} />
+        <Btn solid label="Log in" nativeID="shop-login" onPress={() => router.push("/shop-login")} />
       </Box>
     );
   else if (!shop)
@@ -153,7 +153,7 @@ export function SellerScreen() {
         style: "destructive",
         onPress: async () => {
           await AsyncStorage.removeItem("kadai_user");
-          router.replace({ pathname: "/login-screen", params: { returnTo: "/shop" } });
+          router.replace("/shop-login");
         },
       },
     ]);

@@ -169,7 +169,7 @@ export default function ShopsManager({ orders = [] }) {
                   onPress={() =>
                     Linking.openURL(
                       whatsappLink(
-                        `🔑 ${x.shopName} - new Kadai Veedhi login\n🔗 https://kadaiveedhistore.com/signin\n📱 Login ID: ${String(x.mobile || "").slice(-10)}\n🔑 Temporary password: ${newPw[x.id]}\n(You will set your own password when you log in.)`,
+                        `🔑 ${x.shopName} - new Kadai Veedhi login\n🔗 https://kadaiveedhistore.com/shop-login\n📱 Login ID: ${String(x.mobile || "").slice(-10)}\n🔑 Temporary password: ${newPw[x.id]}\n(You will set your own password when you log in.)`,
                         x.mobile,
                       ),
                     )
@@ -232,7 +232,7 @@ export default function ShopsManager({ orders = [] }) {
                   onPress={() =>
                     Linking.openURL(
                       whatsappLink(
-                        `🏪 ${x.shopName} - Kadai Veedhi seller login\n🔗 https://kadaiveedhistore.com/signin\n📱 Login ID: ${phone.slice(-10)}${hasRealEmail(x.email) ? `\nForgot password? Tap "Forgot password?" on the login page (email: ${x.email}).` : ""}`,
+                        `🏪 ${x.shopName} - Kadai Veedhi seller login\n🔗 https://kadaiveedhistore.com/shop-login\n📱 Login ID: ${phone.slice(-10)}${hasRealEmail(x.email) ? `\nForgot password? Tap "Forgot password?" on the login page (email: ${x.email}).` : ""}`,
                         phone,
                       ),
                     )
@@ -338,7 +338,7 @@ export default function ShopsManager({ orders = [] }) {
       </View>
       <Text style={styles.help}>
         Shop owners contact you by phone / WhatsApp. Visit or check the shop and its FSSAI number, then tap ➕ Add shop - it creates the shop and the
-        owner&apos;s seller login (their mobile number). They log in at kadaiveedhistore.com/signin. Only live shops are shown to customers.
+        owner&apos;s seller login (their mobile number). They log in at kadaiveedhistore.com/shop-login. Only live shops are shown to customers.
       </Text>
       {adding ? <AddShopForm onCreated={load} onClose={() => setAdding(false)} /> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}

@@ -43,10 +43,20 @@ const PERKS = [
   { icon: "🌿", text: "Millets, nuts, masala & household needs" },
 ];
 
-export default function LoginScreen() {
+// Separate links, so the Admin login and a shop login can stay logged in side by side in one browser:
+//   /admin-login - Kadai Veedhi owner + staff (+ delivery riders)    -> saved as kadai_admin
+//   /shop-login  - partner shop owners                                -> saved as kadai_user
+//   /signin, /login-screen - customers (and still everyone, as before)
+const OTHER_LINKS = {
+  admin: "This page is only for the Kadai Veedhi admin and staff. Shop owners: please use kadaiveedhistore.com/shop-login. Customers: kadaiveedhistore.com/signin.",
+  shop: "This page is only for partner shop owners. Admin and staff: please use kadaiveedhistore.com/admin-login. Customers: kadaiveedhistore.com/signin.",
+};
+
+export default function LoginScreen({ as: asProp }) {
   const router = useRouter();
   // e.g. /login-screen?returnTo=/checkout - where to go back to after logging in
-  const { returnTo, reason } = useLocalSearchParams();
+  const { returnTo, reason, as: asParam } = useLocalSearchParams();
+  const only = asProp || (asParam === "admin" || asParam === "shop" ? asParam : ""); // "admin" | "shop" | ""
   const insets = useSafeAreaInsets();
   const { isWide } = useStoreLayout();
   const [isLogin, setIsLogin] = useState(true);
@@ -79,18 +89,17 @@ export default function LoginScreen() {
       },
       auth,
     );
-    await AsyncStorage.removeItem("kadai_admin");
-    await AsyncStorage.setItem("kadai_user", JSON.stringify(userData));
+    await AsyncStorage.setItem("kadai_user", JSON.stringify(userData)); // the Admin login (kadai_admin) stays
     await writeProfile(auth.idToken, auth.localId, { uid: auth.localId, email: auth.email, lastLogin: new Date().toISOString() });
     goNext(home);
   };
 
   /** Shop owner -> Admin, staff -> Admin (if active), everyone else -> customer. Returns false if handled with an error. */
   const routeAfterAuth = async (auth) => {
+    if (only === "shop" && auth.email === ADMIN_EMAIL) throw new Error(OTHER_LINKS.shop);
     if (auth.email === ADMIN_EMAIL) {
       const adminData = withTokens({ email: auth.email, uid: auth.localId, displayName: "Admin", isAdmin: true }, auth);
-      await AsyncStorage.removeItem("kadai_user");
-      await AsyncStorage.setItem("kadai_admin", JSON.stringify(adminData));
+      await AsyncStorage.setItem("kadai_admin", JSON.stringify(adminData)); // a shop login (kadai_user) stays
       const token = await registerForPushNotifications();
       if (token) await saveAdminPushToken(token);
       router.replace("/admin");
@@ -98,13 +107,13 @@ export default function LoginScreen() {
     }
     // Worker / office staff login (created by the owner in Admin -> Staff)
     const staff = await fetchMyStaffRecord(auth.localId, auth.idToken).catch(() => null);
+    if (staff && only === "shop") throw new Error(OTHER_LINKS.shop);
     if (staff) {
       if (!staff.active) throw new Error("Your staff login is turned off. Please contact the shop owner.");
       const staffData = withTokens(
         { email: auth.email, uid: auth.localId, displayName: staff.name, isAdmin: false, isStaff: true, role: staff.role, perms: staff.perms },
         auth,
       );
-      await AsyncStorage.removeItem("kadai_user");
       await AsyncStorage.setItem("kadai_admin", JSON.stringify(staffData));
       // delivery riders (only "🛵 Delivery rider" ticked) get the rider screen
       router.replace(isRiderOnly(staff.perms) ? "/delivery" : "/admin");
@@ -113,15 +122,17 @@ export default function LoginScreen() {
     // Shop owner (login created by Kadai Veedhi in Admin -> Shops) -> seller dashboard
     const shop = await shopOfLogin(auth.localId, auth.idToken).catch(() => null);
     if (shop?.status === "approved" || shop?.status === "blocked") {
+      if (only === "admin") throw new Error(OTHER_LINKS.admin);
       await startCustomer(auth, { name: shop.shopName }, "/shop");
       return "done";
     }
+    if (only) throw new Error(only === "shop" ? "Please check - no shop is linked to this login. Use the mobile number Kadai Veedhi gave for your shop, or call us." : OTHER_LINKS.admin);
     return "customer";
   };
 
   const showError = (e) => {
     const m = String(e?.message || "");
-    setError(m.startsWith("Please") || m.startsWith("Your staff") ? m : authErrorText(e));
+    setError(m.startsWith("Please") || m.startsWith("Your staff") || m.startsWith("This page") ? m : authErrorText(e));
   };
 
   const handleSignup = async () => {
@@ -390,17 +401,25 @@ export default function LoginScreen() {
         </View>
       )}
 
-      <Text style={styles.formTitle}>{isLogin ? "Welcome back" : "Create your account"}</Text>
-      <Text style={styles.formSub}>{isLogin ? "Customers and shop owners - log in with your mobile number or email." : "Sign up in a minute and start ordering."}</Text>
+      <Text style={styles.formTitle} nativeID="login-title">{only === "admin" ? "🔐 Admin & staff login" : only === "shop" ? "🏪 Shop owner login" : isLogin ? "Welcome back" : "Create your account"}</Text>
+      <Text style={styles.formSub}>
+        {only === "admin"
+          ? "For the Kadai Veedhi owner, office staff and delivery riders."
+          : only === "shop"
+            ? "Partner shops - log in with the mobile number (or email) and password Kadai Veedhi gave you. கடை உரிமையாளர்கள் - கொடுக்கப்பட்ட மொபைல் எண் மற்றும் கடவுச்சொல்லுடன் உள்நுழையவும்."
+            : isLogin
+              ? "Customers - log in with your mobile number or email."
+              : "Sign up in a minute and start ordering."}
+      </Text>
 
-      <View style={styles.toggleRow}>
+      {only ? null : <View style={styles.toggleRow}>
         <TouchableOpacity style={[styles.toggleBtn, isLogin && styles.toggleActive]} onPress={() => switchMode(true)}>
           <Text style={[styles.toggleText, isLogin && styles.toggleTextActive]}>Login</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[styles.toggleBtn, !isLogin && styles.toggleActive]} onPress={() => switchMode(false)}>
           <Text style={[styles.toggleText, !isLogin && styles.toggleTextActive]}>Sign Up</Text>
         </TouchableOpacity>
-      </View>
+      </View>}
 
       <View style={styles.form}>
         {info ? <Text style={styles.infoText}>{info}</Text> : null}
@@ -419,11 +438,16 @@ export default function LoginScreen() {
             </TouchableOpacity>
           </>
         ) : null}
-        {step === "form" ? (
+        {step === "form" && !only ? (
           <TouchableOpacity onPress={() => switchMode(!isLogin)}>
             <Text style={styles.switchText}>{isLogin ? "New here? Create an account" : "Already have an account? Login"}</Text>
           </TouchableOpacity>
         ) : null}
+        <View style={styles.otherLogins} nativeID="other-logins">
+          {only !== "shop" ? link("🏪 Shop owner login", () => router.replace("/shop-login"), styles.otherLink) : null}
+          {only !== "admin" ? link("🔐 Admin & staff login", () => router.replace("/admin-login"), styles.otherLink) : null}
+          {only ? link("🛒 Customer login", () => router.replace("/signin"), styles.otherLink) : null}
+        </View>
       </View>
     </View>
   );
@@ -467,6 +491,8 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
+  otherLogins: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#EEE" },
+  otherLink: { color: COLORS.muted, fontSize: 13, fontWeight: "600" },
   sellerNote: { marginTop: 12, backgroundColor: "#FFF8E6", borderRadius: 10, padding: 10, color: COLORS.text, fontSize: 13, lineHeight: 18 },
   container: { flex: 1, backgroundColor: COLORS.cream },
   content: { paddingHorizontal: 20, paddingBottom: 40 },

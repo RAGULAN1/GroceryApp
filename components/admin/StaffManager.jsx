@@ -114,7 +114,7 @@ export default function StaffManager({ kind = "", orders = [] }) {
         await createStaff(e);
         showAlert(
           "Staff login created ✓",
-          `${e.name} can now log in at kadaiveedhistore.com/signin\n\nLogin: ${e.email.trim() || mob}\nPassword: the one you typed\n\nPlease give them the password privately.`,
+          `${e.name} can now log in at kadaiveedhistore.com/admin-login\n\nLogin: ${e.email.trim() || mob}\nPassword: the one you typed\n\nPlease give them the password privately.`,
         );
       } else {
         await saveStaff(e);
@@ -349,11 +349,11 @@ export default function StaffManager({ kind = "", orders = [] }) {
       <Text style={styles.title}>{riders ? "🛵 Delivery riders" : "🧑‍💼 Staff logins"}</Text>
       {riders ? (
         <Text style={styles.sub}>
-          Each rider logs in at kadaiveedhistore.com/signin with their mobile number (or email) and password and sees only the orders you give them.
+          Each rider logs in at kadaiveedhistore.com/admin-login with their mobile number (or email) and password and sees only the orders you give them.
         </Text>
       ) : (
       <Text style={styles.sub}>
-        Create logins for workers, office staff and delivery riders. Each person logs in at kadaiveedhistore.com/signin with their email (or
+        Create logins for workers, office staff and delivery riders. Each person logs in at kadaiveedhistore.com/admin-login with their email (or
         mobile number) and password, and sees only the Admin tabs you tick. Riders (only &quot;🛵 Delivery rider&quot; ticked) get the rider screen.
       </Text>
       )}
