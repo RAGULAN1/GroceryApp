@@ -7,10 +7,10 @@ import { useLang } from "../../lib/i18n";
 import { hasCustomerSession } from "../../lib/session";
 import { RESUME_EVENT } from "./AppRefresher";
 
-// Anyone can browse the shop (products, prices, offers) - so Google can list the pages too.
-// Logging in is needed only to buy: "Add to cart" asks for it (useRequireLogin), and these
-// pages show the login box to visitors who are not logged in.
-const MEMBER_PATHS = ["/checkout", "/order-confirmed"];
+// Owner's flow (2026-12-23): Login / Sign up -> choose District & Place -> shops.
+// Home, About, Contact and the policies stay open (so Google can list the site); the shopping
+// pages below show the login box to visitors who are not logged in.
+const MEMBER_PATHS = ["/products", "/shops", "/shop", "/search", "/offers", "/brands", "/brand", "/product", "/product-detail", "/cart", "/checkout", "/order-confirmed"];
 export const isOpenPath = (p) => !MEMBER_PATHS.some((m) => p === m || p?.startsWith(`${m}/`));
 
 /** null while checking, then true / false. Re-checks when the page changes. */
@@ -54,7 +54,7 @@ export function useRequireLogin() {
 }
 
 /** Shown instead of the page content when a visitor who isn't logged in opens a members-only page. */
-export function LoginWall() {
+export function LoginWall({ home = false }) {
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useLang();
@@ -67,7 +67,7 @@ export function LoginWall() {
           <Ionicons name="lock-closed" size={30} color={COLORS.terracotta} />
         </View>
         <Text style={styles.title}>{t("Please log in to continue")}</Text>
-        <Text style={styles.text}>{t("Log in or create a free account to place your order.")}</Text>
+        <Text style={styles.text}>{home ? t("Log in or sign up, then choose your District & Place to see the shops near you.") : t("Log in or create a free account to place your order.")}</Text>
         <View style={styles.perks}>
           {[
             ["🛒", t("Save your cart")],
@@ -81,14 +81,17 @@ export function LoginWall() {
           ))}
         </View>
         <Pressable
+          nativeID="login-wall-btn"
           onPress={() => router.push({ pathname: "/login-screen", params: { returnTo: here } })}
           style={({ hovered }) => [styles.loginBtn, hovered && { opacity: 0.92 }]}
         >
           <Text style={styles.loginText}>{t("Login / Sign up")}</Text>
         </Pressable>
-        <Pressable onPress={() => router.replace("/")} hitSlop={6}>
-          <Text style={styles.homeLink}>← {t("Back to Home")}</Text>
-        </Pressable>
+        {home ? null : (
+          <Pressable onPress={() => router.replace("/")} hitSlop={6}>
+            <Text style={styles.homeLink}>← {t("Back to Home")}</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );

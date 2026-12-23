@@ -2,14 +2,14 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { LocationForm } from "./LocationPicker";
-import ShopModeChoice from "./ShopModeChoice";
+import { LoginWall, useLoggedIn } from "./LoginGate";
 import Stars from "./Stars";
 import { useShopRating } from "../../lib/shopRatings";
 import { COLORS } from "../../constants/store";
 import { useLang } from "../../lib/i18n";
-import { kvDeliversTo, shopsFor, useMyLocation } from "../../lib/location";
+import { shopsFor, useMyLocation } from "../../lib/location";
+import { useDistrictShops } from "../../lib/market";
 import { shopDeliveryLine, useApprovedShops } from "../../lib/shops";
-import { useStoreSettings } from "../../lib/storeSettings";
 
 const LOGO = require("../../assets/images/logo-mark.png");
 
@@ -48,36 +48,39 @@ export function ShopCard({ name, place, lines, onPress, logo, emoji = "🏪", na
   );
 }
 
-/** List of Kadai Veedhi + partner shops that deliver to the customer's chosen area. */
+/**
+ * After choosing District & Place: on top "Kadai Veedhi - all shops in <district>" (every live shop's
+ * products in the district, Kadai Veedhi delivers), then the live shops that deliver to the place.
+ */
 export function NearbyShops({ limit }) {
   const router = useRouter();
   const { t } = useLang();
-  const settings = useStoreSettings();
   const loc = useMyLocation();
   const shops = useApprovedShops();
+  const district = useDistrictShops();
 
   if (loc === undefined) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 20 }} />;
   if (!loc) return <LocationForm />;
-  if (shops === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 20 }} />;
+  if (shops === null || district === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 20 }} />;
 
-  const kv = kvDeliversTo(settings, loc);
   const near = shopsFor(shops, loc);
   const shown = limit ? near.slice(0, limit) : near;
   const fee = (n) => (Number(n) > 0 ? `₹${Number(n)} ${t("delivery")}` : t("Free delivery"));
 
   return (
     <View style={{ gap: 10 }}>
-      {kv ? (
+      {district.length ? (
         <ShopCard
           nativeID="shop-kv"
           highlight
           logo={LOGO}
           name="Kadai Veedhi"
-          place={t("Our own store")}
-          lines={[`⏱ ${settings.deliveryTime || ""}  ·  ${fee(settings.deliveryFee)}`, t("400+ products · combo offers")]}
+          place={t("All shops in {district}", { district: loc.district })}
+          lines={[t("Products of {n} live shops in one place · Kadai Veedhi delivers", { n: district.length })]}
           onPress={() => router.push("/products")}
         />
       ) : null}
+      {near.length ? <Text style={styles.listTitle}>{t("Shops in {area}", { area: loc.area })}</Text> : null}
       {shown.map((s) => (
         <ShopCard
           key={s.id}
@@ -92,27 +95,31 @@ export function NearbyShops({ limit }) {
           onPress={() => router.push({ pathname: "/shop", params: { id: s.id } })}
         />
       ))}
-      {!kv && near.length === 0 ? (
-        <View style={styles.none}>
-          <Text style={styles.noneTitle}>{t("No shop delivers to {area} yet", { area: loc.area })}</Text>
-          <Text style={styles.noneText}>{t("We are adding shops every week. Try a nearby area.")}</Text>
+      {near.length === 0 && district.length === 0 ? (
+        <View style={styles.none} nativeID="no-shops">
+          <Text style={styles.noneTitle}>{t("No live shops in {area} now", { area: loc.area })}</Text>
+          <Text style={styles.noneText}>{t("Shops may be closed now. Please try later or choose another place.")}</Text>
         </View>
+      ) : near.length === 0 ? (
+        <Text style={styles.noneText}>{t("No shop in {area} is live now. Use Kadai Veedhi above to buy from shops in {district}.", { area: loc.area, district: loc.district })}</Text>
       ) : null}
       {limit && near.length > limit ? (
         <Pressable onPress={() => router.push("/shops")} style={styles.more}>
-          <Text style={styles.moreText}>{t("See all {n} shops", { n: near.length + (kv ? 1 : 0) })} ›</Text>
+          <Text style={styles.moreText}>{t("See all {n} shops", { n: near.length })} ›</Text>
         </Pressable>
       ) : null}
     </View>
   );
 }
 
-/** Home: choose the location first, then "By shop" or "Kadai Veedhi - all products". */
+/** Home: Login / Sign up first, then District & Place, then the shops. */
 export function StartShopping() {
+  const loggedIn = useLoggedIn();
   const loc = useMyLocation();
-  if (loc === undefined) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 20 }} />;
+  if (loggedIn === null || loc === undefined) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 20 }} />;
+  if (!loggedIn) return <LoginWall home />;
   if (!loc) return <LocationForm />;
-  return <ShopModeChoice title />;
+  return <NearbyShops />;
 }
 
 const styles = StyleSheet.create({
@@ -136,6 +143,7 @@ const styles = StyleSheet.create({
   none: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 18, alignItems: "center" },
   noneTitle: { fontWeight: "800", color: COLORS.text, fontSize: 16, textAlign: "center" },
   noneText: { color: COLORS.muted, marginTop: 4, textAlign: "center" },
+  listTitle: { fontSize: 15, fontWeight: "800", color: COLORS.text, marginTop: 4 },
   more: { alignSelf: "center", padding: 8 },
   moreText: { color: COLORS.terracotta, fontWeight: "800" },
 });

@@ -13,6 +13,9 @@ import StorePage from "../../components/store/StorePage";
 import TrustStrip from "../../components/store/TrustStrip";
 import LocationBar from "../../components/store/LocationPicker";
 import { StartShopping } from "../../components/store/NearbyShops";
+import { useLoggedIn } from "../../components/store/LoginGate";
+import { useMyLocation } from "../../lib/location";
+import { useMarketCatalog } from "../../lib/market";
 import Seo from "../../components/store/Seo";
 import { COLORS, SITE_DESCRIPTION, SITE_URL, STORE } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
@@ -29,12 +32,19 @@ export default function HomeScreen() {
   const { isWide } = useStoreLayout();
   const goCategory = (name) => router.push({ pathname: "/products", params: { category: name } });
 
-  const products = useCatalog();
+  const catalogue = useCatalog();
+  // Logged in with a place chosen: the rows show the products of the live shops in that district
+  // (owner's flow 2026-12-23). Visitors still see our catalogue as a showcase (shopping asks to log in).
+  const loggedIn = useLoggedIn();
+  const loc = useMyLocation();
+  const market = useMarketCatalog();
+  const inDistrict = !!(loggedIn && loc && market);
+  const products = inDistrict ? market : catalogue;
   const settings = useStoreSettings();
   const { t } = useLang();
   // built-in categories, plus new ones from Admin -> Master that have products
   const masterCats = useCategories();
-  const homeCats = masterCats.filter((c) => CATEGORIES.includes(c) || products.some((p) => p.category === c.name));
+  const homeCats = masterCats.filter((c) => (!inDistrict && CATEGORIES.includes(c)) || products.some((p) => p.category === c.name));
   const recentIds = useRecentIds();
   const combos = useCombos({ activeOnly: true });
   // Offer cover (same as the Offers page): combo prices need hidden products too.
@@ -153,9 +163,9 @@ export default function HomeScreen() {
       />
       {/* Choose location first, then the shops that deliver there (marketplace) */}
       <View style={[styles.block, { marginTop: 8 }]} nativeID="home-shops">
-        <SectionHeader title={t("🛍️ Start shopping")} subtitle={t("Choose your area, then shop by shop or from Kadai Veedhi")} />
+        <SectionHeader title={t("🛍️ Start shopping")} subtitle={t("Log in, choose your District & Place, then pick a shop or Kadai Veedhi (all shops)")} />
         <View style={{ gap: 10 }}>
-          <LocationBar />
+          {loggedIn ? <LocationBar /> : null}
           <MonthlyListBanner />
           <StartShopping />
           <Pressable nativeID="home-send-list" onPress={() => router.push("/send-list")} style={{ borderWidth: 1, borderColor: COLORS.green, borderRadius: 12, padding: 12, alignItems: "center", backgroundColor: "#fff" }}>
@@ -236,15 +246,17 @@ export default function HomeScreen() {
         </ScrollView>
       </View>
 
-      <View style={styles.block}>
-        <SectionHeader
-          title={t(hasBestsellers ? "Best sellers" : "Popular picks")}
-          subtitle={t("Our customers' everyday favourites")}
-          actionLabel={t("View all")}
-          onAction={() => router.push("/products")}
-        />
-        {isWide ? <ProductGrid products={popular} /> : <ProductRow products={popular} cardWidth={168} />}
-      </View>
+      {popular.length > 0 && (
+        <View style={styles.block}>
+          <SectionHeader
+            title={t(hasBestsellers ? "Best sellers" : "Popular picks")}
+            subtitle={t("Our customers' everyday favourites")}
+            actionLabel={t("View all")}
+            onAction={() => router.push("/products")}
+          />
+          {isWide ? <ProductGrid products={popular} /> : <ProductRow products={popular} cardWidth={168} />}
+        </View>
+      )}
 
       {deals.length > 0 && (
         <View style={styles.block}>

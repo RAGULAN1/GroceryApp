@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { PRICES, SORTS, filterAndSort } from "../../lib/productFilters";
+import { useMyLocation } from "../../lib/location";
 import { useMarketCatalog } from "../../lib/market";
+import { LocationForm } from "./LocationPicker";
 import { useLang } from "../../lib/i18n";
 import { CATEGORIES } from "../../lib/products";
 import { useCategories } from "../../lib/masters";
@@ -28,8 +30,10 @@ export default function ProductBrowser({ category, onCategoryChange, query = "",
   const [onOffer, setOnOffer] = useState(false);
   const ratings = useAllRatings();
   const selected = category || "All";
-  // Kadai Veedhi's products + products of shops near the customer's chosen area (lib/market.js)
-  const products = useMarketCatalog();
+  // Products of the live shops in the customer's chosen district (lib/market.js); null while loading
+  const market = useMarketCatalog();
+  const products = useMemo(() => market || [], [market]);
+  const loc = useMyLocation();
   const { t, catName, lang } = useLang();
   const masterCats = useCategories(); // built-in + new ones from Admin -> Master
 
@@ -156,7 +160,8 @@ export default function ProductBrowser({ category, onCategoryChange, query = "",
   const extraCats = [...new Set(products.map((p) => p.category).filter((c) => c && !CATEGORIES.some((k) => k.name === c)))].map(
     (name) => masterCats.find((k) => k.name === name) || { name, emoji: "🛒" },
   );
-  const allCats = [{ name: "All", emoji: "🛍️" }, ...CATEGORIES, ...extraCats];
+  // only categories the shops have products in (and the one chosen from a link)
+  const allCats = [{ name: "All", emoji: "🛍️" }, ...[...CATEGORIES, ...extraCats].filter((c) => c.name === selected || products.some((p) => p.category === c.name))];
   const typeLabel = typeRow ? (lang === "ta" && typeRow.ta ? typeRow.ta : typeRow.name) : "";
   const heading =
     title ||
@@ -209,6 +214,19 @@ export default function ProductBrowser({ category, onCategoryChange, query = "",
       ))}
     </ScrollView>
   );
+
+  // First the place, then the shops' products
+  if (loc === null) return <LocationForm />;
+  if (market === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 40 }} />;
+  if (market.length === 0) {
+    return (
+      <View style={styles.empty} nativeID="no-district-products">
+        <Text style={styles.emptyEmoji}>🏪</Text>
+        <Text style={[styles.emptyTitle, { textAlign: "center" }]}>{t("No live shops in {district} yet", { district: loc.district })}</Text>
+        <Text style={[styles.emptySub, { textAlign: "center" }]}>{t("Shops may be closed now. Please try later or choose another place.")}</Text>
+      </View>
+    );
+  }
 
   const grid =
     results.length > 0 ? (
