@@ -9,6 +9,8 @@ import StorePage from "../../components/store/StorePage";
 import { COLORS } from "../../constants/store";
 import { brandOf } from "../../lib/brands";
 import { useCatalog } from "../../lib/catalog";
+import { useShopView } from "../../lib/market";
+import { ShopViewWait } from "../../components/store/NearbyShops";
 import { useLang } from "../../lib/i18n";
 import { PRODUCTS_DATA, slugify } from "../../lib/products";
 import { typeInfo } from "../../lib/types";
@@ -25,7 +27,8 @@ export function generateStaticParams() {
 export default function BrandPage() {
   const { slug } = useLocalSearchParams();
   const router = useRouter();
-  const products = useCatalog();
+  // buyers: this brand's products from the live shops in their district (ready-made page: our catalogue)
+  const { products, state } = useShopView(useCatalog());
   const { t, lang, catName } = useLang();
   const [tab, setTab] = useState("All");
   const [sort, setSort] = useState("relevance");
@@ -60,6 +63,14 @@ export default function BrandPage() {
     setSort("relevance");
   };
   const categories = [...new Set(items.map((p) => p.category))];
+
+  if (state === "place" || state === "loading") {
+    return (
+      <StorePage>
+        <ShopViewWait state={state} />
+      </StorePage>
+    );
+  }
 
   if (items.length === 0) {
     return (

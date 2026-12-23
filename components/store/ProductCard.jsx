@@ -68,7 +68,7 @@ export default function ProductCard({ product, width }) {
 
   return (
     <Pressable
-      onPress={() => (product.shopId ? null : router.push(productPath(product)))}
+      onPress={() => (product.shopId && product.via !== "products" ? null : router.push(productPath(product)))}
       style={({ hovered }) => [styles.card, width ? { width } : null, hovered && styles.cardHover]}
     >
       <View style={[styles.imageWrap, { backgroundColor: tint }]}>

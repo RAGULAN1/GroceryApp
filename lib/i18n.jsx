@@ -111,6 +111,8 @@ const TA_MAIN = {
   "Pack size: {unit}": "அளவு: {unit}",
   "Tamil name: {ta}": "தமிழ் பெயர்: {ta}",
   "Category: {category}": "வகை: {category}",
+  "Sold by {shop} · delivered by Kadai Veedhi": "விற்பவர் {shop} · டெலிவரி கடை வீதி",
+  "No live shop in {district} sells this now": "{district} மாவட்டத்தில் இப்போது திறந்திருக்கும் எந்தக் கடையும் இதை விற்கவில்லை",
   "Sold and delivered by {shop}": "{shop} விற்பனை & டெலிவரி",
   "Pay at delivery - cash or UPI": "டெலிவரியின் போது பணம் - ரொக்கம் அல்லது UPI",
   Brand: "பிராண்ட்",

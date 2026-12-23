@@ -9,6 +9,8 @@ import StorePage from "../components/store/StorePage";
 import { COLORS } from "../constants/store";
 import { brandOf } from "../lib/brands";
 import { useCatalog } from "../lib/catalog";
+import { useShopView } from "../lib/market";
+import { ShopViewWait } from "../components/store/NearbyShops";
 import { useLang } from "../lib/i18n";
 
 const LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
@@ -20,7 +22,8 @@ const letterOf = (name) => {
 /** All brands A-Z, with a letter bar (tap a letter to show only those brands). */
 export default function BrandsPage() {
   const router = useRouter();
-  const products = useCatalog();
+  // buyers: brands of the live shops' products in their district (ready-made page: our catalogue)
+  const { products, state } = useShopView(useCatalog());
   const { t, catName } = useLang();
   const [letter, setLetter] = useState("");
   const [search, setSearch] = useState("");
@@ -53,6 +56,14 @@ export default function BrandsPage() {
   const shown = letter ? groups.filter((g) => g.letter === letter) : groups;
   // categories that have at least one brand
   const brandCats = CATEGORIES.filter((c) => products.some((p) => p.category === c.name && brandOf(p)));
+
+  if (state === "place" || state === "loading") {
+    return (
+      <StorePage>
+        <ShopViewWait state={state} />
+      </StorePage>
+    );
+  }
 
   return (
     <StorePage>

@@ -112,6 +112,12 @@ export function NearbyShops({ limit }) {
   );
 }
 
+/** While a shop-only page waits: choose District & Place, or a spinner. */
+export function ShopViewWait({ state }) {
+  if (state === "place") return <LocationForm />;
+  return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 40 }} />;
+}
+
 /** Home: Login / Sign up first, then District & Place, then the shops. */
 export function StartShopping() {
   const loggedIn = useLoggedIn();

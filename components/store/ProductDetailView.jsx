@@ -20,6 +20,7 @@ import { useCart } from "../../lib/CartContext";
 import { discountPercent, formatPrice, parsePrice } from "../../lib/price";
 import { getCategory, productPath, slugify } from "../../lib/products";
 import { useCatalog } from "../../lib/catalog";
+import { useMarketCatalog } from "../../lib/market";
 import { useProductPhoto } from "../../lib/customImages";
 import { deliveryFeeFor, deliveryRuleText, slotsOf, useStoreSettings } from "../../lib/storeSettings";
 import { useLang } from "../../lib/i18n";
@@ -30,7 +31,7 @@ import { addRecent } from "../../lib/recent";
 import { useRatingSummary } from "../../lib/reviews";
 
 /** Product page body, shared by /product/<slug> and the older /product-detail?id=<id>. */
-export default function ProductDetailView({ product }) {
+export default function ProductDetailView({ product, notInDistrict = "" }) {
   const router = useRouter();
   const { isWide } = useStoreLayout();
   const { addToCart, getQty } = useCart();
@@ -40,7 +41,10 @@ export default function ProductDetailView({ product }) {
   const [qty, setQty] = useState(1);
   const [size, setSize] = useState("");
   const [otherWeight, setOtherWeight] = useState("");
-  const products = useCatalog();
+  const catalogue = useCatalog();
+  const market = useMarketCatalog();
+  // a shop's item: "similar" rows come from the shops in the buyer's district too
+  const products = product?.shopId ? market || [] : catalogue;
   const settings = useStoreSettings();
   const slots = slotsOf(settings);
   const fee = deliveryFeeFor(settings, 0);
@@ -58,7 +62,13 @@ export default function ProductDetailView({ product }) {
         <Seo title={product?.hidden ? "Not available" : "Product not found"} noindex />
         <View style={styles.notFound}>
           <Text style={{ fontSize: 48 }}>🔍</Text>
-          <Text style={styles.notFoundTitle}>{product?.hidden ? t("This product is not available right now") : t("Product not found")}</Text>
+          <Text style={styles.notFoundTitle}>
+            {product?.hidden
+              ? t("This product is not available right now")
+              : notInDistrict
+                ? t("No live shop in {district} sells this now", { district: notInDistrict })
+                : t("Product not found")}
+          </Text>
           <Pressable style={styles.primaryBtn} onPress={() => router.replace("/products")}>
             <Text style={styles.primaryText}>{t("Browse products")}</Text>
           </Pressable>
@@ -69,7 +79,7 @@ export default function ProductDetailView({ product }) {
 
   // Pack sizes: the chosen size sets the price shown and the item added to the cart.
   // Loose items: the customer can also type any weight (e.g. 750 g); priced at the same rate per kg / litre.
-  const loose = looseBase(product);
+  const loose = product.shopId ? null : looseBase(product); // shops sell fixed packs
   const typed = customVariant(product, otherWeight);
   const listed = variantsFor(product);
   const variants = typed && !listed.some((v) => v.label === typed.label) ? [...listed, typed] : listed;
@@ -97,11 +107,11 @@ export default function ProductDetailView({ product }) {
         : null,
     product.nameTa ? t("Tamil name: {ta}", { ta: product.nameTa }) : null,
     t("Category: {category}", { category: catName(product.category) }),
-    t("Sold and delivered by {shop}", { shop: settings.shopName }),
+    product.shopId ? t("Sold by {shop} · delivered by Kadai Veedhi", { shop: product.shopName }) : t("Sold and delivered by {shop}", { shop: settings.shopName }),
     t("Pay at delivery - cash or UPI"),
   ].filter(Boolean);
   const details = [
-    [t("Brand"), brand || t("Kadai Veedhi select")],
+    [t("Brand"), brand || (product.shopId ? "-" : t("Kadai Veedhi select"))],
     [t("Product"), product.name],
     product.nameTa ? [t("Tamil name"), product.nameTa] : null,
     [t("Pack size"), variants.length ? variants.map((v) => v.label).join(" / ") : String(product.unit || "").replace(/^per\s+/i, "")],
