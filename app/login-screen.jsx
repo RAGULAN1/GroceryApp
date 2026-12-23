@@ -44,13 +44,13 @@ const PERKS = [
 ];
 
 // Separate links, so different logins can stay logged in side by side in one browser:
-//   /admin-login - the Kadai Veedhi owner only       -> saved as kadai_admin
+//   /admin-login - the owner (Super Admin) and Admins -> saved as kadai_admin
 //   /staff-login - office staff (Admin tabs they're given) -> saved as kadai_admin
 //   /rider-login - delivery riders (the Delivery app) -> saved as kadai_rider
 //   /shop-login  - partner shop owners                 -> saved as kadai_user
 //   /signin, /login-screen - customers (and still everyone, as before)
 const LINKS = { admin: "/admin-login", staff: "/staff-login", rider: "/rider-login", shop: "/shop-login" };
-const WHO = { admin: "the Kadai Veedhi owner", staff: "Kadai Veedhi office staff", rider: "delivery riders", shop: "partner shop owners" };
+const WHO = { admin: "the Kadai Veedhi owner and Admins", staff: "Kadai Veedhi office staff", rider: "delivery riders", shop: "partner shop owners" };
 /** "This page is only for ... Please use kadaiveedhistore.com/<their link>." */
 const wrongLink = (only, theirs) =>
   `This page is only for ${WHO[only]}. Please use kadaiveedhistore.com${theirs ? LINKS[theirs] : "/signin"}${theirs ? "" : " (customers)"}.`;
@@ -114,14 +114,15 @@ export default function LoginScreen({ as: asProp }) {
       const riderOnly = isRiderOnly(staff.perms);
       const isRider = (staff.perms || []).includes("delivery");
       // which page this login belongs to: riders -> /rider-login, others -> /staff-login (staff with both may use either)
-      if (only === "admin" || only === "shop" || (only === "rider" && !isRider) || (only === "staff" && riderOnly)) throw new Error(wrongLink(only, riderOnly ? "rider" : "staff"));
+      const isAdminLevel = staff.level === "admin"; // an Admin (made by the Super Admin) may use /admin-login or /staff-login
+      if ((only === "admin" && !isAdminLevel) || only === "shop" || (only === "rider" && !isRider) || (only === "staff" && riderOnly)) throw new Error(wrongLink(only, riderOnly ? "rider" : "staff"));
       if (!staff.active) throw new Error("Your staff login is turned off. Please contact the shop owner.");
       const staffData = withTokens(
-        { email: auth.email, uid: auth.localId, displayName: staff.name, isAdmin: false, isStaff: true, role: staff.role, perms: staff.perms },
+        { email: auth.email, uid: auth.localId, displayName: staff.name, isAdmin: false, isStaff: true, role: staff.role, perms: staff.perms, level: staff.level },
         auth,
       );
       // Delivery riders get their own saved login (kadai_rider), so it never logs out the Admin login.
-      const asRider = only === "rider" || (!only && riderOnly);
+      const asRider = !isAdminLevel && (only === "rider" || (!only && riderOnly));
       await AsyncStorage.setItem(asRider ? "kadai_rider" : "kadai_admin", JSON.stringify(staffData));
       router.replace(asRider ? "/delivery" : "/admin");
       return "done";

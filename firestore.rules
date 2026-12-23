@@ -13,9 +13,20 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // The shop's admin account. Change the email here if the admin login changes.
-    function isAdmin() {
+    // Super Admin = the owner's account. Change the email here if the owner login changes.
+    function isOwner() {
       return signedIn() && request.auth.token.email == 'kadaiveedhi.admin@gmail.com';
+    }
+    // An Admin made by the Super Admin in Admin -> Staff: staff/<uid> with level 'admin' and active.
+    function isAdminLevel() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.get('level', '') == 'admin'
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
+    }
+    // Owner or Admin: every Admin page. (Only the 🗑 Bin below stays owner-only.)
+    function isAdmin() {
+      return isOwner() || isAdminLevel();
     }
 
     // Worker / office staff created by the owner in Admin -> Staff.
@@ -149,10 +160,14 @@ service cloud.firestore {
       allow delete: if isAdmin() || staffCan('customers', 'delete');
     }
 
-    // Staff records: only the owner creates/changes them; each staff member can read their own.
+    // Staff records: the owner and Admins create/change them; each staff member can read their own.
+    // Only the owner (Super Admin) can make, change or remove an Admin (level 'admin').
     match /staff/{staffId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == staffId);
-      allow write: if isAdmin();
+      allow create: if isOwner() || (isAdminLevel() && request.resource.data.get('level', '') != 'admin');
+      allow update: if isOwner()
+                    || (isAdminLevel() && resource.data.get('level', '') != 'admin' && request.resource.data.get('level', '') != 'admin');
+      allow delete: if isOwner() || (isAdminLevel() && resource.data.get('level', '') != 'admin');
     }
 
     // Products added by the admin: anyone can browse, only the admin can change.
@@ -194,10 +209,10 @@ service cloud.firestore {
     }
 
     // 🗑 Bin: "Remove" copies the thing here, then deletes it (that delete is checked by its own rule).
-    // Anyone who may remove things (owner, active staff, a partner shop) adds; only the owner sees,
-    // restores or deletes for good.
+    // Anyone who may remove things (owner, Admins, active staff, a partner shop) adds; only the owner
+    // (Super Admin) sees, restores or deletes for good.
     match /bin/{itemId} {
-      allow read, update, delete: if isAdmin();
+      allow read, update, delete: if isOwner();
       allow create: if signedIn()
                     && request.resource.data.byUid == request.auth.uid
                     && request.resource.data.keys().hasOnly(['kind', 'label', 'docs', 'by', 'byUid', 'at'])
