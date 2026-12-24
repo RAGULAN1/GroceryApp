@@ -26,6 +26,7 @@ import ComboManager from "../components/admin/ComboManager";
 import StaffManager from "../components/admin/StaffManager";
 import RolesPanel from "../components/admin/RolesPanel";
 import GstPanel from "../components/admin/GstPanel";
+import SupplierPanel from "../components/admin/SupplierPanel";
 import BinPanel from "../components/admin/BinPanel";
 import { moveToBin } from "../lib/bin";
 import ShopsManager, { ShopSalesReport } from "../components/admin/ShopsManager";
@@ -722,6 +723,8 @@ export default function AdminScreen() {
   const access = accessOf(adminInfo);
   const canEdit = access.edit;
   const canDelete = access.del;
+  // Master -> Suppliers: owner everything; staff with Products + 'edit' add / change (rules: staffCan('products','edit'))
+  const supEdit = isOwner || (canEdit && (adminInfo?.perms || []).includes("products"));
   const allTabs = [
     { key: "dashboard", emoji: "📊", label: "Dashboard" },
     { key: "orders", emoji: "📦", label: "Orders" },
@@ -740,6 +743,7 @@ export default function AdminScreen() {
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
     { key: "riders", emoji: "🛵", label: "Riders", ownerOnly: true },
     { key: "gst", emoji: "🧾", label: "GST rates", ownerOnly: true },
+    { key: "suppliers", emoji: "📇", label: "Suppliers", perm: "products" },
     { key: "roles", emoji: "🔑", label: "User roles", ownerOnly: true },
     { key: "bin", emoji: "🗑", label: "Bin", ownerOnly: true, superOnly: true },
     { key: "shopsales", emoji: "📈", label: "Sales by shop", ownerOnly: true },
@@ -767,7 +771,7 @@ export default function AdminScreen() {
     const dRevenue = dOrders.reduce((sum, o) => sum + (parseInt(o.fields?.total?.integerValue) || 0), 0);
     return (
     <ScrollView showsVerticalScrollIndicator={false}>
-      <LowStockPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} />
+      <LowStockPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} canAddSupplier={supEdit} />
       <ExpiryPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} />
       <MonthTopSellers orders={orders} products={allProducts} onMore={canSee("report") ? () => { setMenuKey("report"); setActiveTab("report"); } : null} />
       <Text style={styles.sectionTitle}>📊 Overview</Text>
@@ -2099,6 +2103,7 @@ export default function AdminScreen() {
         { key: "master-brand", tab: "master", label: "Brands", icon: "star-outline" },
         { key: "master-size", tab: "master", label: "Quantities", icon: "scale-outline" },
         { key: "master-gst", tab: "gst", label: "GST rates", icon: "receipt-outline" },
+        { key: "master-supplier", tab: "suppliers", label: "Suppliers", icon: "call-outline" },
         { key: "master-role", tab: "roles", label: "User roles", icon: "key-outline" },
       ],
     },
@@ -2245,6 +2250,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "gst" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <GstPanel />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "suppliers" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <SupplierPanel canAdd={supEdit} canEdit={supEdit} canRemove={isOwner} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "roles" && (

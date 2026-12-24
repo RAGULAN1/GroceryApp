@@ -33,6 +33,7 @@ import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { formatPrice, parsePrice } from "../lib/price";
 import DistributorOrder from "../components/admin/DistributorOrder";
+import SupplierPanel from "../components/admin/SupplierPanel";
 import MasterPanel, { withTa } from "../components/admin/MasterPanel";
 import { cleanDate, daysLeft, expiringSoon, EXPIRY_WARN_DAYS } from "../lib/expiry";
 import { loadMasters, useCategories } from "../lib/masters";
@@ -107,10 +108,11 @@ export function SellerScreen({ viewShopId = "" }) {
   }, [loggedIn, viewShopId]);
 
   // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
-  const pageOf = (k) => (k === "shop" ? "settings" : k);
+  // "suppliers" (the shop's own distributors) comes with the My products tick
+  const pageOf = (k) => (k === "shop" ? "settings" : k === "suppliers" ? "products" : k);
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
   // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
-  const allowedTabs = ["orders", "billing", "stock", "sales", "stockreport", "products", "master", "shop", "team"].filter((k) =>
+  const allowedTabs = ["orders", "billing", "stock", "sales", "stockreport", "products", "suppliers", "master", "shop", "team"].filter((k) =>
     k === "team" ? !!shop && !shop.team : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
@@ -177,6 +179,9 @@ export function SellerScreen({ viewShopId = "" }) {
         {curTab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
         {curTab === "stockreport" && <StockReport shop={shop} orders={feed.orders} />}
         {curTab === "products" && <ProductsTab shop={shop} can={(k) => shopCan(shop, `products:${k}`)} />}
+        {curTab === "suppliers" && (
+          <SupplierPanel shopMode shopId={shop.id} canAdd={shopCan(shop, "products:edit")} canEdit={shopCan(shop, "products:edit")} canRemove={shopCan(shop, "products:remove")} />
+        )}
         {curTab === "master" && (
           <MasterPanel shopMode kinds={["category", "type", "brand", "size"]} canAdd={shopCan(shop, "master:add")} canEdit={shopCan(shop, "master:edit")} canRemove={shopCan(shop, "master:remove")} />
         )}
@@ -220,6 +225,7 @@ export function SellerScreen({ viewShopId = "" }) {
       ],
     },
     { key: "products", label: t("My products"), icon: "bag-handle-outline" },
+    { key: "suppliers", label: t("Suppliers"), icon: "call-outline" },
     { key: "master", label: t("Master"), icon: "albums-outline" },
     {
       key: "g-settings",
@@ -233,7 +239,7 @@ export function SellerScreen({ viewShopId = "" }) {
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "stockreport", "shop", "team"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "master"].includes(m.key) || allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "stockreport", "shop", "team"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
@@ -696,6 +702,8 @@ function ProductsTab({ shop, can = () => true }) {
                 <DistributorOrder
                   shopName={shop.shopName || ""}
                   storageKey={`kv_distributor_phone_${shop.id}`}
+                  shopId={shop.id}
+                  canAddSupplier={can("edit")}
                   items={lowItems.map((x) => ({ id: x.id, name: x.name, unit: x.unit, stock: stockOf(x), qty: 10 }))}
                 />
               ) : (

@@ -13,7 +13,7 @@ export const lowLevelOf = (p) => (Number(p.lowStockAt) > 0 ? Number(p.lowStockAt
 export const lowStockList = (products) => products.filter((p) => !p.hidden && !p.deleted && p.adminPath && (p.stock ?? 100) <= lowLevelOf(p)).sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0));
 
 /** Admin -> 📊 Dashboard -> ⚠️ Low stock (PLAN.md): items at or below the level you set per item. */
-export default function LowStockPanel({ products, onSaved, canEdit }) {
+export default function LowStockPanel({ products, onSaved, canEdit, canAddSupplier }) {
   const low = lowStockList(products);
   const [levels, setLevels] = useState({});
   const [open, setOpen] = useState(false);
@@ -68,6 +68,7 @@ export default function LowStockPanel({ products, onSaved, canEdit }) {
       {open ? (
         <DistributorOrder
           shopName="Kadai Veedhi"
+          canAddSupplier={canAddSupplier}
           items={low.map((p) => ({ id: p.id, name: p.name, unit: p.unit, stock: p.stock ?? 0, qty: Math.max(lowLevelOf(p) * 2 - (p.stock ?? 0), lowLevelOf(p)) }))}
         />
       ) : null}

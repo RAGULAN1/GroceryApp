@@ -5,6 +5,7 @@ import { deleteForever, fetchBin, restoreFromBin } from "../../lib/bin";
 import { KINDS, deleteMaster, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
 import { BUILTIN_COMBOS, fetchComboDocs, refreshCombos } from "../../lib/combos";
 import { BASE_URL, FIREBASE_API_KEY, authFetch } from "../../lib/session";
+import { deleteSupplier, loadSuppliers, setSupplierActive } from "../../lib/suppliers";
 
 const GREEN = "#1A2E1A";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
@@ -33,7 +34,7 @@ export default function BinPanel({ removedProducts = [], onRestoreProduct, onFor
   const load = useCallback(async () => {
     try {
       setError("");
-      const [bin, masters, combos] = await Promise.all([fetchBin(), loadMasters().catch(() => []), fetchComboDocs(true).catch(() => [])]);
+      const [bin, masters, combos, suppliers] = await Promise.all([fetchBin(), loadMasters().catch(() => []), fetchComboDocs(true).catch(() => []), loadSuppliers().catch(() => [])]);
       const list = bin.map((b) => ({ ...b, key: `bin-${b.id}`, source: "bin" }));
       masters
         .filter((m) => !m.active && !m.gone)
@@ -43,6 +44,7 @@ export default function BinPanel({ removedProducts = [], onRestoreProduct, onFor
       combos
         .filter((c) => c.deleted && !c.gone && BUILTIN_COMBOS.some((b) => b.id === c.baseId))
         .forEach((c) => list.push({ key: `c-${c.docId}`, source: "combo", path: c.path, kind: "Combo", label: BUILTIN_COMBOS.find((b) => b.id === c.baseId)?.name || c.name, by: "", at: "" }));
+      suppliers.filter((s) => !s.active).forEach((s) => list.push({ key: `s-${s.id}`, source: "supplier", id: s.id, kind: "Supplier", label: `${s.name} · ${s.phone}`, by: "", at: "" }));
       setItems(list);
     } catch (e) {
       setError(e.message);
@@ -82,7 +84,8 @@ export default function BinPanel({ removedProducts = [], onRestoreProduct, onFor
       } else if (x.source === "combo") {
         await patch(x.path.split("/documents/")[1], { deleted: { booleanValue: false } });
         refreshCombos();
-      } else await onRestoreProduct?.(x.product);
+      } else if (x.source === "supplier") await setSupplierActive("", x.id, true);
+      else await onRestoreProduct?.(x.product);
     });
 
   const forget = (x) =>
@@ -99,6 +102,7 @@ export default function BinPanel({ removedProducts = [], onRestoreProduct, onFor
               if (x.master.kind === "role") await saveMaster({ id: x.id, gone: true });
               else await deleteMaster(x.id);
             } else if (x.source === "combo") await patch(x.path.split("/documents/")[1], { gone: { booleanValue: true } });
+            else if (x.source === "supplier") await deleteSupplier(x.id);
             else await onForgetProduct?.(x.product);
           }),
       },

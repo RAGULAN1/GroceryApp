@@ -231,6 +231,28 @@ service cloud.firestore {
       allow delete: if isAdmin() || (staffCan('products', 'delete') && !(resource.data.kind in ['role', 'gst']));
     }
 
+    // Supplier master (Admin -> Master -> Suppliers). PRIVATE - never in "masters".
+    // { name 1-60, phone 10-digit mobile, items note, gstin, active, createdAt, updatedAt }
+    function supplierOk() {
+      return request.resource.data.keys().hasOnly(['name', 'phone', 'items', 'gstin', 'active', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.trim().size() > 0 && request.resource.data.name.size() <= 60
+        && request.resource.data.phone is string && request.resource.data.phone.matches('^[6-9][0-9]{9}$')
+        && request.resource.data.get('items', '') is string && request.resource.data.get('items', '').size() <= 200
+        && request.resource.data.get('gstin', '') is string && request.resource.data.get('gstin', '').size() <= 15
+        && request.resource.data.active is bool;
+    }
+    // Kadai Veedhi's suppliers: the owner does everything; staff with Products 'edit' add and change
+    // (not remove / restore); staff who can open Products or Dashboard (Low stock) read. Nobody else.
+    match /suppliers/{supplierId} {
+      allow read: if isAdmin() || isStaff('products') || isStaff('dashboard');
+      allow create: if supplierOk()
+                    && (isAdmin() || (staffCan('products', 'edit') && request.resource.data.active == true));
+      allow update: if supplierOk()
+                    && (isAdmin() || (staffCan('products', 'edit') && request.resource.data.active == resource.data.active));
+      allow delete: if isAdmin();
+    }
+
     // 🗑 Bin: "Remove" copies the thing here, then deletes it (that delete is checked by its own rule).
     // Anyone who may remove things (owner, Admins, active staff, a partner shop) adds; only the owner
     // (Super Admin) sees, restores or deletes for good.
@@ -373,6 +395,21 @@ service cloud.firestore {
                                   || (isApprovedOwner() && shopUserAct(shopId, 'products', 'edit')))
                               && request.resource.data.data is string
                               && request.resource.data.data.size() < 950000;
+      }
+
+      // The shop's own suppliers - private: only this approved shop (and its team with the Products tick)
+      // and the Super Admin. Products 'edit' adds / changes; 'remove' hides / restores. Never deleted by the shop.
+      match /suppliers/{supplierId} {
+        allow read: if isAdmin() || (isApprovedOwner() && shopUserCan(shopId, 'products'));
+        allow create: if supplierOk() && request.resource.data.active == true
+                      && (isAdmin() || (isApprovedOwner() && shopUserAct(shopId, 'products', 'edit')));
+        allow update: if supplierOk()
+                      && (isAdmin()
+                          || (isApprovedOwner() && shopUserAct(shopId, 'products', 'edit')
+                              && request.resource.data.active == resource.data.active)
+                          || (isApprovedOwner() && shopUserAct(shopId, 'products', 'remove')
+                              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'updatedAt'])));
+        allow delete: if isAdmin();
       }
 
       // A partner shop's products. Anyone can see them; only that approved shop (or the admin) changes them.
