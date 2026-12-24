@@ -72,7 +72,7 @@ export default function RolePicker({ type, role, perms, onChange, idPrefix = "rp
   const roles = useRoles(type);
   return (
     <View nativeID={`${idPrefix}-roles`}>
-      <Text style={styles.title}>🔑 Role</Text>
+      <Text style={styles.title}>{type === "shop" ? "📦 Plan" : "🔑 Role"}</Text>
       <View style={styles.chips}>
         {roles.map((r) => (
           <Pressable key={r.id} nativeID={`${idPrefix}-role-${r.id}`} onPress={() => onChange({ role: r.name, perms: [...r.perms] })} style={[styles.chip, role === r.name && styles.chipOn]}>
@@ -81,7 +81,7 @@ export default function RolePicker({ type, role, perms, onChange, idPrefix = "rp
         ))}
       </View>
       <PermList type={type} perms={perms} idPrefix={idPrefix} onChange={(next) => onChange({ role, perms: next })} />
-      <Text style={[styles.muted, { marginTop: 6 }]}>Change roles in Master → User roles. Ticks here are just for this {type === "shop" ? "shop" : "rider"}.</Text>
+      <Text style={[styles.muted, { marginTop: 6 }]}>{type === "shop" ? "Change plans in Master → User roles → Shop plans. Ticks here are just for this shop." : "Change roles in Master → User roles. Ticks here are just for this rider."}</Text>
     </View>
   );
 }

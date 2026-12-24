@@ -9,13 +9,15 @@ import { BUYER_ROLE, SHOP_PAGES, ACTS, ROLE_TYPES, loadAllRoles, roleId, roleOf,
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
 const TABS = [
-  { key: "shop", emoji: "🏪", label: "Shop" },
+  { key: "shop", emoji: "🏪", label: "Shop plans" },
   { key: "buyer", emoji: "🛒", label: "Buyer" },
   { key: "rider", emoji: "🛵", label: "Delivery rider" },
   { key: "staff", emoji: "🧑‍💼", label: "Staff" },
 ];
 const NOUN = { shop: "shops", rider: "riders", staff: "staff" };
-const EXAMPLE = { shop: "e.g. Small shop", rider: "e.g. Bike rider", staff: "e.g. Billing staff" };
+// shops get a "plan" (Trial, Basic, Gold, Prime); riders and staff get a "role"
+const WORD = { shop: "plan", rider: "role", staff: "role" };
+const EXAMPLE = { shop: "e.g. Gold", rider: "e.g. Bike rider", staff: "e.g. Billing staff" };
 const WHERE = { shop: "Users → Shops → ⋮ → Edit", rider: "Users → Delivery riders", staff: "Users → Staff" };
 
 /**
@@ -56,9 +58,9 @@ export default function RolesPanel() {
   const save = async () => {
     const e = editing;
     const name = e.name.trim();
-    if (!name) return showAlert("Name needed", `Type the role name, ${EXAMPLE[type]}.`);
+    if (!name) return showAlert("Name needed", `Type the ${WORD[type]} name, ${EXAMPLE[type]}.`);
     if (!e.perms.some((k) => def.pages.some((p) => p.key === k))) return showAlert("Choose access", "Tick at least one box.");
-    if ((roles?.[type] || []).some((r) => r.id !== e.id && r.name.trim().toLowerCase() === name.toLowerCase())) return showAlert("Already there", `A role named "${name}" is already in the list.`);
+    if ((roles?.[type] || []).some((r) => r.id !== e.id && r.name.trim().toLowerCase() === name.toLowerCase())) return showAlert("Already there", `A ${WORD[type]} named "${name}" is already in the list.`);
     const n = e.id ? countOf(e.oldName || name) : 0;
     const go = async () => {
       setBusy("save");
@@ -66,19 +68,20 @@ export default function RolesPanel() {
         const updated = await saveRole(type, { ...e, id: e.id || roleId(type, name) }, { oldName: e.oldName || "" });
         setEditing(null);
         await load();
-        showAlert("Saved ✅", updated ? `Role saved. ${updated} ${NOUN[type]} with this role got the new access.` : "Role saved.");
+        const W = WORD[type].replace(/^./, (c) => c.toUpperCase());
+        showAlert("Saved ✅", updated ? `${W} saved. ${updated} ${NOUN[type]} with this ${WORD[type]} got the new access.` : `${W} saved.`);
       } catch (err) {
         showAlert("Could not save", err.message);
       } finally {
         setBusy("");
       }
     };
-    if (n) showAlert(`Update ${NOUN[type]}?`, `${n} ${NOUN[type]} have the role "${e.oldName || name}". They will get this new access.`, [{ text: "Cancel", style: "cancel" }, { text: "Save", onPress: go }]);
+    if (n) showAlert(`Update ${NOUN[type]}?`, `${n} ${NOUN[type]} have the ${WORD[type]} "${e.oldName || name}". They will get this new access.`, [{ text: "Cancel", style: "cancel" }, { text: "Save", onPress: go }]);
     else go();
   };
 
   const remove = (r) =>
-    showAlert("Remove role?", `"${r.name}" goes to the 🗑 Bin. ${NOUN[type].replace(/^./, (c) => c.toUpperCase())} who already have it keep their ticks.`, [
+    showAlert(`Remove ${WORD[type]}?`, `"${r.name}" goes to the 🗑 Bin. ${NOUN[type].replace(/^./, (c) => c.toUpperCase())} who already have it keep their ticks.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -152,8 +155,8 @@ export default function RolesPanel() {
 
           {editing ? (
             <View nativeID="role-form" style={styles.card}>
-              <Text style={styles.cardTitle}>{editing.id ? `Edit role: ${editing.oldName}` : `➕ New ${def.label.toLowerCase()} role`}</Text>
-              <Text style={styles.label}>Role name</Text>
+              <Text style={styles.cardTitle}>{editing.id ? `Edit ${WORD[type]}: ${editing.oldName}` : type === "shop" ? "➕ New shop plan" : `➕ New ${def.label.toLowerCase()} role`}</Text>
+              <Text style={styles.label}>{type === "shop" ? "Plan name" : "Role name"}</Text>
               <TextInput nativeID="role-name" style={styles.input} value={editing.name} onChangeText={(v) => setEditing((e) => ({ ...e, name: v }))} placeholder={EXAMPLE[type]} placeholderTextColor="#aaa" />
               <PermList type={type} perms={editing.perms} onChange={(perms) => setEditing((e) => ({ ...e, perms }))} />
               <Text style={[styles.muted, { marginTop: 8 }]}>
@@ -164,13 +167,13 @@ export default function RolesPanel() {
                   <Text style={styles.cancelText}>Cancel</Text>
                 </Pressable>
                 <Pressable nativeID="role-save" onPress={save} disabled={busy === "save"} style={styles.saveBtn}>
-                  {busy === "save" ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save role</Text>}
+                  {busy === "save" ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save {WORD[type]}</Text>}
                 </Pressable>
               </View>
             </View>
           ) : (
             <Pressable nativeID="role-add" onPress={() => setEditing({ id: "", name: "", oldName: "", perms: [def.pages[0].key], saved: false })} style={[styles.createBtn, { marginTop: 12 }]}>
-              <Text style={styles.createText}>➕ Add new {def.label.toLowerCase()} role</Text>
+              <Text style={styles.createText}>{type === "shop" ? "➕ Add new shop plan" : `➕ Add new ${def.label.toLowerCase()} role`}</Text>
             </Pressable>
           )}
 
@@ -231,7 +234,7 @@ export default function RolesPanel() {
               <Text style={[styles.muted, { marginTop: 8 }]}>Only the owner can delete them for good (Admin → Bin).</Text>
             </View>
           ) : null}
-          <Text style={[styles.muted, { marginTop: 10 }]}>Give these roles in {WHERE[type]}.</Text>
+          <Text style={[styles.muted, { marginTop: 10 }]}>Give these {WORD[type]}s in {WHERE[type]}.{type === "shop" ? " Shops you already have keep their own ticks until you give them a plan." : ""}</Text>
         </View>
       )}
     </View>

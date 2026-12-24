@@ -131,7 +131,7 @@ export function SellerScreen() {
           </Pressable>
         </View>
         <OpenCloseBar shop={shop} onSaved={setShop} />
-        {!curTab ? <Text style={styles.muted}>{t("Your shop role does not allow this page. Please contact Kadai Veedhi.")}</Text> : null}
+        {!curTab ? <Text style={styles.muted}>{t("Your shop plan does not include this page. Please contact Kadai Veedhi.")}</Text> : null}
         {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "orders:edit")} />}
         {curTab === "billing" && <BillingTab shop={shop} />}
         {curTab === "stock" && <StockInTab shop={shop} />}
