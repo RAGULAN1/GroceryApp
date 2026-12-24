@@ -357,7 +357,12 @@ service cloud.firestore {
           && (request.auth.uid == shopId || isTeamOf(shopId))
           && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved';
       }
+      // The Super Admin (owner) may also read / make / cancel bills when opening the shop's screen (/admin-shop).
       match /bills/{billId} {
+        allow read, create: if isOwner();
+        allow update: if isOwner()
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidedAt'])
+                      && request.resource.data.status == 'void';
         allow read: if isApprovedOwner() && (shopUserCan(shopId, 'billing') || shopUserCan(shopId, 'sales'));
         allow create: if isApprovedOwner() && shopUserAct(shopId, 'billing', 'add');
         allow update: if isApprovedOwner() && shopUserAct(shopId, 'billing', 'edit')
@@ -366,7 +371,7 @@ service cloud.firestore {
       }
       // Bill number counter (shops/<shopId>/meta/counter)
       match /meta/{docId} {
-        allow read, write: if isApprovedOwner() && (request.auth.uid == shopId || shopUserCan(shopId, 'billing'));
+        allow read, write: if isOwner() || (isApprovedOwner() && (request.auth.uid == shopId || shopUserCan(shopId, 'billing')));
       }
 
       // A partner shop's own product photos ({ data: "data:image/jpeg;base64,..." }), same owners as products.

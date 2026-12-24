@@ -1,3 +1,4 @@
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
@@ -15,7 +16,9 @@ const ACCENT = "#C4622D";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 
 /** Admin -> 👥 Users -> 🏪 Shops (owner only): add partner shops (creates their seller login), plan payment, block / unblock, sales. */
-export default function ShopsManager({ orders = [] }) {
+/** superAdmin: the owner - may open any shop's full screen (/admin-shop?id=...). */
+export default function ShopsManager({ orders = [], superAdmin = false }) {
+  const router = useRouter();
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [show, setShow] = useState("all");
@@ -295,6 +298,7 @@ export default function ShopsManager({ orders = [] }) {
             ["pay", "💰 Make payment", () => pay(menuFor)],
             ["report", "📈 Reports", () => openShop(menuFor, "report")],
             ["full", "📄 Full details", () => openShop(menuFor)],
+            ...(superAdmin ? [["screen", "🏪 Open shop screen (all pages)", () => { setMenuFor(null); router.push(`/admin-shop?id=${encodeURIComponent(menuFor.id)}`); }]] : []),
           ].map(([k, label, fn]) => (
             <Pressable key={k} nativeID={`shop-act-${k}`} onPress={fn} style={({ hovered }) => [styles.sheetItem, hovered && { backgroundColor: "#F3F7F0" }]}>
               <Text style={[styles.sheetText, k === "live" && menuFor.status === "approved" && { color: "#B3261E" }]}>{label}</Text>

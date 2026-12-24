@@ -45,6 +45,7 @@ import {
   deleteListing,
   fetchListings,
   fetchMyShop,
+  openShopAs,
   fetchShopOrders,
   saveListing,
   saveListingPhoto,
@@ -59,16 +60,36 @@ import {
   updateShopOrder,
 } from "../lib/shops";
 
+/** The Super Admin (Kadai Veedhi owner) is logged in on this browser (kadai_admin, not staff). */
+function useSuperAdmin(on) {
+  const [ok, setOk] = useState(null);
+  useEffect(() => {
+    if (!on) return;
+    AsyncStorage.getItem("kadai_admin")
+      .then((raw) => {
+        const a = JSON.parse(raw || "null");
+        setOk(!!a && a.isAdmin === true && !a.isStaff && a.email === "kadaiveedhi.admin@gmail.com");
+      })
+      .catch(() => setOk(false));
+  }, [on]);
+  return ok;
+}
+
 /** Old address /seller -> the Shop app /shop. */
 export default function SellerRedirect() {
   return <Redirect href="/shop" />;
 }
 
-/** The Shop app (kadaiveedhistore.com/shop): an approved partner shop's orders, billing, products, settings - with a side menu. */
-export function SellerScreen() {
+/**
+ * The Shop app (kadaiveedhistore.com/shop): an approved partner shop's orders, billing, products, settings - with a side menu.
+ * viewShopId: the Super Admin opens this shop's screen (/admin-shop?id=...) with every page, using the Admin login.
+ */
+export function SellerScreen({ viewShopId = "" }) {
   const router = useRouter();
   const { t } = useLang();
-  const loggedIn = useLoggedIn();
+  const customerLoggedIn = useLoggedIn();
+  const superOk = useSuperAdmin(!!viewShopId);
+  const loggedIn = viewShopId ? superOk : customerLoggedIn;
   const [shop, setShop] = useState(undefined);
   const [tab, setTab] = useState("orders");
   const [error, setError] = useState("");
@@ -77,13 +98,13 @@ export function SellerScreen() {
 
   useEffect(() => {
     if (!loggedIn) return;
-    fetchMyShop()
+    (viewShopId ? openShopAs(viewShopId) : fetchMyShop())
       .then(setShop)
       .catch((e) => {
         setError(e.message);
         setShop(null);
       });
-  }, [loggedIn]);
+  }, [loggedIn, viewShopId]);
 
   // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
   const pageOf = (k) => (k === "shop" ? "settings" : k);
@@ -96,6 +117,12 @@ export function SellerScreen() {
 
   let body;
   if (loggedIn === null || (loggedIn && shop === undefined)) body = <ActivityIndicator color={COLORS.green} style={{ marginVertical: 40 }} />;
+  else if (!loggedIn && viewShopId)
+    body = (
+      <Box title="Super Admin only" text="Log in as the Kadai Veedhi owner to open a shop's screen.">
+        <Btn solid label="Admin login" nativeID="super-login" onPress={() => router.push("/admin-login")} />
+      </Box>
+    );
   else if (!loggedIn)
     body = (
       <Box title="Seller login" text="Log in with the mobile number and password Kadai Veedhi gave you.">
@@ -109,14 +136,14 @@ export function SellerScreen() {
         <Btn label="🛒 Go shopping" onPress={() => router.push("/")} />
       </Box>
     );
-  else if (shop.status !== "approved") {
+  else if (shop.status !== "approved" && !shop.superView) {
     const st = SHOP_STATUS[shop.status] || SHOP_STATUS.pending;
     body = (
       <Box title={shop.shopName} text={`${st.emoji} ${t(st.label)}.${shop.adminNote ? ` ${shop.adminNote}` : ""} ${t("Please contact Kadai Veedhi.")}`}>
         <Btn label="Contact Kadai Veedhi" onPress={() => router.push("/contact")} />
       </Box>
     );
-  } else if (shop.mustChangePassword === true && !shop.team) {
+  } else if (shop.mustChangePassword === true && !shop.team && !shop.superView) {
     body = <SetPassword shop={shop} onDone={setShop} />;
   } else
     body = (
@@ -127,6 +154,11 @@ export function SellerScreen() {
             <Text style={styles.headTitle}>{shop.shopName}</Text>
             <Text style={styles.headSmall}>📍 {[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
             <MyRating shopId={shop.id} />
+            {shop.superView ? (
+              <Text style={styles.headSmall} nativeID="super-view">
+                👑 Super Admin view - every page, changes are saved for this shop
+              </Text>
+            ) : null}
             {shop.team ? (
               <Text style={styles.headSmall} nativeID="team-me">
                 👤 {shop.team.name} · {t(shop.team.role || "Team")}
@@ -165,7 +197,7 @@ export function SellerScreen() {
         },
       },
     ]);
-  const ready = shop && shop.status === "approved" && (shop.mustChangePassword !== true || !!shop.team);
+  const ready = shop && (shop.status === "approved" || shop.superView) && (shop.mustChangePassword !== true || !!shop.team || shop.superView);
   // side menu (groups open like a dropdown)
   const MENU = [
     { key: "orders", label: t("Orders"), icon: "receipt-outline", badge: newCount || null },
@@ -197,7 +229,7 @@ export function SellerScreen() {
         { key: "shop", label: t("Shop settings"), icon: "storefront-outline" },
         { key: "team", label: t("My team"), icon: "people-outline" },
         { key: "as-customer", label: t("Shop as customer"), icon: "cart-outline" },
-        { key: "logout", label: t("Logout"), icon: "log-out-outline" },
+        shop?.superView ? { key: "back-admin", label: "Back to Admin", icon: "arrow-back-outline" } : { key: "logout", label: t("Logout"), icon: "log-out-outline" },
       ],
     },
   ];
@@ -205,6 +237,7 @@ export function SellerScreen() {
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
+    if (item.key === "back-admin") return router.push("/admin");
     setTab(item.key);
   };
   return (
@@ -355,6 +388,7 @@ function OpenCloseBar({ shop, onSaved }) {
   }, []);
 
   const turnOnAlerts = async () => {
+    if (shop.superView) return; // the Super Admin's phone must not get this shop's order alerts
     try {
       await enableAlerts(); // unlocks the ring sound for when the app is open
       await enablePush("shop");
@@ -402,7 +436,7 @@ function OpenCloseBar({ shop, onSaved }) {
             ? t("Taking orders until {time} - it closes by itself, or tap Close shop.", { time: new Date(Number(shop.openUntilMs) || openUntilFor(shop.closeAt)).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) })
             : t("Tap Open shop to start taking orders today. It closes by itself at {time}.", { time: timeLabel(shop.closeAt) })}
         </Text>
-        {open ? (
+        {open && !shop.superView ? (
           <Text style={styles.openText}>
             {pushOn ? `🔔 ${t("New-order notifications are ON on this phone - even when the app is closed.")}` : `🔕 ${t("Notifications are not on for this phone.")}`}
           </Text>
@@ -412,7 +446,7 @@ function OpenCloseBar({ shop, onSaved }) {
       <View style={{ gap: 8 }}>
         {open ? (
           <>
-            {!pushOn ? <Btn solid nativeID="alerts-on" label="🔔 Turn on notifications" onPress={turnOnAlerts} /> : <Btn nativeID="alerts-test" label="🔊 Test sound" onPress={ring} />}
+            {shop.superView ? null : !pushOn ? <Btn solid nativeID="alerts-on" label="🔔 Turn on notifications" onPress={turnOnAlerts} /> : <Btn nativeID="alerts-test" label="🔊 Test sound" onPress={ring} />}
             <Btn danger busy={busy} nativeID="close-shop" label="🔴 Close shop" onPress={closeShop} />
           </>
         ) : (

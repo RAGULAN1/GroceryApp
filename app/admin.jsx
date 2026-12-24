@@ -2222,7 +2222,7 @@ export default function AdminScreen() {
           )}
           {canSee(activeTab) && activeTab === "shops" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <ShopsManager orders={orders} />
+              <ShopsManager orders={orders} superAdmin={isOwner} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "master" && (
