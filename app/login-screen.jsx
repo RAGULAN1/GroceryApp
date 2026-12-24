@@ -31,6 +31,7 @@ import { cleanMobile, googleSignIn } from "../lib/phoneAuth";
 import { withTokens } from "../lib/session";
 import { fetchMyStaffRecord, isRiderOnly } from "../lib/staff";
 import { shopOfLogin } from "../lib/sellerAccounts";
+import { fetchMyMember } from "../lib/shopTeam";
 import BackButton from "../components/store/BackButton";
 
 // Only decides which screen to open after login. Real admin access is enforced by
@@ -50,7 +51,7 @@ const PERKS = [
 //   /shop-login  - partner shop owners                 -> saved as kadai_user
 //   /signin, /login-screen - customers (and still everyone, as before)
 const LINKS = { admin: "/admin-login", staff: "/staff-login", rider: "/rider-login", shop: "/shop-login" };
-const WHO = { admin: "the Kadai Veedhi owner and Admins", staff: "Kadai Veedhi office staff", rider: "delivery riders", shop: "partner shop owners" };
+const WHO = { admin: "the Kadai Veedhi owner and Admins", staff: "Kadai Veedhi office staff", rider: "delivery riders", shop: "partner shop owners and their team" };
 /** "This page is only for ... Please use kadaiveedhistore.com/<their link>." */
 const wrongLink = (only, theirs) =>
   `This page is only for ${WHO[only]}. Please use kadaiveedhistore.com${theirs ? LINKS[theirs] : "/signin"}${theirs ? "" : " (customers)"}.`;
@@ -127,6 +128,14 @@ export default function LoginScreen({ as: asProp }) {
       router.replace(asRider ? "/delivery" : "/admin");
       return "done";
     }
+    // A shop's team member (Manager / Billing, added by the shop owner in Shop -> My team) -> that shop's screen
+    const member = await fetchMyMember(auth.localId, auth.idToken).catch(() => null);
+    if (member?.shopId) {
+      if (only && only !== "shop") throw new Error(wrongLink(only, "shop"));
+      if (!member.active) throw new Error("Your login is turned off. Please contact your shop owner. உங்கள் உள்நுழைவு நிறுத்தப்பட்டுள்ளது. உங்கள் கடை உரிமையாளரைத் தொடர்பு கொள்ளவும்.");
+      await startCustomer(auth, { name: member.name, phone: member.phone }, "/shop");
+      return "done";
+    }
     // Shop owner (login created by Kadai Veedhi in Admin -> Shops) -> seller dashboard
     const shop = await shopOfLogin(auth.localId, auth.idToken).catch(() => null);
     if (shop?.status === "approved" || shop?.status === "blocked") {
@@ -140,7 +149,7 @@ export default function LoginScreen({ as: asProp }) {
 
   const showError = (e) => {
     const m = String(e?.message || "");
-    setError(m.startsWith("Please") || m.startsWith("Your staff") || m.startsWith("This page") ? m : authErrorText(e));
+    setError(m.startsWith("Please") || m.startsWith("Your staff") || m.startsWith("Your login") || m.startsWith("This page") ? m : authErrorText(e));
   };
 
   const handleSignup = async () => {
@@ -409,7 +418,7 @@ export default function LoginScreen({ as: asProp }) {
         </View>
       )}
 
-      <Text style={styles.formTitle} nativeID="login-title">{only === "admin" ? "🔐 Admin login" : only === "staff" ? "🧑‍💼 Staff login" : only === "rider" ? "🛵 Delivery rider login" : only === "shop" ? "🏪 Shop owner login" : isLogin ? "Welcome back" : "Create your account"}</Text>
+      <Text style={styles.formTitle} nativeID="login-title">{only === "admin" ? "🔐 Admin login" : only === "staff" ? "🧑‍💼 Staff login" : only === "rider" ? "🛵 Delivery rider login" : only === "shop" ? "🏪 Shop login" : isLogin ? "Welcome back" : "Create your account"}</Text>
       <Text style={styles.formSub}>
         {only === "admin"
           ? "For the Kadai Veedhi owner only."
@@ -418,7 +427,7 @@ export default function LoginScreen({ as: asProp }) {
             : only === "rider"
               ? "For delivery riders - log in with your mobile number and password. டெலிவரி ரைடர்கள் - உங்கள் மொபைல் எண் மற்றும் கடவுச்சொல்லுடன் உள்நுழையவும்."
               : only === "shop"
-            ? "Partner shops - log in with the mobile number (or email) and password Kadai Veedhi gave you. கடை உரிமையாளர்கள் - கொடுக்கப்பட்ட மொபைல் எண் மற்றும் கடவுச்சொல்லுடன் உள்நுழையவும்."
+            ? "Shop owners and their team - log in with the mobile number (or email) and password you were given. கடை உரிமையாளர்கள் மற்றும் அவர்கள் குழு - கொடுக்கப்பட்ட மொபைல் எண் மற்றும் கடவுச்சொல்லுடன் உள்நுழையவும்."
             : isLogin
               ? "Customers - log in with your mobile number or email."
               : "Sign up in a minute and start ordering."}

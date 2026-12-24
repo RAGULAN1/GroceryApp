@@ -8,7 +8,7 @@ import { BASE_URL, FIREBASE_API_KEY, authFetch } from "../../lib/session";
 
 const GREEN = "#1A2E1A";
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
-const ROLE_KIND = { "": "Staff role", shop: "Shop role", rider: "Rider role" };
+const ROLE_KIND = { "": "Staff role", shop: "Shop plan", rider: "Rider role", team: "Shop team role" };
 
 /** Sets fields on one document (owner). */
 async function patch(path, fields) {

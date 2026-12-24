@@ -10,6 +10,7 @@ import DeliveryAreasEditor from "../components/admin/DeliveryAreasEditor";
 import BillingTab from "../components/seller/BillingTab";
 import StockInTab from "../components/seller/StockInTab";
 import SalesTab from "../components/seller/SalesTab";
+import TeamTab from "../components/seller/TeamTab";
 import StockReport from "../components/seller/StockReport";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
@@ -87,8 +88,9 @@ export function SellerScreen() {
   // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
   const pageOf = (k) => (k === "shop" ? "settings" : k);
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
-  const allowedTabs = ["orders", "billing", "stock", "sales", "stockreport", "products", "master", "shop"].filter((k) =>
-    k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
+  // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
+  const allowedTabs = ["orders", "billing", "stock", "sales", "stockreport", "products", "master", "shop", "team"].filter((k) =>
+    k === "team" ? !!shop && !shop.team : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
 
@@ -114,7 +116,7 @@ export function SellerScreen() {
         <Btn label="Contact Kadai Veedhi" onPress={() => router.push("/contact")} />
       </Box>
     );
-  } else if (shop.mustChangePassword === true) {
+  } else if (shop.mustChangePassword === true && !shop.team) {
     body = <SetPassword shop={shop} onDone={setShop} />;
   } else
     body = (
@@ -125,12 +127,17 @@ export function SellerScreen() {
             <Text style={styles.headTitle}>{shop.shopName}</Text>
             <Text style={styles.headSmall}>📍 {[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
             <MyRating shopId={shop.id} />
+            {shop.team ? (
+              <Text style={styles.headSmall} nativeID="team-me">
+                👤 {shop.team.name} · {t(shop.team.role || "Team")}
+              </Text>
+            ) : null}
           </View>
           <Pressable nativeID="shop-as-customer" onPress={() => router.push("/")} style={styles.headBtn}>
             <Text style={styles.headBtnText}>🛒 {t("Shop as customer")}</Text>
           </Pressable>
         </View>
-        <OpenCloseBar shop={shop} onSaved={setShop} />
+        {!shop.team || shopCan(shop, "orders") ? <OpenCloseBar shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} /> : null}
         {!curTab ? <Text style={styles.muted}>{t("Your shop plan does not include this page. Please contact Kadai Veedhi.")}</Text> : null}
         {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "orders:edit")} />}
         {curTab === "billing" && <BillingTab shop={shop} />}
@@ -141,7 +148,8 @@ export function SellerScreen() {
         {curTab === "master" && (
           <MasterPanel shopMode kinds={["category", "type", "brand", "size"]} canAdd={shopCan(shop, "master:add")} canEdit={shopCan(shop, "master:edit")} canRemove={shopCan(shop, "master:remove")} />
         )}
-        {curTab === "shop" && <ShopTab shop={shop} onSaved={setShop} canEdit={shopCan(shop, "settings:edit")} />}
+        {curTab === "shop" && <ShopTab shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} canEdit={shopCan(shop, "settings:edit")} />}
+        {curTab === "team" && <TeamTab shop={shop} />}
       </>
     );
 
@@ -157,7 +165,7 @@ export function SellerScreen() {
         },
       },
     ]);
-  const ready = shop && shop.status === "approved" && shop.mustChangePassword !== true;
+  const ready = shop && shop.status === "approved" && (shop.mustChangePassword !== true || !!shop.team);
   // side menu (groups open like a dropdown)
   const MENU = [
     { key: "orders", label: t("Orders"), icon: "receipt-outline", badge: newCount || null },
@@ -187,12 +195,13 @@ export function SellerScreen() {
       icon: "settings-outline",
       items: [
         { key: "shop", label: t("Shop settings"), icon: "storefront-outline" },
+        { key: "team", label: t("My team"), icon: "people-outline" },
         { key: "as-customer", label: t("Shop as customer"), icon: "cart-outline" },
         { key: "logout", label: t("Logout"), icon: "log-out-outline" },
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "stockreport", "shop"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "master"].includes(m.key) || allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "stockreport", "shop", "team"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();

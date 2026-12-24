@@ -12,6 +12,7 @@ import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
 import { fetchListings, stockOf } from "../../lib/shops";
 import { parseUnit, sizeLabel } from "../../lib/variants";
+import { shopCan } from "../../lib/roles";
 import { readScaleGrams, scaleSupported } from "../../lib/scale";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
@@ -456,7 +457,7 @@ export default function BillingTab({ shop }) {
               </View>
               <Btn label="🖨️" onPress={() => printBill(counterBill(b, shop), paper)} />
               <Btn label="💬" onPress={() => Linking.openURL(whatsappLink(billText(counterBill(b, shop)), b.customerPhone))} />
-              {b.status !== "void" && !b.offline ? <Btn danger label="✕" onPress={() => cancelBill(b)} /> : null}
+              {b.status !== "void" && !b.offline && shopCan(shop, "billing:edit") ? <Btn danger label="✕" onPress={() => cancelBill(b)} /> : null}
             </View>
           ))}
         </ScrollView>

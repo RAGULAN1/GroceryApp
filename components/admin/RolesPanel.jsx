@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { showAlert } from "../../lib/alert";
 import { fetchStaffList, isRiderOnly } from "../../lib/staff";
 import { fetchAllShops } from "../../lib/shops";
+import { fetchAllTeam } from "../../lib/shopTeam";
 import { PermList } from "./RolePicker";
 import { BUYER_ROLE, SHOP_PAGES, ACTS, ROLE_TYPES, loadAllRoles, roleId, roleOf, saveRole, setRoleActive } from "../../lib/roles";
 
@@ -13,12 +14,13 @@ const TABS = [
   { key: "buyer", emoji: "🛒", label: "Buyer" },
   { key: "rider", emoji: "🛵", label: "Delivery rider" },
   { key: "staff", emoji: "🧑‍💼", label: "Staff" },
+  { key: "team", emoji: "👥", label: "Shop team" },
 ];
-const NOUN = { shop: "shops", rider: "riders", staff: "staff" };
+const NOUN = { shop: "shops", rider: "riders", staff: "staff", team: "shop team members" };
 // shops get a "plan" (Trial, Basic, Gold, Prime); riders and staff get a "role"
-const WORD = { shop: "plan", rider: "role", staff: "role" };
-const EXAMPLE = { shop: "e.g. Gold", rider: "e.g. Bike rider", staff: "e.g. Billing staff" };
-const WHERE = { shop: "Users → Shops → ⋮ → Edit", rider: "Users → Delivery riders", staff: "Users → Staff" };
+const WORD = { shop: "plan", rider: "role", staff: "role", team: "role" };
+const EXAMPLE = { team: "e.g. Manager", shop: "e.g. Gold", rider: "e.g. Bike rider", staff: "e.g. Billing staff" };
+const WHERE = { team: "the shop screen → Settings → My team (each shop owner picks one for their people; they never get more than the shop's plan)", shop: "Users → Shops → ⋮ → Edit", rider: "Users → Delivery riders", staff: "Users → Staff" };
 
 /**
  * Admin -> Master -> 🔑 User roles (owner only).
@@ -36,12 +38,12 @@ export default function RolesPanel() {
   const load = useCallback(async () => {
     try {
       setError("");
-      const [r, s, shops] = await Promise.all([loadAllRoles(), fetchStaffList().catch(() => []), fetchAllShops().catch(() => [])]);
+      const [r, s, shops, team] = await Promise.all([loadAllRoles(), fetchStaffList().catch(() => []), fetchAllShops().catch(() => []), fetchAllTeam().catch(() => [])]);
       setRoles(r);
-      setPeople({ staff: s.filter((x) => !isRiderOnly(x.perms)), rider: s.filter((x) => isRiderOnly(x.perms)), shop: shops });
+      setPeople({ staff: s.filter((x) => !isRiderOnly(x.perms)), rider: s.filter((x) => isRiderOnly(x.perms)), shop: shops, team });
     } catch (e) {
       setError(e.message);
-      setRoles({ staff: [], rider: [], shop: [] });
+      setRoles({ staff: [], rider: [], shop: [], team: [] });
     }
   }, []);
   useEffect(() => {
@@ -190,7 +192,7 @@ export default function RolesPanel() {
                 </Text>
               </View>
               <View style={styles.chips}>
-                {type === "shop"
+                {def.perPage
                   ? SHOP_PAGES.filter((p) => r.perms.includes(p.key)).map((p) => {
                       const a = ACTS.filter((x) => r.perms.includes(`${p.key}:${x.key}`));
                       return (
@@ -201,12 +203,12 @@ export default function RolesPanel() {
                       );
                     })
                   : null}
-                {type === "shop" ? null : r.perms.map((k) => (
+                {def.perPage ? null : r.perms.map((k) => (
                   <Text key={k} style={[styles.chip, def.actions.some((a) => a.key === k) && styles.chipAction]}>
                     {label(k)}
                   </Text>
                 ))}
-                {type !== "shop" && def.actions.length && !r.perms.some((k) => def.actions.some((a) => a.key === k)) ? <Text style={[styles.chip, styles.chipView]}>👁 View only</Text> : null}
+                {!def.perPage && def.actions.length && !r.perms.some((k) => def.actions.some((a) => a.key === k)) ? <Text style={[styles.chip, styles.chipView]}>👁 View only</Text> : null}
               </View>
               <View style={styles.btnRow}>
                 <Pressable nativeID={`role-edit-${r.id}`} onPress={() => setEditing({ ...r, oldName: r.name })} style={styles.editBtn}>
