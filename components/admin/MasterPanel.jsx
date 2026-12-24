@@ -18,8 +18,9 @@ export const withTa = (e) => (e?.nameTa && e.nameTa !== e.name ? `${e.name} · $
  * kinds: which lists to show (the shop screen shows only categories, types, brands, quantities).
  * canAdd / canEdit / canRemove: from the staff ticks or the shop's role (Master -> User roles).
  * shopMode: inside the shop screen (/shop) - no starter-list buttons, Tamil + English text.
+ * canRestore: owner and Admins - removed entries show here with ↩️ Restore (Delete for good stays in the owner's Bin).
  */
-export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAdd = canEdit, canRemove = canEdit, kinds = null, shopMode = false }) {
+export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAdd = canEdit, canRemove = canEdit, kinds = null, shopMode = false, canRestore = false }) {
   const { t } = useLang();
   const KIND_LIST = kinds ? KINDS.filter((k) => kinds.includes(k.key)) : KINDS;
   const [list, setList] = useState(null);
@@ -98,7 +99,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
     if (!name) return showAlert("Name needed", "Type the English name.");
     if (needsParent && !parent) return showAlert("Choose first", kind === "product" ? "Choose the category and type first." : "Choose the category first.");
     const twin = shown.find((e) => e.id !== form.id && e.name.trim().toLowerCase() === name.toLowerCase());
-    if (twin) return showAlert("Already there", `"${twin.name}" is already in this list${twin.active ? "" : " (removed - restore it from the Bin)"}.`);
+    if (twin) return showAlert("Already there", `"${twin.name}" is already in this list${twin.active ? "" : canRestore ? " (removed - restore it below)" : " (removed - restore it from the Bin)"}.`);
     setBusy("save");
     setMsg("");
     try {
@@ -374,7 +375,28 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
             </Pressable>
           ) : null}
           {active.length ? active.map(row) : <Text style={styles.muted}>Nothing here yet. Add one above.</Text>}
-          {removed.length ? (
+          {removed.length && canRestore && !shopMode ? (
+            <View nativeID="master-removed" style={{ marginTop: 14 }}>
+              <Text style={styles.label}>🗑 Removed ({removed.length})</Text>
+              {removed.map((e) => (
+                <View key={e.id} nativeID={`master-removed-${e.id}`} style={[styles.row, styles.rowOff]}>
+                  <Text style={styles.rowEmoji}>{kind === "category" ? e.emoji || "📂" : kindInfo.emoji}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowName}>{e.name}</Text>
+                    {e.nameTa ? <Text style={styles.rowTa}>{e.nameTa}</Text> : null}
+                  </View>
+                  {busy === e.id ? (
+                    <ActivityIndicator color="#1A2E1A" />
+                  ) : (
+                    <Pressable nativeID={`master-restore-${e.id}`} onPress={() => toggle(e, true)} style={styles.smallBtn}>
+                      <Text style={styles.smallBtnText}>↩️ Restore</Text>
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+              <Text style={[styles.muted, { marginTop: 6 }]}>Only the owner can delete them for good (Admin → Bin).</Text>
+            </View>
+          ) : removed.length ? (
             <Text nativeID="master-in-bin" style={[styles.muted, { marginTop: 14 }]}>
               🗑 {shopMode ? t("{n} removed item(s) are with Kadai Veedhi.", { n: removed.length }) : `${removed.length} removed item(s) are in the Bin. Only the owner can restore them or delete them for good (Admin → Bin).`}
             </Text>

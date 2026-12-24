@@ -2227,7 +2227,7 @@ export default function AdminScreen() {
           )}
           {canSee(activeTab) && activeTab === "master" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <MasterPanel kind={menuKey.startsWith("master-") ? menuKey.slice(7) : "category"} canEdit={canEdit} canDelete={canDelete} />
+              <MasterPanel kind={menuKey.startsWith("master-") ? menuKey.slice(7) : "category"} canEdit={canEdit} canDelete={canDelete} canRestore={isTop} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "bin" && (

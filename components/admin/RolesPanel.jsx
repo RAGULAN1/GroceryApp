@@ -49,6 +49,7 @@ export default function RolesPanel() {
   const type = tab;
   const def = ROLE_TYPES[type];
   const list = (roles?.[type] || []).filter((r) => r.active);
+  const removedRoles = (roles?.[type] || []).filter((r) => !r.active);
   const countOf = (name) => (people[type] || []).filter((p) => roleOf(type, p).toLowerCase() === name.trim().toLowerCase()).length;
   const label = (k) => [...(def?.pages || []), ...(def?.actions || [])].find((p) => p.key === k)?.label || k;
 
@@ -94,6 +95,18 @@ export default function RolesPanel() {
         },
       },
     ]);
+
+  const restore = async (r) => {
+    setBusy(r.id);
+    try {
+      await setRoleActive(r, true);
+      await load();
+    } catch (err) {
+      showAlert("Could not restore", err.message);
+    } finally {
+      setBusy("");
+    }
+  };
 
   return (
     <View style={styles.wrap}>
@@ -202,6 +215,22 @@ export default function RolesPanel() {
               </View>
             </View>
           ))}
+          {removedRoles.length ? (
+            <View nativeID="role-removed" style={styles.card}>
+              <Text style={styles.cardTitle}>🗑 Removed ({removedRoles.length})</Text>
+              {removedRoles.map((r) => (
+                <View key={r.id} nativeID={`role-removed-${r.id}`} style={[styles.btnRow, { alignItems: "center", marginTop: 8 }]}>
+                  <Text style={[styles.muted, { flex: 1 }]}>
+                    {def.emoji} {r.name}
+                  </Text>
+                  <Pressable nativeID={`role-restore-${r.id}`} onPress={() => restore(r)} disabled={busy === r.id} style={styles.editBtn}>
+                    <Text style={styles.editText}>{busy === r.id ? "..." : "↩️ Restore"}</Text>
+                  </Pressable>
+                </View>
+              ))}
+              <Text style={[styles.muted, { marginTop: 8 }]}>Only the owner can delete them for good (Admin → Bin).</Text>
+            </View>
+          ) : null}
           <Text style={[styles.muted, { marginTop: 10 }]}>Give these roles in {WHERE[type]}.</Text>
         </View>
       )}
