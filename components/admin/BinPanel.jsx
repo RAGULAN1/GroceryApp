@@ -38,7 +38,7 @@ export default function BinPanel({ removedProducts = [], onRestoreProduct, onFor
       masters
         .filter((m) => !m.active && !m.gone)
         .forEach((m) =>
-          list.push({ key: `m-${m.id}`, source: "master", id: m.id, master: m, kind: m.kind === "role" ? ROLE_KIND[m.parent || ""] || "Role" : KINDS.find((k) => k.key === m.kind)?.one.replace(/^./, (c) => c.toUpperCase()) || "Master entry", label: m.name, by: "", at: "" }),
+          list.push({ key: `m-${m.id}`, source: "master", id: m.id, master: m, kind: m.kind === "role" ? ROLE_KIND[m.parent || ""] || "Role" : m.kind === "gst" ? "GST rate" : KINDS.find((k) => k.key === m.kind)?.one.replace(/^./, (c) => c.toUpperCase()) || "Master entry", label: m.kind === "gst" ? `GST rate · ${m.name}%` : m.name, by: "", at: "" }),
         );
       combos
         .filter((c) => c.deleted && !c.gone && BUILTIN_COMBOS.some((b) => b.id === c.baseId))

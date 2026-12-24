@@ -29,7 +29,7 @@ Admin → Store details (UPI ID, FSSAI number) wait until these come:
 - [ ] FSSAI Basic Registration at foscos.fssai.gov.in (about ₹100 a year; turnover under ₹12 lakh)
 - [ ] Udyam (MSME) registration at udyamregistration.gov.in (free; banks often ask for it)
 - [x] GST registered: GSTIN 33CJSPR1958R1Z2 (18 Dec 2026) - type it in Admin → Store → GSTIN and Save. Ask a CA about monthly/quarterly GST returns and the marketplace (TCS) rules.
-- [ ] GST bills for online orders: needs a GST rate (0/5/12/18%) and HSN for each product - decide with the CA, then I add it
+- [ ] GST bills for online orders: needs a GST rate (0/5/18/40% - the list is now in Admin → Master → GST rates) and HSN for each product - decide with the CA, then I add it
 - [ ] Ask a CA: Tamil Nadu Shop & Establishment registration (if delivery boys / staff are employed)
 
 ## 2. You do outside the app (free)

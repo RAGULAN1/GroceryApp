@@ -187,15 +187,16 @@ service cloud.firestore {
     // quantities. Anyone can read (the website shows new categories); owner or staff with
     // Products 'edit' add/change/remove, Products 'delete' deletes for good.
     // kind "role" (Master -> User roles: staff roles and their ticks) is owner only.
+    // kind "gst" (Master -> GST rates, name = the rate as text) is owner and Admins only.
     // Partner shops with the Master page ticks may add / edit / remove (hide) categories, types, brands
     // and quantities - never product names or roles, never delete for good.
     match /masters/{entryId} {
       allow read: if true;
-      allow create: if isAdmin() || (staffCan('products', 'edit') && request.resource.data.kind != 'role')
+      allow create: if isAdmin() || (staffCan('products', 'edit') && !(request.resource.data.kind in ['role', 'gst']))
                     || (isApprovedShop() && shopAct(request.auth.uid, 'master', 'add')
                         && request.resource.data.kind in ['category', 'type', 'brand', 'size']
                         && request.resource.data.get('builtin', false) == false);
-      allow update: if isAdmin() || (staffCan('products', 'edit') && resource.data.kind != 'role' && request.resource.data.kind != 'role')
+      allow update: if isAdmin() || (staffCan('products', 'edit') && !(resource.data.kind in ['role', 'gst']) && !(request.resource.data.kind in ['role', 'gst']))
                     || (isApprovedShop()
                         && resource.data.kind in ['category', 'type', 'brand', 'size']
                         && request.resource.data.kind == resource.data.kind
@@ -205,7 +206,7 @@ service cloud.firestore {
                             || (shopAct(request.auth.uid, 'master', 'remove')
                                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
                                 && request.resource.data.active == false)));
-      allow delete: if isAdmin() || (staffCan('products', 'delete') && resource.data.kind != 'role');
+      allow delete: if isAdmin() || (staffCan('products', 'delete') && !(resource.data.kind in ['role', 'gst']));
     }
 
     // 🗑 Bin: "Remove" copies the thing here, then deletes it (that delete is checked by its own rule).

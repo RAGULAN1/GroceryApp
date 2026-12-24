@@ -35,6 +35,7 @@ import DistributorOrder from "../components/admin/DistributorOrder";
 import MasterPanel, { withTa } from "../components/admin/MasterPanel";
 import { cleanDate, daysLeft, expiringSoon, EXPIRY_WARN_DAYS } from "../lib/expiry";
 import { loadMasters, useCategories } from "../lib/masters";
+import { cleanRate, useGstRates } from "../lib/gst";
 import { shopCan } from "../lib/roles";
 import {
   DELIVERY_MODES,
@@ -46,7 +47,6 @@ import {
   fetchShopOrders,
   saveListing,
   saveListingPhoto,
-  GST_RATES,
   stockOf,
   CLOSE_TIMES,
   DEFAULT_CLOSE_AT,
@@ -699,6 +699,10 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
   const [barcode, setBarcode] = useState(String(item.barcode || ""));
   const [gstRate, setGstRate] = useState(String(item.gstRate || ""));
   const [hsn, setHsn] = useState(String(item.hsn || ""));
+  // GST chips come from Admin -> Master -> GST rates; an old rate (e.g. 12 / 28) stays until the shop picks one
+  const gstRates = useGstRates();
+  const oldGst = item.gstRate && !gstRates.includes(cleanRate(item.gstRate)) ? String(item.gstRate) : "";
+  const gstChips = ["", ...gstRates, ...(oldGst ? [oldGst] : [])];
   const showDate = (d) => (d ? d.split("-").reverse().join("-") : "");
   const [expiry, setExpiry] = useState(showDate(item.expiry));
   const expLeft = daysLeft(item.expiry);
@@ -782,6 +786,11 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
             <Text style={{ color: expLeft < 0 ? COLORS.danger : "#B26A00", fontWeight: "800" }}> · ⏳ {expLeft < 0 ? t("expired") : t("{n} days left", { n: expLeft })}</Text>
           ) : null}
         </Text>
+        {oldGst ? (
+          <Text nativeID={`gst-old-${item.id}`} style={styles.gstWarn}>
+            ⚠️ GST {oldGst}%: {t("This GST rate is no longer in the list. Choose the correct rate.")}
+          </Text>
+        ) : null}
         <View style={styles.chips}>
           <View style={styles.priceBox}>
             <Text style={styles.priceLabel}>{t("Price")} ₹</Text>
@@ -828,9 +837,9 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
             </View>
             <View style={styles.chips}>
               <Text style={styles.priceLabel}>GST %</Text>
-              {["", ...GST_RATES].map((r) => (
-                <Pressable key={r || "none"} onPress={() => setGstRate(r)} style={[styles.chipSm, gstRate === r && styles.chipOn]}>
-                  <Text style={[styles.chipSmText, gstRate === r && { color: "#fff" }]}>{r === "" ? t("No GST") : `${r}%`}</Text>
+              {gstChips.map((r) => (
+                <Pressable key={r || "none"} nativeID={`gst-${item.id}-${r || "none"}`} onPress={() => setGstRate(r)} style={[styles.chipSm, gstRate === r && styles.chipOn, r && r === oldGst && styles.chipOld]}>
+                  <Text style={[styles.chipSmText, gstRate === r && { color: "#fff" }]}>{r === "" ? t("No GST") : `${r}%${r === oldGst ? " ⚠️" : ""}`}</Text>
                 </Pressable>
               ))}
               {gstRate ? <TextInput value={hsn} onChangeText={setHsn} placeholder="HSN" placeholderTextColor="#aaa" style={[styles.priceInput, { width: 90 }]} maxLength={8} /> : null}
@@ -1092,6 +1101,8 @@ const styles = StyleSheet.create({
   muted2: { color: COLORS.muted, fontSize: 13 },
   error: { color: COLORS.danger },
   hint: { color: COLORS.muted, fontSize: 12 },
+  gstWarn: { color: "#B26A00", fontSize: 12, fontWeight: "700" },
+  chipOld: { borderColor: "#B26A00" },
   label: { fontWeight: "700", color: COLORS.text, marginTop: 4 },
   orderNo: { fontWeight: "800", fontSize: 16, color: COLORS.text },
   status: { fontWeight: "800", color: COLORS.terracotta },
