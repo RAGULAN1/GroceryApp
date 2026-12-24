@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { fetchStaffList, isRiderOnly } from "../../lib/staff";
 import { fetchAllShops } from "../../lib/shops";
@@ -20,6 +20,13 @@ const NOUN = { shop: "shops", rider: "riders", staff: "staff", team: "shop team 
 // shops get a "plan" (Trial, Basic, Gold, Prime); riders and staff get a "role"
 const WORD = { shop: "plan", rider: "role", staff: "role", team: "role" };
 const EXAMPLE = { team: "e.g. Manager", shop: "e.g. Gold", rider: "e.g. Bike rider", staff: "e.g. Billing staff" };
+const INTRO = {
+  staff: 'Make staff roles such as "Order packing" and tick what each can do. Everyone with the role gets the new ticks when you save.',
+  shop: 'Make shop plans such as "Gold" and tick what shops on that plan can do. Every shop on the plan gets the new ticks when you save.',
+  rider: 'Make rider roles such as "Bike rider" and tick what each can do. Everyone with the role gets the new ticks when you save.',
+  team: 'Shop owners give these roles to their own people. Tick what each can do - never more than their shop\'s plan. Everyone with the role gets the new ticks when you save.',
+};
+const NOUN_ROLE = { staff: "staff roles", shop: "shop plans", rider: "rider roles", team: "shop team roles" };
 const WHERE = { team: "the shop screen → Settings → My team (each shop owner picks one for their people; they never get more than the shop's plan)", shop: "Users → Shops → ⋮ → Edit", rider: "Users → Delivery riders", staff: "Users → Staff" };
 
 /**
@@ -80,6 +87,12 @@ export default function RolesPanel() {
     };
     if (n) showAlert(`Update ${NOUN[type]}?`, `${n} ${NOUN[type]} have the ${WORD[type]} "${e.oldName || name}". They will get this new access.`, [{ text: "Cancel", style: "cancel" }, { text: "Save", onPress: go }]);
     else go();
+  };
+
+  // the form sits under the list - bring it into view
+  const openForm = (e) => {
+    setEditing(e);
+    if (Platform.OS === "web") setTimeout(() => document.getElementById("role-form")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
 
   const remove = (r) =>
@@ -155,30 +168,8 @@ export default function RolesPanel() {
             </View>
           ) : null}
 
-          {editing ? (
-            <View nativeID="role-form" style={styles.card}>
-              <Text style={styles.cardTitle}>{editing.id ? `Edit ${WORD[type]}: ${editing.oldName}` : type === "shop" ? "➕ New shop plan" : `➕ New ${def.label.toLowerCase()} role`}</Text>
-              <Text style={styles.label}>{type === "shop" ? "Plan name" : "Role name"}</Text>
-              <TextInput nativeID="role-name" style={styles.input} value={editing.name} onChangeText={(v) => setEditing((e) => ({ ...e, name: v }))} placeholder={EXAMPLE[type]} placeholderTextColor="#aaa" />
-              <PermList type={type} perms={editing.perms} onChange={(perms) => setEditing((e) => ({ ...e, perms }))} />
-              <Text style={[styles.muted, { marginTop: 8 }]}>
-                {type === "rider" ? "They always see only the deliveries you give them." : "Without the edit boxes they can only look. Remove sends things to your 🗑 Bin - only you can delete for good."}
-              </Text>
-              <View style={styles.btnRow}>
-                <Pressable onPress={() => setEditing(null)} style={styles.cancelBtn}>
-                  <Text style={styles.cancelText}>Cancel</Text>
-                </Pressable>
-                <Pressable nativeID="role-save" onPress={save} disabled={busy === "save"} style={styles.saveBtn}>
-                  {busy === "save" ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>Save {WORD[type]}</Text>}
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <Pressable nativeID="role-add" onPress={() => setEditing({ id: "", name: "", oldName: "", perms: [def.pages[0].key], saved: false })} style={[styles.createBtn, { marginTop: 12 }]}>
-              <Text style={styles.createText}>{type === "shop" ? "➕ Add new shop plan" : `➕ Add new ${def.label.toLowerCase()} role`}</Text>
-            </Pressable>
-          )}
-
+          <Text style={styles.intro}>{INTRO[type]}</Text>
+          {roles !== null && !list.length ? <Text style={styles.intro}>No {NOUN_ROLE[type]} yet.</Text> : null}
           {error ? <Text style={styles.warn}>{error}</Text> : null}
           {roles === null ? <ActivityIndicator color={GREEN} style={{ marginTop: 20 }} /> : null}
           {list.map((r) => (
@@ -211,7 +202,7 @@ export default function RolesPanel() {
                 {!def.perPage && def.actions.length && !r.perms.some((k) => def.actions.some((a) => a.key === k)) ? <Text style={[styles.chip, styles.chipView]}>👁 View only</Text> : null}
               </View>
               <View style={styles.btnRow}>
-                <Pressable nativeID={`role-edit-${r.id}`} onPress={() => setEditing({ ...r, oldName: r.name })} style={styles.editBtn}>
+                <Pressable nativeID={`role-edit-${r.id}`} onPress={() => openForm({ ...r, oldName: r.name })} style={styles.editBtn}>
                   <Text style={styles.editText}>✏️ Edit</Text>
                 </Pressable>
                 <Pressable nativeID={`role-remove-${r.id}`} onPress={() => remove(r)} disabled={busy === r.id} style={styles.delBtn}>
@@ -236,6 +227,26 @@ export default function RolesPanel() {
               <Text style={[styles.muted, { marginTop: 8 }]}>Only the owner can delete them for good (Admin → Bin).</Text>
             </View>
           ) : null}
+          {editing ? (
+            <View nativeID="role-form" style={styles.formCard}>
+              <Text style={styles.formTitle}>{editing.id ? `✏️ Edit ${WORD[type]}: ${editing.oldName}` : type === "shop" ? "➕ New plan" : "➕ New role"}</Text>
+              <Text style={styles.formLabel}>{type === "shop" ? "Plan name" : "Role name"}</Text>
+              <TextInput nativeID="role-name" style={styles.formInput} value={editing.name} onChangeText={(v) => setEditing((e) => ({ ...e, name: v }))} placeholder={EXAMPLE[type]} placeholderTextColor="#888" />
+              <PermList type={type} perms={editing.perms} onChange={(perms) => setEditing((e) => ({ ...e, perms }))} />
+              <View style={styles.formBtns}>
+                <Pressable nativeID="role-save" onPress={save} disabled={busy === "save"} style={styles.formSave}>
+                  {busy === "save" ? <ActivityIndicator color="#fff" /> : <Text style={styles.formSaveText}>Save {WORD[type]}</Text>}
+                </Pressable>
+                <Pressable nativeID="role-cancel" onPress={() => setEditing(null)} style={styles.formCancel}>
+                  <Text style={styles.formCancelText}>Cancel</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <Pressable nativeID="role-add" onPress={() => openForm({ id: "", name: "", oldName: "", perms: [def.pages[0].key], saved: false })} style={[styles.createBtn, { marginTop: 12 }]}>
+              <Text style={styles.createText}>{type === "shop" ? "➕ Add new shop plan" : `➕ Add new ${def.label.toLowerCase()} role`}</Text>
+            </Pressable>
+          )}
           <Text style={[styles.muted, { marginTop: 10 }]}>Give these {WORD[type]}s in {WHERE[type]}.{type === "shop" ? " Shops you already have keep their own ticks until you give them a plan." : ""}</Text>
         </View>
       )}
@@ -245,6 +256,16 @@ export default function RolesPanel() {
 
 const styles = StyleSheet.create({
   wrap: { paddingTop: 8, paddingBottom: 30 },
+  intro: { fontSize: 15, color: "#222", marginTop: 14, lineHeight: 22 },
+  formCard: { backgroundColor: "#EFF5E6", borderRadius: 16, padding: 20, marginTop: 16, maxWidth: 880 },
+  formTitle: { fontSize: 20, fontWeight: "800", color: "#1A2E1A" },
+  formLabel: { fontSize: 15, fontWeight: "800", color: "#1A2E1A", marginTop: 16 },
+  formInput: { borderWidth: 1, borderColor: "#ddd", borderRadius: 12, paddingHorizontal: 14, paddingVertical: 14, marginTop: 8, fontSize: 15, color: "#222", backgroundColor: "#fff" },
+  formBtns: { flexDirection: "row", gap: 10, marginTop: 16 },
+  formSave: { backgroundColor: "#0B5A35", borderRadius: 12, paddingVertical: 16, paddingHorizontal: 22, alignItems: "center", justifyContent: "center", minWidth: 120 },
+  formSaveText: { color: "#fff", fontWeight: "800", fontSize: 16 },
+  formCancel: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#ddd", borderRadius: 12, paddingVertical: 16, paddingHorizontal: 22, alignItems: "center", justifyContent: "center" },
+  formCancelText: { color: "#0B5A35", fontWeight: "800", fontSize: 16 },
   title: { fontSize: 22, fontWeight: "bold", color: GREEN },
   sub: { fontSize: 13, color: "#777", marginTop: 4, marginBottom: 12, lineHeight: 19 },
   tabs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
