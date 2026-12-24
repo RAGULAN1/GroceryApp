@@ -4,7 +4,7 @@ import SelectBox from "../store/SelectBox";
 import { showAlert } from "../../lib/alert";
 import { autoTamil } from "../../lib/tamil";
 import { useLang } from "../../lib/i18n";
-import { KINDS, UNIT_KINDS, addMissingSeed, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
+import { KINDS, NAME_LOCKED_KINDS, UNIT_KINDS, addMissingSeed, countMasterUse, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
 
 // Admin -> 🗂️ Master -> Categories / Types / Products / Brands / Quantities (one menu item each):
 // the common lists "Create new product" (and other screens) pick from.
@@ -65,6 +65,8 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
   const needsParent = kind !== "category" && kind !== "brand";
   const childKind = { category: "type", type: "product" }[kind];
   const childrenOf = (id) => all.filter((e) => e.parent === id);
+  // Safe names: a saved category / type / brand keeps its English name (Tamil name and emoji can change)
+  const nameLocked = !!form.builtin || (!!form.id && NAME_LOCKED_KINDS.includes(kind));
 
   const shown = all.filter((e) => e.kind === kind && (!needsParent || e.parent === parent));
   const term = q.trim().toLowerCase();
@@ -134,6 +136,17 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
   const toggle = async (e, on) => {
     setBusy(e.id);
     try {
+      // Safe names: never remove a category / type / brand that products still use
+      if (!on && NAME_LOCKED_KINDS.includes(e.kind)) {
+        const use = await countMasterUse(e, all);
+        if (use.total) {
+          setBusy("");
+          return showAlert(
+            t("Still in use"),
+            t('"{name}" is used by {n} product(s) ({kv} Kadai Veedhi, {shops} in shops). Move those products to another {what} first, then remove it.', { name: e.name, n: use.total, kv: use.kv, shops: use.shops, what: t(kindInfo.one) }),
+          );
+        }
+      }
       await setMasterActive(e.id, on);
       await load();
     } catch (err) {
@@ -314,14 +327,20 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
           <Text style={styles.h2}>{form.id ? `✏️ Edit ${kindInfo.one}` : `➕ Add ${kindInfo.one}`}</Text>
           <TextInput
             nativeID="master-name"
-            style={[styles.input, form.builtin && styles.inputOff]}
+            style={[styles.input, nameLocked && styles.inputOff]}
             value={form.name}
             onChangeText={set("name")}
-            editable={!form.builtin}
+            editable={!nameLocked}
             placeholder={kind === "size" ? `Quantity in English (${unitHint})` : `English name${kind === "product" ? " (e.g. Chicken 65 Masala)" : kind === "brand" ? " (e.g. Sakthi)" : ""}`}
             placeholderTextColor="#999"
           />
-          {form.builtin ? <Text style={styles.note}>Website category: the English name stays the same (old products use it). Tamil name and emoji can change.</Text> : null}
+          {form.builtin ? (
+            <Text style={styles.note}>Website category: the English name stays the same (old products use it). Tamil name and emoji can change.</Text>
+          ) : nameLocked ? (
+            <Text style={styles.note} nativeID="master-name-locked">
+              🔒 {t("The English name cannot change after it is saved (products use it). To correct the English name, add a new one, move the products to it, then remove the old one. The Tamil name can change.")}
+            </Text>
+          ) : null}
           <TextInput
             nativeID="master-name-ta"
             style={styles.input}

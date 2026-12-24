@@ -212,13 +212,19 @@ service cloud.firestore {
     // kind "gst" (Master -> GST rates, name = the rate as text) is owner and Admins only.
     // Partner shops with the Master page ticks may add / edit / remove (hide) categories, types, brands
     // and quantities - never product names or roles, never delete for good.
+    // Safe names (Step 3): products save the category / type / brand NAME, so nobody changes that
+    // English name once saved (Tamil name, emoji, active can change).
+    function masterNameKept() {
+      return !(resource.data.kind in ['category', 'type', 'brand'])
+        || request.resource.data.name == resource.data.name;
+    }
     match /masters/{entryId} {
       allow read: if true;
       allow create: if isAdmin() || (staffCan('products', 'edit') && !(request.resource.data.kind in ['role', 'gst']))
                     || (shopMasterAct('add')
                         && request.resource.data.kind in ['category', 'type', 'brand', 'size']
                         && request.resource.data.get('builtin', false) == false);
-      allow update: if isAdmin() || (staffCan('products', 'edit') && !(resource.data.kind in ['role', 'gst']) && !(request.resource.data.kind in ['role', 'gst']))
+      allow update: if masterNameKept() && (isAdmin() || (staffCan('products', 'edit') && !(resource.data.kind in ['role', 'gst']) && !(request.resource.data.kind in ['role', 'gst']))
                     || ((isApprovedShop() || teamShopApproved())
                         && resource.data.kind in ['category', 'type', 'brand', 'size']
                         && request.resource.data.kind == resource.data.kind
@@ -227,7 +233,7 @@ service cloud.firestore {
                              && request.resource.data.get('active', true) == resource.data.get('active', true))
                             || (shopMasterAct('remove')
                                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
-                                && request.resource.data.active == false)));
+                                && request.resource.data.active == false))));
       allow delete: if isAdmin() || (staffCan('products', 'delete') && !(resource.data.kind in ['role', 'gst']));
     }
 
@@ -412,7 +418,7 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
-      // A partner shop's products. Anyone can see them; only that approved shop (or the admin) changes them.
+      // A partner shop's products. Anyone can see them (also all shops at once - see /{path=**}/products below); only that approved shop (or the admin) changes them.
       // Ticks (Master -> User roles): 'add' new products, 'edit' changes, 'remove' (to the Bin).
       // Billing / Add stock may change only the stock count.
       match /products/{listingId} {
@@ -425,6 +431,12 @@ service cloud.firestore {
                                   && (shopUserCan(shopId, 'billing') || shopUserCan(shopId, 'stock') || shopUserCan(shopId, 'orders')))));
         allow delete: if isAdmin() || (isApprovedOwner() && shopUserAct(shopId, 'products', 'remove'));
       }
+    }
+
+    // Every shop's items at once (collection group "products" - only shops/<id>/products exists), read only:
+    // Master checks how many items use a category / type / brand before it can be removed. Public like each shop's list.
+    match /{path=**}/products/{listingId} {
+      allow read: if true;
     }
 
     // Shop team (Settings -> My team in the shop screen): the shop owner adds a Manager / Billing person.
