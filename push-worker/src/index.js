@@ -102,13 +102,7 @@ async function whoIs(env, idToken) {
   return u ? { uid: u.localId, email: String(u.email || "").toLowerCase() } : null;
 }
 
-// isAdmin = the owner (Super Admin). isTop = the owner or an Admin (staff/<uid> with level "admin", active).
 const isAdmin = (ctx) => ctx.user.email === String(ctx.env.ADMIN_EMAIL).toLowerCase();
-async function isTop(ctx) {
-  if (isAdmin(ctx)) return true;
-  const me = await readDoc(ctx, `staff/${ctx.user.uid}`);
-  return !!me && me.level === "admin" && me.active !== false;
-}
 const docsUrl = (env) => `https://firestore.googleapis.com/v1/projects/${env.PROJECT_ID}/databases/(default)/documents`;
 
 /** Reads a Firestore document as the caller (their token) - null if missing or not allowed. */
@@ -141,7 +135,7 @@ async function subscribe(ctx, { subscription, role = "customer" }) {
     const shop = await readDoc(ctx, `shops/${ctx.user.uid}`);
     if (!shop || shop.status !== "approved") throw fail("Only an approved shop can get shop alerts.", 403);
   } else if (role === "admin") {
-    if (!(await isTop(ctx))) throw fail("Only the owner or an Admin can get admin alerts.", 403);
+    if (!isAdmin(ctx)) throw fail("Only the owner can get admin alerts.", 403);
   } else if (role === "rider") {
     if (!(await isRider(ctx))) throw fail("Only delivery riders can get delivery alerts.", 403);
   } else role = "customer";
@@ -261,7 +255,7 @@ async function orderStatus(ctx, { orderId }) {
 
 /** Owner sends an offer to every customer who turned notifications on (40 per call; repeat with cursor). */
 async function offer(ctx, { title, body, url = "/offers", cursor }) {
-  if (!(await isTop(ctx))) throw fail("Only the owner or an Admin can send offers.", 403);
+  if (!isAdmin(ctx)) throw fail("Only the owner can send offers.", 403);
   const t = String(title || "").trim().slice(0, 80);
   if (!t) throw fail("Title needed");
   const { subs, cursor: next } = await subsOf(ctx.env, "s:customer:", MAX_PUSHES, cursor || undefined);
@@ -271,7 +265,7 @@ async function offer(ctx, { title, body, url = "/offers", cursor }) {
 
 /** Owner: a message to chosen customers (e.g. inactive buyers: "offers are waiting"). Up to 10 per call. */
 async function nudge(ctx, { uids, title, body, url = "/offers" }) {
-  if (!(await isTop(ctx))) throw fail("Only the owner or an Admin can send this.", 403);
+  if (!isAdmin(ctx)) throw fail("Only the owner can send this.", 403);
   const t = String(title || "").trim().slice(0, 80);
   if (!t) throw fail("Title needed");
   const list = [...new Set((Array.isArray(uids) ? uids : []).filter((u) => /^[A-Za-z0-9_-]{6,64}$/.test(String(u))))].slice(0, 10);
@@ -373,18 +367,16 @@ async function googleAccessToken(env, scope = "https://www.googleapis.com/auth/i
   return j.access_token;
 }
 
-/** Owner or Admin: sets a new password on a seller's or staff member's login (never the owner's own; an Admin's only by the owner). */
+/** Owner only: sets a new password on a seller's or staff member's login (never the owner's own). */
 async function resetPassword(ctx, { uid, password }) {
-  if (!(await isTop(ctx))) throw fail("Only the owner or an Admin can reset passwords.", 403);
+  if (!isAdmin(ctx)) throw fail("Only the owner can reset passwords.", 403);
   if (!/^[A-Za-z0-9]{10,40}$/.test(uid || "")) throw fail("uid needed");
   if (String(password || "").length < 6) throw fail("The password must be at least 6 characters.");
   if (uid === ctx.user.uid) throw fail("Use 'Forgot password' for your own login.");
   // only logins that belong to a shop or a staff member
   const isShop = !!(await readDoc(ctx, `shops/${uid}`));
-  const staffRec = await readDoc(ctx, `staff/${uid}`);
-  const isStaffLogin = !!staffRec;
+  const isStaffLogin = !!(await readDoc(ctx, `staff/${uid}`));
   if (!isShop && !isStaffLogin) throw fail("This login is not a shop or staff login.", 403);
-  if (staffRec?.level === "admin" && !isAdmin(ctx)) throw fail("Only the Super Admin (owner) can change an Admin's password.", 403);
   const token = await googleAccessToken(ctx.env);
   const res = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${ctx.env.PROJECT_ID}/accounts:update`, {
     method: "POST",

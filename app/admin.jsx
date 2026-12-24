@@ -204,10 +204,9 @@ export default function AdminScreen() {
           router.replace("/staff-login");
           return;
         }
-        const updated = { ...info, displayName: rec.name, role: rec.role, perms: rec.perms, level: rec.level };
+        const updated = { ...info, displayName: rec.name, role: rec.role, perms: rec.perms };
         await AsyncStorage.setItem("kadai_admin", JSON.stringify(updated));
         setAdminInfo(updated);
-        if (rec.level === "admin") return; // an Admin opens every page except the owner's Bin and Server
         const tabPerms = rec.perms.filter((k) => STAFF_PERMS.some((p) => p.key === k));
         if (!tabPerms.includes(activeTabRef.current)) setActiveTab(tabPerms[0] || "account");
         return;
@@ -717,12 +716,10 @@ export default function AdminScreen() {
     </>
   );
 
-  // Super Admin = the owner (everything). Admin = made by the Super Admin: every page except Bin and Server.
-  // Staff: only what was ticked for them (firestore.rules checks the same).
+  // Super Admin = the owner (everything). Staff: only what was ticked for them (firestore.rules checks the same).
+  // (Shop owners are the Admins of their own shops - shop screen, /shop-login.)
   const isOwner = !!adminInfo && !adminInfo.isStaff;
   const access = accessOf(adminInfo);
-  const isAdminLevel = !isOwner && access.admin;
-  const isTop = isOwner || isAdminLevel; // owner or Admin
   const canEdit = access.edit;
   const canDelete = access.del;
   const allTabs = [
@@ -747,16 +744,14 @@ export default function AdminScreen() {
     { key: "bin", emoji: "🗑", label: "Bin", ownerOnly: true, superOnly: true },
     { key: "shopsales", emoji: "📈", label: "Sales by shop", ownerOnly: true },
     { key: "server", emoji: "🖥️", label: "Server", ownerOnly: true, superOnly: true },
-    { key: "account", emoji: isOwner || !adminInfo ? "👑" : isAdminLevel ? "🛡️" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
+    { key: "account", emoji: isOwner || !adminInfo ? "👑" : "🙂", label: isOwner || !adminInfo ? "Admin" : "Me" },
   ];
   // Owner sees every tab; staff see only the tabs the owner ticked for them (+ their own account tab).
   const tabs = !adminInfo
     ? []
     : isOwner
       ? allTabs
-      : isAdminLevel
-        ? allTabs.filter((t) => !t.superOnly)
-        : allTabs.filter((t) => t.key === "account" || (!t.ownerOnly && (adminInfo.perms || []).includes(t.perm || t.key)));
+      : allTabs.filter((t) => t.key === "account" || (!t.ownerOnly && (adminInfo.perms || []).includes(t.perm || t.key)));
   const canSee = (key) => tabs.some((t) => t.key === key);
 
   const renderDashboard = () => {
@@ -1469,7 +1464,7 @@ export default function AdminScreen() {
       <View style={{ marginBottom: 12 }}>
         <UserTabs tabs={buyerTabs} active={userShow} onChange={(k) => { setUserShow(k); setNudging(""); }} />
       </View>
-      {userShow === "inactive" && isTop && shownUsers.length ? (
+      {userShow === "inactive" && isOwner && shownUsers.length ? (
         <View style={{ marginBottom: 12, gap: 6 }}>
           <TouchableOpacity nativeID="nudge-inactive" disabled={nudging === "busy"} onPress={sendComeBack} style={[styles.addBtn, { marginBottom: 0 }, nudging === "busy" && { opacity: 0.6 }]}>
             <Text style={styles.addBtnText}>{nudging === "busy" ? "Sending…" : `🔔 Send “come back - offers waiting” to ${shownUsers.length} buyer(s)`}</Text>
@@ -1876,7 +1871,7 @@ export default function AdminScreen() {
               <Text style={{ color: "#888", fontSize: 11, marginTop: 6 }}>Cancelled orders are left out. &quot;UPI paid&quot; = orders you marked as paid. Credit book orders are not counted in Cash. Tap a day to see its orders.</Text>
             </View>
 
-            {isTop ? (
+            {isOwner ? (
               <View nativeID="report-credit" style={{ backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#eee", padding: 12, marginBottom: 16 }}>
                 <Text style={{ fontSize: 17, fontWeight: "800", color: "#1A2E1A", marginBottom: 8 }}>📒 Credit book - {periodLabel}</Text>
                 {creditEntries === null ? (
@@ -2018,13 +2013,13 @@ export default function AdminScreen() {
   const renderAccount = () => (
     <ScrollView showsVerticalScrollIndicator={false}>
       <View style={styles.adminProfileCard}>
-        <Text style={styles.adminProfileIcon}>{isOwner ? "👑" : isAdminLevel ? "🛡️" : "🧑‍💼"}</Text>
+        <Text style={styles.adminProfileIcon}>{isOwner ? "👑" : "🧑‍💼"}</Text>
         <Text style={styles.adminProfileTitle}>{isOwner ? "Super Admin Account" : adminInfo?.displayName || "Staff"}</Text>
         <Text style={styles.adminProfileEmail}>{adminInfo?.email || ""}</Text>
         <View style={styles.adminBadge}>
-          <Text style={styles.adminBadgeText}>{isOwner ? "✅ Super Admin (owner) - full access" : isAdminLevel ? "✅ Admin - all pages except Bin and Server" : `✅ ${adminInfo?.role || "Staff"}`}</Text>
+          <Text style={styles.adminBadgeText}>{isOwner ? "✅ Super Admin (owner) - full access" : `✅ ${adminInfo?.role || "Staff"}`}</Text>
         </View>
-        {!isTop ? (
+        {!isOwner ? (
           <Text style={[styles.adminProfileEmail, { marginTop: 8 }]}>
             You can open: {tabs.filter((t) => t.key !== "account").map((t) => t.label).join(", ") || "nothing yet"}
             {"\n"}
@@ -2138,7 +2133,7 @@ export default function AdminScreen() {
     <View style={{ flex: 1 }}>
     <AppShell
       title="Kadai Veedhi"
-      subtitle={isOwner || !adminInfo ? "Super Admin" : isAdminLevel ? `Admin · ${adminInfo.displayName || ""}` : `Staff · ${adminInfo.displayName || ""}`}
+      subtitle={isOwner || !adminInfo ? "Super Admin" : `Staff · ${adminInfo.displayName || ""}`}
       menu={MENU}
       active={activeMenu}
       onSelect={openMenu}
@@ -2180,9 +2175,9 @@ export default function AdminScreen() {
           )}
           {canSee(activeTab) && activeTab === "combos" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {isTop ? <NotifyPanel /> : null}
-              {isTop ? <CouponsPanel /> : null}
-              {isTop ? <WaOffersPanel customers={customers} /> : null}
+              {isOwner ? <NotifyPanel /> : null}
+              {isOwner ? <CouponsPanel /> : null}
+              {isOwner ? <WaOffersPanel customers={customers} /> : null}
               <ComboManager products={allProducts} canEdit={canEdit} canDelete={canDelete} />
             </ScrollView>
           )}
@@ -2191,7 +2186,7 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "account" && renderAccount()}
           {canSee(activeTab) && activeTab === "staff" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <StaffManager kind="staff" orders={orders} superAdmin={isOwner} />
+              <StaffManager kind="staff" orders={orders} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "shopsales" && (
@@ -2201,12 +2196,12 @@ export default function AdminScreen() {
           )}
           {canSee(activeTab) && activeTab === "riders" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <StaffManager kind="rider" orders={orders} superAdmin={isOwner} />
+              <StaffManager kind="rider" orders={orders} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "pickups" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <PickupsPanel orders={orders} onRefresh={fetchOrders} canEdit={isOwner || canEdit} canEditPeople={isTop} />
+              <PickupsPanel orders={orders} onRefresh={fetchOrders} canEdit={isOwner || canEdit} canEditPeople={isOwner} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "lists" && (
@@ -2227,7 +2222,7 @@ export default function AdminScreen() {
           )}
           {canSee(activeTab) && activeTab === "master" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <MasterPanel kind={menuKey.startsWith("master-") ? menuKey.slice(7) : "category"} canEdit={canEdit} canDelete={canDelete} canRestore={isTop} />
+              <MasterPanel kind={menuKey.startsWith("master-") ? menuKey.slice(7) : "category"} canEdit={canEdit} canDelete={canDelete} canRestore={isOwner} />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "bin" && (

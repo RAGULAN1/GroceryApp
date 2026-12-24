@@ -4,7 +4,7 @@ import { showAlert } from "../../lib/alert";
 import { FChip, FRow, FSearch, FilterPanel } from "./AdminFilters";
 import { makeTempPassword } from "../../lib/sellerAccounts";
 import { resetLoginPassword } from "../../lib/push";
-import { ADMIN_LEVEL_PERMS, STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, isRiderOnly, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
+import { STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaff, fetchStaffList, isRiderOnly, saveStaff, sendStaffPasswordReset } from "../../lib/staff";
 import UserTabs, { daysAgo, timeOf } from "./UserTabs";
 import { RIDER_KEYS, RIDER_PERMS, useStaffRoles } from "../../lib/roles";
 import RolePicker from "./RolePicker";
@@ -18,9 +18,8 @@ const DONE = ["Delivered", "Cancelled"];
 /**
  * Admin -> 👥 Users -> 🧑‍💼 Staff / 🛵 Delivery riders (owner only): create, edit, turn off and remove logins.
  * kind "rider" = logins with only 🛵 Delivery access; kind "staff" = everyone else. orders = Admin's orders.
- * superAdmin = the owner: only they can make, change or remove Admins (level "admin"). Admins manage staff and riders.
  */
-export default function StaffManager({ kind = "", orders = [], superAdmin = false }) {
+export default function StaffManager({ kind = "", orders = [] }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(null);
@@ -102,7 +101,7 @@ export default function StaffManager({ kind = "", orders = [], superAdmin = fals
     setEditing((e) => ({ ...e, role: p.role, perms: [...p.perms, ...(p.actions.length ? p.actions : e.perms.filter((k) => STAFF_ACTIONS.some((a) => a.key === k)))] }));
 
   const save = async () => {
-    const e = editing.level === "admin" ? { ...editing, role: "Admin", perms: [...ADMIN_LEVEL_PERMS] } : { ...editing, level: "" };
+    const e = editing;
     if (!e.name.trim()) return showAlert("Name needed", "Please type the staff member's name.");
     const mob = String(e.phone || "").replace(/\D/g, "").slice(-10);
     if (isNew && !e.email.trim() && !/^[6-9]\d{9}$/.test(mob)) return showAlert("Login needed", "Type an email, or a 10-digit mobile number - they log in with it.");
@@ -114,8 +113,8 @@ export default function StaffManager({ kind = "", orders = [], superAdmin = fals
       if (isNew) {
         await createStaff(e);
         showAlert(
-          e.level === "admin" ? "Admin login created ✓" : "Staff login created ✓",
-          `${e.name} can now log in at kadaiveedhistore.com${e.level === "admin" ? "/admin-login" : isRiderOnly(e.perms) ? "/rider-login" : "/staff-login"}\n\nLogin: ${e.email.trim() || mob}\nPassword: the one you typed\n\nPlease give them the password privately.`,
+          "Staff login created ✓",
+          `${e.name} can now log in at kadaiveedhistore.com${isRiderOnly(e.perms) ? "/rider-login" : "/staff-login"}\n\nLogin: ${e.email.trim() || mob}\nPassword: the one you typed\n\nPlease give them the password privately.`,
         );
       } else {
         await saveStaff(e);
@@ -203,24 +202,7 @@ export default function StaffManager({ kind = "", orders = [], superAdmin = fals
   if (editing) {
     return (
       <View style={styles.wrap}>
-        <Text style={styles.title}>{isNew ? (editing.level === "admin" ? "➕ New Admin login" : "➕ New staff login") : `✏️ ${editing.name}`}</Text>
-        {superAdmin && !riders ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Login type</Text>
-            <View style={styles.chips}>
-              {[["", "🧑‍💼 Staff"], ["admin", "🛡️ Admin"]].map(([k, l]) => (
-                <Pressable key={k || "staff"} nativeID={`level-${k || "staff"}`} onPress={() => change("level", k)} style={[styles.chip, (editing.level || "") === k && styles.chipOn]}>
-                  <Text style={[styles.chipText, (editing.level || "") === k && { color: "#fff" }]}>{l}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={styles.muted}>
-              {editing.level === "admin"
-                ? "🛡️ Admin: opens every Admin page, can add / edit / remove staff and riders and change store settings. Only you (Super Admin) keep the 🗑 Bin and 🖥️ Server, and only you can make or change Admins. Logs in at kadaiveedhistore.com/admin-login."
-                : "🧑‍💼 Staff: only the pages and actions you tick below."}
-            </Text>
-          </View>
-        ) : null}
+        <Text style={styles.title}>{isNew ? "➕ New staff login" : `✏️ ${editing.name}`}</Text>
 
         <View style={styles.card}>
           <Label>Name *</Label>
@@ -278,14 +260,6 @@ export default function StaffManager({ kind = "", orders = [], superAdmin = fals
               <Switch value={editing.active !== false} onValueChange={(v) => change("active", v)} trackColor={{ true: "#7FB27F" }} thumbColor={editing.active !== false ? GREEN : "#ccc"} />
             </View>
           </View>
-        ) : editing.level === "admin" ? (
-          <View style={styles.activeRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>Login allowed</Text>
-              <Text style={styles.muted}>Turn off to block this Admin without deleting.</Text>
-            </View>
-            <Switch value={editing.active !== false} onValueChange={(v) => change("active", v)} trackColor={{ true: "#7FB27F" }} thumbColor={editing.active !== false ? GREEN : "#ccc"} />
-          </View>
         ) : (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Job / role</Text>
@@ -311,7 +285,7 @@ export default function StaffManager({ kind = "", orders = [], superAdmin = fals
               </Pressable>
             );
           })}
-          <Text style={[styles.muted, { marginTop: 8 }]}>🔒 Store settings, Staff and Shops are only for the owner and Admins.</Text>
+          <Text style={[styles.muted, { marginTop: 8 }]}>🔒 Store settings and Staff are only for you (the owner).</Text>
 
           <Text style={[styles.cardTitle, { marginTop: 16 }]}>What can they change?</Text>
           <Text style={styles.muted}>Leave both off for &quot;view only&quot; - they can look but not change anything.</Text>
@@ -410,16 +384,7 @@ export default function StaffManager({ kind = "", orders = [], superAdmin = fals
       {list && mine.length > 0 && shownStaff.length === 0 ? <Text style={[styles.muted, { textAlign: "center", marginTop: 20 }]}>Nobody here.</Text> : null}
 
       {shownStaff.map((s) => (
-        <Pressable
-          key={s.uid}
-          nativeID={`staff-row-${s.uid}`}
-          onPress={() =>
-            s.level === "admin" && !superAdmin
-              ? showAlert("🛡️ Admin", `${s.name} is an Admin. Only the Super Admin (owner) can change or remove an Admin.`)
-              : setEditing({ ...s, perms: [...s.perms] })
-          }
-          style={[styles.card, !s.active && { opacity: 0.6 }]}
-        >
+        <Pressable key={s.uid} onPress={() => setEditing({ ...s, perms: [...s.perms] })} style={[styles.card, !s.active && { opacity: 0.6 }]}>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
             <View style={styles.avatar}>
               <Text style={styles.avatarText}>{(s.name || "?").charAt(0).toUpperCase()}</Text>
@@ -436,9 +401,7 @@ export default function StaffManager({ kind = "", orders = [], superAdmin = fals
                   💵 ₹{work[s.uid].cash} cash to collect ({work[s.uid].cashOrders} orders)
                 </Text>
               ) : null}
-              {s.level === "admin" ? (
-                <Text style={[styles.permsLine, { color: "#004085", fontWeight: "800" }]}>🛡️ Admin · every page except Bin and Server</Text>
-              ) : riders ? (
+              {riders ? (
                 <Text style={styles.permsLine}>
                   Can: {s.perms.some((k) => RIDER_KEYS.includes(k)) ? RIDER_PERMS.filter((p) => s.perms.includes(p.key)).map((p) => p.label).join(", ") : "everything (no role yet)"}
                 </Text>
@@ -447,7 +410,7 @@ export default function StaffManager({ kind = "", orders = [], superAdmin = fals
                 Can open: {s.perms.map((k) => STAFF_PERMS.find((p) => p.key === k)?.label).filter(Boolean).join(", ") || "nothing"}
               </Text>
               )}
-              {riders || s.level === "admin" ? null : <Text style={[styles.permsLine, { color: s.perms.includes("edit") || s.perms.includes("delete") ? "#856404" : "#555" }]}>
+              {riders ? null : <Text style={[styles.permsLine, { color: s.perms.includes("edit") || s.perms.includes("delete") ? "#856404" : "#555" }]}>
                 {s.perms.includes("edit") && s.perms.includes("delete")
                   ? "✏️ Can edit · 🗑 Can delete"
                   : s.perms.includes("edit")

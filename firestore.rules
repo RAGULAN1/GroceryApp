@@ -17,16 +17,10 @@ service cloud.firestore {
     function isOwner() {
       return signedIn() && request.auth.token.email == 'kadaiveedhi.admin@gmail.com';
     }
-    // An Admin made by the Super Admin in Admin -> Staff: staff/<uid> with level 'admin' and active.
-    function isAdminLevel() {
-      return signedIn()
-        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.get('level', '') == 'admin'
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
-    }
-    // Owner or Admin: every Admin page. (Only the 🗑 Bin below stays owner-only.)
+    // Every Admin page = the Super Admin only. (Shop owners are the Admins of their own shops;
+    // Kadai Veedhi helpers are staff with ticks. An old staff 'level' field is ignored.)
     function isAdmin() {
-      return isOwner() || isAdminLevel();
+      return isOwner();
     }
 
     // Worker / office staff created by the owner in Admin -> Staff.
@@ -192,14 +186,10 @@ service cloud.firestore {
       allow delete: if isAdmin() || staffCan('customers', 'delete');
     }
 
-    // Staff records: the owner and Admins create/change them; each staff member can read their own.
-    // Only the owner (Super Admin) can make, change or remove an Admin (level 'admin').
+    // Staff records: only the owner (Super Admin) creates / changes / removes them; each staff member reads their own.
     match /staff/{staffId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == staffId);
-      allow create: if isOwner() || (isAdminLevel() && request.resource.data.get('level', '') != 'admin');
-      allow update: if isOwner()
-                    || (isAdminLevel() && resource.data.get('level', '') != 'admin' && request.resource.data.get('level', '') != 'admin');
-      allow delete: if isOwner() || (isAdminLevel() && resource.data.get('level', '') != 'admin');
+      allow create, update, delete: if isOwner();
     }
 
     // Products added by the admin: anyone can browse, only the admin can change.
