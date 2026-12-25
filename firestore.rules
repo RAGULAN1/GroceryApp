@@ -48,6 +48,13 @@ service cloud.firestore {
       return !('perms' in get(/databases/$(database)/documents/shops/$(shopId)).data)
         || k in get(/databases/$(database)/documents/shops/$(shopId)).data.perms;
     }
+    // Full Pack (tick 'orders:deliver'): home-delivery online orders + items in "Kadai Veedhi - All shops".
+    // Billing Pack (without it): Tick & Pick orders only. No ticks yet, or first-version ticks (no "page:act"), = Full.
+    function shopDelivers(shopId) {
+      return !('perms' in get(/databases/$(database)/documents/shops/$(shopId)).data)
+        || 'orders:deliver' in get(/databases/$(database)/documents/shops/$(shopId)).data.perms
+        || !get(/databases/$(database)/documents/shops/$(shopId)).data.perms.hasAny(['orders:edit', 'billing:add', 'billing:edit', 'stock:add', 'products:add', 'products:edit', 'products:remove', 'master:add', 'master:edit', 'master:remove', 'settings:edit']);
+    }
     // A page action, e.g. shopAct(id, 'products', 'add') = tick "products:add".
     // (First-version ticks had one 'add' / 'edit' / 'remove' for all pages - still accepted.)
     function shopAct(shopId, page, act) {
@@ -134,6 +141,10 @@ service cloud.firestore {
                     && (!('shopId' in request.resource.data)
                         || (exists(/databases/$(database)/documents/shops/$(request.resource.data.shopId))
                             && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.status == 'approved'
+                            // Billing Pack shop: Tick & Pick only (the buyer collects; never in the All shops list)
+                            && (shopDelivers(request.resource.data.shopId)
+                                || (request.resource.data.get('fulfilment', 'delivery') == 'pickup'
+                                    && request.resource.data.get('mode', 'shop') != 'products'))
                             && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.get('open', true) != false
                             // closes by itself at its closing time (openUntilMs, set when the shop taps "Open shop")
                             && (get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.get('openUntilMs', 0) == 0

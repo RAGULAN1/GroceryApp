@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View
 import { COLORS } from "../../constants/store";
 import { showAlert } from "../../lib/alert";
 import { useLang } from "../../lib/i18n";
-import { ACTS, ALL_SHOP, SHOP_PAGES, expandShopPerms, useRoles } from "../../lib/roles";
+import { ACTS, ALL_SHOP, SHOP_ONLY_TICKS, SHOP_PAGES, expandShopPerms, useRoles } from "../../lib/roles";
 import { createMember, fetchTeam, removeMember, saveMember } from "../../lib/shopTeam";
 
 // Shop screen -> Settings -> 👥 My team (shop owner only).
@@ -150,7 +150,7 @@ export default function TeamTab({ shop }) {
                 </Pressable>
                 {on
                   ? p.acts
-                      .filter((a) => inPlan(`${p.key}:${a}`))
+                      .filter((a) => inPlan(`${p.key}:${a}`) && !SHOP_ONLY_TICKS.includes(`${p.key}:${a}`))
                       .map((a) => {
                         const k = `${p.key}:${a}`;
                         const yes = form.perms.includes(k);

@@ -10,6 +10,7 @@ import { useLang } from "../../lib/i18n";
 import { shopsFor, useMyLocation } from "../../lib/location";
 import { useDistrictShops } from "../../lib/market";
 import { shopDeliveryLine, useApprovedShops } from "../../lib/shops";
+import { shopDelivers } from "../../lib/roles";
 
 const LOGO = require("../../assets/images/logo-mark.png");
 
@@ -57,7 +58,9 @@ export function NearbyShops({ limit }) {
   const { t } = useLang();
   const loc = useMyLocation();
   const shops = useApprovedShops();
-  const district = useDistrictShops();
+  // "All shops" = Full Pack shops only (Billing Pack shops: Tick & Pick at their own page)
+  const districtAll = useDistrictShops();
+  const district = districtAll ? districtAll.filter(shopDelivers) : districtAll;
 
   if (loc === undefined) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 20 }} />;
   if (!loc) return <LocationForm />;
@@ -88,10 +91,10 @@ export function NearbyShops({ limit }) {
           shopId={s.id}
           name={s.shopName}
           place={[s.area, s.district].filter(Boolean).join(", ")}
-          lines={[
+          lines={shopDelivers(s) ? [
             `${s.deliveryTime ? `⏱ ${s.deliveryTime}  ·  ` : ""}${fee(s.deliveryFee === "" || s.deliveryFee == null ? 30 : s.deliveryFee)}${Number(s.minOrder) > 0 ? `  ·  ${t("Min order")} ₹${Number(s.minOrder)}` : ""}`,
             shopDeliveryLine(s, t),
-          ]}
+          ] : [`🛍️ ${t("Tick & Pick only")} · ${t("Collect from the shop. No delivery charge.")}`]}
           onPress={() => router.push({ pathname: "/shop", params: { id: s.id } })}
         />
       ))}

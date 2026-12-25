@@ -25,6 +25,7 @@ import { checkCoupon } from "../lib/coupons";
 import { newDeliveryCode, saveMyCodes } from "../lib/deliveryProof";
 import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
+import { shopDelivers } from "../lib/roles";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
 import { UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pickupPayMethods, pincodesOf } from "../lib/storeSettings";
@@ -108,7 +109,7 @@ export default function CheckoutScreen() {
       .catch(() => setBook(null));
   }, []);
   const creditRoom = book?.active ? book.limit - book.balance : 0;
-  const paymentMethods = fulfil === "pickup" && !tickWhy ? pickupPays : [
+  const paymentMethods = (fulfil === "pickup" || (orderShop.partner && !shopDelivers(orderShop.shop))) && !tickWhy ? pickupPays : [
     ...paymentMethodsOf(settings),
     ...(book?.active && !orderShop.partner && !orderShop.mixed
       ? [{ id: CREDIT_METHOD, label: "Credit book (pay later)", icon: "📒", note: `${t("Balance")} ₹${book.balance} · ${t("Limit")} ₹${book.limit}` }]
@@ -130,7 +131,9 @@ export default function CheckoutScreen() {
   const km = gpsKm ?? kmForPincode(settings, pincode);
   const kmSource = gpsKm != null ? "gps" : km != null ? "pincode" : null;
   const quote = deliveryQuote(settings, cartTotal, km);
-  const pickup = fulfil === "pickup" && !tickWhy;
+  // Billing Pack shop: no home delivery - Tick & Pick only (Full Pack shops deliver)
+  const noDelivery = !!orderShop.partner && !shopDelivers(orderShop.shop);
+  const pickup = (fulfil === "pickup" || noDelivery) && !tickWhy;
   const delivery = pickup ? 0 : (quote.fee ?? 0);
   // ⭐ loyalty points as a discount (Kadai Veedhi's own orders)
   const myPoints = useMyPoints();
@@ -277,6 +280,7 @@ export default function CheckoutScreen() {
   };
 
   const placeOrder = async () => {
+    if (noDelivery && !pickup) return showAlert(t("Tick & Pick only"), t("This shop takes Tick & Pick orders only (collect from the shop), and Tick & Pick is not available right now."));
     const cleanPhone = phone.replace(/\D/g, "").slice(-10);
     // Required: name, 10-digit mobile, house/flat no, street & area, 6-digit pincode, slot.
     const need = pickup
@@ -360,7 +364,7 @@ export default function CheckoutScreen() {
           name: { stringValue: name },
           phone: { stringValue: cleanPhone },
           address: { stringValue: pickup ? `PICKUP at ${pickupPlace.name}` : address },
-          fulfilment: { stringValue: fulfil },
+          fulfilment: { stringValue: pickup ? "pickup" : "delivery" },
           ...(pickup ? {} : { hasCode: { booleanValue: true } }),
           ...(couponOff > 0 ? { couponCode: { stringValue: coupon.coupon.code }, couponDiscount: { integerValue: String(couponOff) } } : {}),
           ...(ptsDiscount > 0 ? { pointsUsed: { integerValue: String(pts.points) }, pointsDiscount: { integerValue: String(ptsDiscount) } } : {}),
@@ -687,7 +691,7 @@ export default function CheckoutScreen() {
           ["pickup", "🛍️", t("Tick & Pick"), t("Collect from the shop. No delivery charge.")],
         ].map(([k, e, l, sub]) => {
           const on = k === "pickup" ? pickup : !pickup;
-          const off = k === "pickup" && !!tickWhy;
+          const off = (k === "pickup" && !!tickWhy) || (k === "delivery" && noDelivery);
           return (
             <TouchableOpacity key={k} nativeID={`fulfil-${k}`} disabled={off} onPress={() => setFulfil(k)} style={[styles.fulfilBtn, on && styles.fulfilBtnOn, off && { opacity: 0.5 }]}>
               <Text style={{ fontSize: 22 }}>{e}</Text>
@@ -698,6 +702,7 @@ export default function CheckoutScreen() {
         })}
       </View>
       {tickNote ? <Text style={[styles.fulfilSub, { marginTop: 8 }]} nativeID="tick-note">ℹ️ {t(tickNote)}</Text> : null}
+      {noDelivery ? <Text style={[styles.fulfilSub, { marginTop: 8 }]} nativeID="no-delivery-note">ℹ️ {t("This shop does not home-deliver. Order now and collect from the shop (Tick & Pick).")}</Text> : null}
     </View>
   ) : null;
 
