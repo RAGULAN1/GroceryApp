@@ -27,6 +27,7 @@ import StaffManager from "../components/admin/StaffManager";
 import RolesPanel from "../components/admin/RolesPanel";
 import GstPanel from "../components/admin/GstPanel";
 import SupplierPanel from "../components/admin/SupplierPanel";
+import ShopsDashboard from "../components/admin/ShopsDashboard";
 import BinPanel from "../components/admin/BinPanel";
 import { moveToBin } from "../lib/bin";
 import ShopsManager, { ShopSalesReport } from "../components/admin/ShopsManager";
@@ -771,6 +772,7 @@ export default function AdminScreen() {
     const dRevenue = dOrders.reduce((sum, o) => sum + (parseInt(o.fields?.total?.integerValue) || 0), 0);
     return (
     <ScrollView showsVerticalScrollIndicator={false}>
+      {isOwner ? <ShopsDashboard orders={orders} /> : null}
       <LowStockPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} canAddSupplier={supEdit} />
       <ExpiryPanel products={everyProduct} onSaved={fetchAdminProducts} canEdit={canEdit} />
       <MonthTopSellers orders={orders} products={allProducts} onMore={canSee("report") ? () => { setMenuKey("report"); setActiveTab("report"); } : null} />
