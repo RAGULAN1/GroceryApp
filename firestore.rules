@@ -197,6 +197,20 @@ service cloud.firestore {
       allow delete: if isAdmin() || staffCan('customers', 'delete');
     }
 
+    // A new delivery rider signs up itself at /rider-login -> Sign Up: riderRequests/<their uid>, "pending".
+    // Private: only that rider and the owner read it. Only the owner approves (then makes their staff record) or rejects.
+    match /riderRequests/{uid} {
+      allow read: if isOwner() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn()
+                    && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['name', 'phone', 'email', 'area', 'vehicle', 'status', 'createdAt'])
+                    && request.resource.data.status == 'pending'
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+                    && !exists(/databases/$(database)/documents/staff/$(uid));
+      allow update, delete: if isOwner();
+    }
+
     // Staff records: only the owner (Super Admin) creates / changes / removes them; each staff member reads their own.
     match /staff/{staffId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == staffId);
@@ -361,6 +375,19 @@ service cloud.firestore {
       // The owner creates seller logins + shops in Admin -> Shops -> Add shop (already approved).
       allow create: if isAdmin()
                     && request.resource.data.ownerUid == shopId;
+      // A new shop signs up itself at /shop-login -> Sign Up: only its own record, only "pending"
+      // (waits for the owner to approve in Admin -> Shops), no plan / ticks / role, only the shop's own fields.
+      // Never for a staff login or a shop team member (their login must keep working).
+      allow create: if signedIn()
+                    && request.auth.uid == shopId
+                    && request.resource.data.ownerUid == shopId
+                    && request.resource.data.status == 'pending'
+                    && request.resource.data.createdBy == 'self'
+                    && request.resource.data.keys().hasOnly(shopOwnerFields().concat(['ownerUid', 'status', 'createdBy', 'createdAt']))
+                    && request.resource.data.shopName is string
+                    && request.resource.data.shopName.size() > 0 && request.resource.data.shopName.size() <= 60
+                    && !exists(/databases/$(database)/documents/staff/$(shopId))
+                    && !exists(/databases/$(database)/documents/shopTeam/$(shopId));
       // the shop changes its own details only with the "Shop settings" tick; open / close and its password are always allowed
       allow update: if isAdmin()
                     || (signedIn()

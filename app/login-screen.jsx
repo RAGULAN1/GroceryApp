@@ -32,6 +32,7 @@ import { withTokens } from "../lib/session";
 import { fetchMyStaffRecord, isRiderOnly } from "../lib/staff";
 import { shopOfLogin } from "../lib/sellerAccounts";
 import { fetchMyMember } from "../lib/shopTeam";
+import { myRiderRequest, signUpRider, signUpShop } from "../lib/selfSignup";
 import BackButton from "../components/store/BackButton";
 
 // Only decides which screen to open after login. Real admin access is enforced by
@@ -53,6 +54,8 @@ const PERKS = [
 const LINKS = { admin: "/admin-login", staff: "/staff-login", rider: "/rider-login", shop: "/shop-login" };
 const WHO = { admin: "the Kadai Veedhi owner (Super Admin)", staff: "Kadai Veedhi office staff", rider: "delivery riders", shop: "partner shop owners and their team" };
 /** "This page is only for ... Please use kadaiveedhistore.com/<their link>." */
+// these login pages also have a Sign Up tab (a new shop / rider waits for the owner's approval)
+const CAN_SIGN_UP = ["shop", "rider"];
 const wrongLink = (only, theirs) =>
   `This page is only for ${WHO[only]}. Please use kadaiveedhistore.com${theirs ? LINKS[theirs] : "/signin"}${theirs ? "" : " (customers)"}.`;
 
@@ -70,6 +73,11 @@ export default function LoginScreen({ as: asProp }) {
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [loginId, setLoginId] = useState(""); // mobile number or email (Login tab)
+  // new shop / rider sign up
+  const [shopName, setShopName] = useState("");
+  const [area, setArea] = useState("");
+  const [district, setDistrict] = useState("");
+  const [vehicle, setVehicle] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -137,10 +145,17 @@ export default function LoginScreen({ as: asProp }) {
     }
     // Shop owner (login created by Kadai Veedhi in Admin -> Shops) -> seller dashboard
     const shop = await shopOfLogin(auth.localId, auth.idToken).catch(() => null);
-    if (shop?.status === "approved" || shop?.status === "blocked") {
+    // (a shop that signed up itself and waits for approval - or was not approved - sees its status on /shop)
+    if (shop?.status === "approved" || shop?.status === "blocked" || ((shop?.status === "pending" || shop?.status === "rejected") && (!only || only === "shop"))) {
       if (only && only !== "shop") throw new Error(wrongLink(only, "shop"));
       await startCustomer(auth, { name: shop.shopName }, "/shop");
       return "done";
+    }
+    // A rider who signed up and waits for the owner's approval
+    if (only === "rider") {
+      const req = await myRiderRequest(auth.localId, auth.idToken).catch(() => null);
+      if (req?.status === "pending") throw new Error("Please wait - your rider request is waiting for Kadai Veedhi's approval. We will call you. உங்கள் கோரிக்கை ஒப்புதலுக்காகக் காத்திருக்கிறது. நாங்கள் உங்களை அழைப்போம்.");
+      if (req?.status === "rejected") throw new Error("Please contact Kadai Veedhi - your rider request was not approved. உங்கள் கோரிக்கை ஏற்கப்படவில்லை. கடை வீதியைத் தொடர்பு கொள்ளவும்.");
     }
     if (only) throw new Error(only === "shop" ? "Please check - no shop is linked to this login. Use the mobile number Kadai Veedhi gave for your shop, or call us." : wrongLink(only, ""));
     return "customer";
@@ -151,7 +166,30 @@ export default function LoginScreen({ as: asProp }) {
     setError(m.startsWith("Please") || m.startsWith("Your staff") || m.startsWith("Your login") || m.startsWith("This page") ? m : authErrorText(e));
   };
 
+  // New shop (-> /shop shows "Waiting for approval") or new rider (-> request sent, log in after approval)
+  const handlePartnerSignup = async () => {
+    setError("");
+    setInfo("");
+    setLoading(true);
+    try {
+      if (only === "shop") {
+        const auth = await signUpShop({ shopName, ownerName: name, mobile, email, password, district, area });
+        await startCustomer(auth, { name: name.trim(), phone: `+91${cleanMobile(mobile)}` }, "/shop");
+        return;
+      }
+      await signUpRider({ name, mobile, email, password, area, vehicle });
+      setIsLogin(true);
+      setLoginId(cleanMobile(mobile) || mobile);
+      setPassword("");
+      setInfo("✅ Request sent! Kadai Veedhi will check and approve you, then you can log in here. கோரிக்கை அனுப்பப்பட்டது! ஒப்புதல் கிடைத்ததும் இங்கே உள்நுழையலாம்.");
+    } catch (e) {
+      showError(e);
+    }
+    setLoading(false);
+  };
+
   const handleSignup = async () => {
+    if (CAN_SIGN_UP.includes(only)) return handlePartnerSignup();
     setError("");
     setInfo("");
     const m = cleanMobile(mobile);
@@ -361,6 +399,43 @@ export default function LoginScreen({ as: asProp }) {
         {link("Skip for now", () => handleSavePhone(true), { alignSelf: "center", color: COLORS.muted })}
       </>
     );
+  } else if (!isLogin && CAN_SIGN_UP.includes(only)) {
+    const shopForm = only === "shop";
+    body = (
+      <>
+        {shopForm ? field("Shop name / கடையின் பெயர்", { nativeID: "su-shop", placeholder: "e.g. Sri Murugan Stores", value: shopName, onChangeText: setShopName, maxLength: 60 }) : null}
+        {field(shopForm ? "Owner name / உரிமையாளர் பெயர்" : "Your name / உங்கள் பெயர்", { nativeID: "su-name", placeholder: "Enter the name", value: name, onChangeText: setName, autoComplete: "name", maxLength: 60 })}
+        <View style={styles.inputBox}>
+          <Text style={styles.inputLabel}>Mobile number / மொபைல் எண்</Text>
+          <View style={styles.phoneRow}>
+            <Text style={styles.cc}>+91</Text>
+            <TextInput
+              nativeID="su-mobile"
+              style={[styles.input, styles.phoneInput]}
+              placeholder="10-digit mobile number"
+              placeholderTextColor="#aaa"
+              value={mobile}
+              onChangeText={(v) => setMobile(v.replace(/[^\d\s+]/g, ""))}
+              keyboardType="phone-pad"
+              autoComplete="tel-national"
+              maxLength={14}
+            />
+          </View>
+        </View>
+        {field("Email (optional) / மின்னஞ்சல் (விருப்பம்)", { nativeID: "su-email", placeholder: "you@example.com", value: email, onChangeText: setEmail, keyboardType: "email-address", autoCapitalize: "none", autoComplete: "email" })}
+        {field(shopForm ? "Shop area / town - கடையின் பகுதி / ஊர்" : "Area you can deliver in / நீங்கள் டெலிவரி செய்யும் பகுதி", { nativeID: "su-area", placeholder: "e.g. Pallipalayam", value: area, onChangeText: setArea })}
+        {shopForm
+          ? field("District / மாவட்டம்", { nativeID: "su-district", placeholder: "e.g. Erode", value: district, onChangeText: setDistrict })
+          : field("Vehicle / வாகனம்", { nativeID: "su-vehicle", placeholder: "e.g. Bike, Scooter, Cycle", value: vehicle, onChangeText: setVehicle })}
+        {passwordField("Create a password / கடவுச்சொல்", handleSignup)}
+        <Text style={styles.hint}>
+          {shopForm
+            ? "Kadai Veedhi checks every new shop and approves it. Then you can add products and start selling. ஒவ்வொரு புதிய கடையையும் கடை வீதி சரிபார்த்து ஒப்புதல் தரும்."
+            : "Kadai Veedhi checks every new rider and approves them. Then log in here with your mobile number and this password. ஒப்புதல் கிடைத்ததும் உங்கள் மொபைல் எண் மற்றும் இந்த கடவுச்சொல்லுடன் உள்நுழையவும்."}
+        </Text>
+        {mainButton(shopForm ? "Register my shop / கடையைப் பதிவு செய்" : "Send my request / கோரிக்கை அனுப்பு", handleSignup)}
+      </>
+    );
   } else if (!isLogin) {
     body = (
       <>
@@ -414,9 +489,13 @@ export default function LoginScreen({ as: asProp }) {
         </View>
       )}
 
-      <Text style={styles.formTitle} nativeID="login-title">{only === "admin" ? "🔐 Admin login" : only === "staff" ? "🧑‍💼 Staff login" : only === "rider" ? "🛵 Delivery rider login" : only === "shop" ? "🏪 Shop login" : isLogin ? "Welcome back" : "Create your account"}</Text>
+      <Text style={styles.formTitle} nativeID="login-title">{!isLogin && only === "shop" ? "🏪 New shop sign up" : !isLogin && only === "rider" ? "🛵 New rider sign up" : only === "admin" ? "🔐 Admin login" : only === "staff" ? "🧑‍💼 Staff login" : only === "rider" ? "🛵 Delivery rider login" : only === "shop" ? "🏪 Shop login" : isLogin ? "Welcome back" : "Create your account"}</Text>
       <Text style={styles.formSub}>
-        {only === "admin"
+        {!isLogin && only === "shop"
+          ? "Sell on Kadai Veedhi - fill in your shop details. கடை வீதியில் விற்க - உங்கள் கடை விவரங்களை நிரப்பவும்."
+          : !isLogin && only === "rider"
+            ? "Deliver for Kadai Veedhi - fill in your details. கடை வீதிக்கு டெலிவரி செய்ய - உங்கள் விவரங்களை நிரப்பவும்."
+            : only === "admin"
           ? "For the Kadai Veedhi owner only."
           : only === "staff"
             ? "For Kadai Veedhi office staff - log in with the email (or mobile number) and password the owner gave you."
@@ -429,11 +508,11 @@ export default function LoginScreen({ as: asProp }) {
               : "Sign up in a minute and start ordering."}
       </Text>
 
-      {only ? null : <View style={styles.toggleRow}>
-        <TouchableOpacity style={[styles.toggleBtn, isLogin && styles.toggleActive]} onPress={() => switchMode(true)}>
+      {only && !CAN_SIGN_UP.includes(only) ? null : <View style={styles.toggleRow}>
+        <TouchableOpacity nativeID="tab-login" style={[styles.toggleBtn, isLogin && styles.toggleActive]} onPress={() => switchMode(true)}>
           <Text style={[styles.toggleText, isLogin && styles.toggleTextActive]}>Login</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.toggleBtn, !isLogin && styles.toggleActive]} onPress={() => switchMode(false)}>
+        <TouchableOpacity nativeID="tab-signup" style={[styles.toggleBtn, !isLogin && styles.toggleActive]} onPress={() => switchMode(false)}>
           <Text style={[styles.toggleText, !isLogin && styles.toggleTextActive]}>Sign Up</Text>
         </TouchableOpacity>
       </View>}
@@ -442,7 +521,7 @@ export default function LoginScreen({ as: asProp }) {
         {info ? <Text style={styles.infoText}>{info}</Text> : null}
         {body}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        {step === "form" ? (
+        {step === "form" && (isLogin || !only) ? (
           <>
             <View style={styles.orRow}>
               <View style={styles.orLine} />
@@ -455,9 +534,9 @@ export default function LoginScreen({ as: asProp }) {
             </TouchableOpacity>
           </>
         ) : null}
-        {step === "form" && !only ? (
+        {step === "form" && (!only || CAN_SIGN_UP.includes(only)) ? (
           <TouchableOpacity onPress={() => switchMode(!isLogin)}>
-            <Text style={styles.switchText}>{isLogin ? "New here? Create an account" : "Already have an account? Login"}</Text>
+            <Text style={styles.switchText}>{isLogin ? (only === "shop" ? "New shop? Sign up here" : only === "rider" ? "New rider? Sign up here" : "New here? Create an account") : "Already have an account? Login"}</Text>
           </TouchableOpacity>
         ) : null}
         <View style={styles.otherLogins} nativeID="other-logins">

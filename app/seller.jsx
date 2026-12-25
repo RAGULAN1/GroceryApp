@@ -143,7 +143,7 @@ export function SellerScreen({ viewShopId = "" }) {
   else if (shop.status !== "approved" && !shop.superView) {
     const st = SHOP_STATUS[shop.status] || SHOP_STATUS.pending;
     body = (
-      <Box title={shop.shopName} text={`${st.emoji} ${t(st.label)}.${shop.adminNote ? ` ${shop.adminNote}` : ""} ${t("Please contact Kadai Veedhi.")}`}>
+      <Box title={shop.shopName} text={`${st.emoji} ${t(st.label)}.${shop.adminNote ? ` ${shop.adminNote}` : ""} ${shop.status === "pending" ? t("Kadai Veedhi will check your shop and approve it soon. We will call you on your mobile number.") : t("Please contact Kadai Veedhi.")}`}>
         <Btn label="Contact Kadai Veedhi" onPress={() => router.push("/contact")} />
       </Box>
     );

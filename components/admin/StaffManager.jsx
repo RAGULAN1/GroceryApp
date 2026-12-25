@@ -8,6 +8,7 @@ import { STAFF_ACTIONS, STAFF_EMAIL_DOMAIN, STAFF_PERMS, createStaff, deleteStaf
 import UserTabs, { daysAgo, timeOf } from "./UserTabs";
 import { RIDER_KEYS, RIDER_PERMS, useStaffRoles } from "../../lib/roles";
 import RolePicker from "./RolePicker";
+import RiderRequests from "./RiderRequests";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -360,6 +361,7 @@ export default function StaffManager({ kind = "", orders = [] }) {
       <Pressable nativeID="add-login" style={styles.createBtn} onPress={() => setEditing(riders ? { ...EMPTY_RIDER, perms: [...EMPTY_RIDER.perms] } : { ...EMPTY, perms: [...EMPTY.perms] })}>
         <Text style={styles.createText}>{riders ? "➕ Add new rider" : "➕ Create staff login"}</Text>
       </Pressable>
+      {riders ? <RiderRequests onApproved={load} /> : null}
       {kind && list ? (
         <View style={{ marginTop: 12 }}>
           <UserTabs tabs={tabs} active={tab} onChange={setTab} />
