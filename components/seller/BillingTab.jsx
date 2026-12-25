@@ -6,7 +6,7 @@ import { useLang } from "../../lib/i18n";
 import { showAlert } from "../../lib/alert";
 import { PAYMENT_MODES, billLabel, billTotals, fetchBills, offlineBills, paymentLabel, periodRange, saveBill, syncOfflineBills, voidBill } from "../../lib/bills";
 import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
-import { cleanCode, ensureCodes, findByCode, showCode } from "../../lib/productCodes";
+import { cleanCode, ensureCodes, findByCode, linkBarcode, showCode } from "../../lib/productCodes";
 import { PAPERS, billText, getPaper, printBill, setPaper, shopHeader } from "../../lib/billPrint";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
@@ -16,6 +16,65 @@ import { shopCan } from "../../lib/roles";
 import { readScaleGrams, scaleSupported } from "../../lib/scale";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
+const looksLikeBarcode = (v) => /^\d{6,14}$/.test(String(v || "").trim());
+
+/**
+ * A barcode scanner gun types very fast (a few ms per key) and ends with Enter. This listens on the whole
+ * Billing page, so a scan works even when the cursor is not in the search box: when a very fast burst of
+ * keys ends with Enter, the box that had the cursor is put back as it was and onScan(code) gets the code.
+ * Nothing is ever swallowed while typing, so normal (human) typing is never changed.
+ * skipIds: boxes that handle Enter themselves (the search box).
+ */
+function useScannerGun(onScan, skipIds) {
+  const cb = useRef(onScan);
+  cb.current = onScan;
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const FAST = 35; // ms between keys: scanners are ~5-20, people ~100+
+    let buf = "", last = 0, scanning = false, first = null; // first = { el, value } before the first fast key
+    const restore = () => {
+      const { el, value } = first || {};
+      if (!el || !("value" in el)) return;
+      const proto = el.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const onKey = (e) => {
+      const el = e.target;
+      if (el?.id && skipIds.includes(el.id)) return;
+      const now = Date.now();
+      const gap = now - last;
+      last = now;
+      if (e.key === "Enter") {
+        if (scanning && buf.length >= 6 && gap <= 100) {
+          e.preventDefault();
+          e.stopPropagation();
+          const code = buf;
+          restore();
+          cb.current(code);
+        }
+        buf = "";
+        scanning = false;
+        first = null;
+        return;
+      }
+      if (e.key.length !== 1 || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (gap > FAST || !buf) {
+        // could be the first key of a scan: remember the box as it was
+        buf = e.key;
+        scanning = false;
+        first = { el, value: el && "value" in el ? el.value : undefined };
+        return;
+      }
+      // keys this fast = a scanner gun (still typed into the box; put back on Enter)
+      scanning = true;
+      buf += e.key;
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- skipIds is a fixed list
+  }, []);
+}
 
 /** Counter bill (from the shop's products or typed items) -> plain bill for printing / WhatsApp. */
 export function counterBill(b, shop) {
@@ -57,6 +116,9 @@ export default function BillingTab({ shop }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null); // the bill just saved
   const [history, setHistory] = useState(null);
+  const [unknown, setUnknown] = useState(""); // a scanned barcode no product has yet
+  const [linkQ, setLinkQ] = useState("");
+  const canLink = shopCan(shop, "products:edit");
 
   // products: from the internet, else the copy saved on this phone (so billing works offline)
   const cacheKey = `kv_listings_${shop.id}`;
@@ -141,13 +203,55 @@ export default function BillingTab({ shop }) {
   /** A barcode (camera, scanner gun or typed) or a product code (#MA01 / ma1) -> add that product. Returns true when found. */
   const addByBarcode = (code) => {
     const p = findByCode(products, code);
-    if (p) add(p);
+    if (p) {
+      add(p);
+      setUnknown("");
+    }
     return !!p;
+  };
+  // a scan: add the product, or offer to link this new barcode to one
+  const onScan = (code) => {
+    const c = String(code || "").trim();
+    if (!c || addByBarcode(c)) return;
+    setUnknown(c);
+    setLinkQ("");
+  };
+  useScannerGun(onScan, ["bill-search", "bill-link-search"]);
+  // the cursor waits in the search box, ready for the next scan or search
+  useEffect(() => {
+    if (products) setTimeout(() => searchRef.current?.focus(), 100);
+  }, [products]);
+  const linkMatches = useMemo(() => {
+    const lq = linkQ.trim().toLowerCase().replace(/^#/, "");
+    if (!unknown || !lq) return [];
+    return (products || []).filter((p) => `${p.name} ${p.nameTa || ""} ${p.code || ""}`.toLowerCase().includes(lq)).slice(0, 8);
+  }, [products, linkQ, unknown]);
+  const linkTo = async (p) => {
+    setBusy(true);
+    try {
+      await linkBarcode(shop.id, p.id, unknown);
+      const updated = { ...p, barcode: unknown };
+      setProducts((l) => {
+        const next = (l || []).map((x) => (x.id === p.id ? updated : x));
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      add(updated);
+      setUnknown("");
+      setLinkQ("");
+      searchRef.current?.focus();
+    } catch (e) {
+      showAlert(t("Could not save"), e.message);
+    } finally {
+      setBusy(false);
+    }
   };
   const scan = async () => {
     try {
       const code = await scanBarcode({ title: t("Point the camera at the barcode"), close: t("Close") });
-      if (code && !addByBarcode(code)) showAlert(t("Not found"), t("No product has the barcode {code}. Add it to the product in My products.", { code }));
+      if (code) onScan(code);
     } catch {
       showAlert(t("Camera scan not available"), t("This browser cannot scan with the camera. Type the barcode number, or use a barcode scanner gun."));
     }
@@ -254,8 +358,12 @@ export default function BillingTab({ shop }) {
               value={q}
               onChangeText={setQ}
               onSubmitEditing={() => {
-                // Enter: barcode / code first, else the only (or first) match
+                // Enter: barcode / code first, else the only (or first) match, else a new barcode -> link it
                 if (addByBarcode(q) || (shown[0] && add(shown[0]) !== false)) setQ("");
+                else if (looksLikeBarcode(q)) {
+                  onScan(q);
+                  setQ("");
+                }
                 searchRef.current?.focus();
               }}
               ref={searchRef}
@@ -265,6 +373,42 @@ export default function BillingTab({ shop }) {
             />
             {cameraScanSupported() ? <Btn nativeID="bill-scan" label="📷 Scan" onPress={scan} /> : null}
           </View>
+          {unknown ? (
+            <View style={styles.unknown} nativeID="bill-unknown">
+              <Text style={styles.unknownTitle}>
+                ⚠️ {t("Barcode {code} is not on any product.", { code: unknown })}
+              </Text>
+              {canLink ? (
+                <>
+                  <Text style={styles.muted}>{t("Find the product to link this barcode to it. Next time the scan adds it at once.")}</Text>
+                  <TextInput nativeID="bill-link-search" value={linkQ} onChangeText={setLinkQ} autoFocus placeholder={t("Product name or code")} placeholderTextColor="#9AA096" style={styles.input} />
+                  {linkMatches.map((p) => (
+                    <Pressable key={p.id} nativeID={`bill-link-${p.id}`} disabled={busy} onPress={() => linkTo(p)} style={styles.result}>
+                      <Text style={styles.tileEmoji}>{p.emoji || "🛒"}</Text>
+                      <Text style={[styles.tileName, { flex: 1 }]} numberOfLines={1}>
+                        {p.code ? <Text style={styles.tileCode}>{showCode(p.code)} </Text> : null}
+                        {p.name}
+                        {p.barcode ? <Text style={styles.tileUnit}> · {t("has another barcode")}</Text> : null}
+                      </Text>
+                      <Text style={styles.resultAdd}>🔗</Text>
+                    </Pressable>
+                  ))}
+                </>
+              ) : (
+                <Text style={styles.muted}>{t("Ask the shop owner to add this barcode to the product in My products.")}</Text>
+              )}
+              <Pressable
+                nativeID="bill-unknown-close"
+                onPress={() => {
+                  setUnknown("");
+                  searchRef.current?.focus();
+                }}
+                style={{ alignSelf: "flex-start" }}
+              >
+                <Text style={styles.unknownClose}>✕ {t("Close")}</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {products === null ? <ActivityIndicator color={COLORS.green} style={{ margin: 16 }} /> : null}
           {products && products.length === 0 ? <Text style={styles.muted}>{t("Add products in \"My products\" first - or type items below.")}</Text> : null}
           {products?.length > 0 && !sq ? <Text style={styles.muted} nativeID="bill-search-hint">🔎 {t("Type a product name, code or barcode to find it.")}</Text> : null}
@@ -476,6 +620,9 @@ function Btn({ label, onPress, solid, danger, busy, nativeID }) {
 }
 
 const styles = StyleSheet.create({
+  unknown: { backgroundColor: "#FFF8EC", borderWidth: 1, borderColor: "#F0D78C", borderRadius: 12, padding: 12, gap: 8, marginTop: 10 },
+  unknownTitle: { fontWeight: "800", color: COLORS.text },
+  unknownClose: { color: COLORS.muted, fontWeight: "700", paddingVertical: 4 },
   card: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 14, gap: 8 },
   h2: { fontSize: 18, fontWeight: "800", color: COLORS.text },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
