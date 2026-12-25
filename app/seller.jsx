@@ -11,6 +11,7 @@ import BillingTab from "../components/seller/BillingTab";
 import StockInTab from "../components/seller/StockInTab";
 import SalesTab from "../components/seller/SalesTab";
 import TeamTab from "../components/seller/TeamTab";
+import DashboardTab from "../components/seller/DashboardTab";
 import StockReport from "../components/seller/StockReport";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
@@ -92,7 +93,7 @@ export function SellerScreen({ viewShopId = "" }) {
   const superOk = useSuperAdmin(!!viewShopId);
   const loggedIn = viewShopId ? superOk : customerLoggedIn;
   const [shop, setShop] = useState(undefined);
-  const [tab, setTab] = useState("orders");
+  const [tab, setTab] = useState("dashboard");
   const [error, setError] = useState("");
   const feed = useShopOrderFeed(shop?.status === "approved" ? shop.id : null);
   const newCount = (feed.orders || []).filter((o) => o.status === "Placed").length;
@@ -112,8 +113,9 @@ export function SellerScreen({ viewShopId = "" }) {
   const pageOf = (k) => (k === "shop" ? "settings" : k === "suppliers" ? "products" : k);
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
   // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
-  const allowedTabs = ["orders", "billing", "stock", "sales", "stockreport", "products", "suppliers", "master", "shop", "team"].filter((k) =>
-    k === "team" ? !!shop && !shop.team : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
+  // 🏠 Dashboard: everyone (its cards follow the ticks)
+  const allowedTabs = ["dashboard", "orders", "billing", "stock", "sales", "stockreport", "products", "suppliers", "master", "shop", "team"].filter((k) =>
+    k === "dashboard" ? true : k === "team" ? !!shop && !shop.team : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
 
@@ -173,6 +175,7 @@ export function SellerScreen({ viewShopId = "" }) {
         </View>
         {!shop.team || shopCan(shop, "orders") ? <OpenCloseBar shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} /> : null}
         {!curTab ? <Text style={styles.muted}>{t("Your shop plan does not include this page. Please contact Kadai Veedhi.")}</Text> : null}
+        {curTab === "dashboard" && <DashboardTab shop={shop} orders={feed.orders} onOpen={setTab} />}
         {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "orders:edit")} />}
         {curTab === "billing" && <BillingTab shop={shop} />}
         {curTab === "stock" && <StockInTab shop={shop} />}
@@ -205,6 +208,7 @@ export function SellerScreen({ viewShopId = "" }) {
   const ready = shop && (shop.status === "approved" || shop.superView) && (shop.mustChangePassword !== true || !!shop.team || shop.superView);
   // side menu (groups open like a dropdown)
   const MENU = [
+    { key: "dashboard", label: t("Dashboard"), icon: "home-outline" },
     { key: "orders", label: t("Orders"), icon: "receipt-outline", badge: newCount || null },
     {
       key: "g-billing",
