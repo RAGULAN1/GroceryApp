@@ -385,9 +385,6 @@ export default function LoginScreen({ as: asProp }) {
         {passwordField("Create a password", handleSignup)}
         <Text style={styles.hint}>You can log in with your mobile number or email and this password.</Text>
         {mainButton("Create account", handleSignup)}
-        <Text style={styles.sellerNote} nativeID="seller-note">
-          🏪 Shop owner? You don&apos;t need to sign up - Kadai Veedhi gives you your seller login. Call or WhatsApp us, then log in on the Login tab.
-        </Text>
       </>
     );
   } else {
@@ -464,7 +461,8 @@ export default function LoginScreen({ as: asProp }) {
           </TouchableOpacity>
         ) : null}
         <View style={styles.otherLogins} nativeID="other-logins">
-          {[["shop", "🏪 Shop owner"], ["rider", "🛵 Delivery rider"], ["staff", "🧑‍💼 Staff"], ["admin", "🔐 Admin"]].map(([k, l]) =>
+          {/* shops and riders go to their own login page; Staff and Admin links are not shown (they use their own links) */}
+          {[["shop", "🏪 Shop owner"], ["rider", "🛵 Delivery rider"]].map(([k, l]) =>
             only !== k ? <View key={k}>{link(l, () => router.replace(LINKS[k]), styles.otherLink)}</View> : null,
           )}
           {only ? link("🛒 Customer", () => router.replace("/signin"), styles.otherLink) : null}
@@ -514,7 +512,6 @@ export default function LoginScreen({ as: asProp }) {
 const styles = StyleSheet.create({
   otherLogins: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#EEE" },
   otherLink: { color: COLORS.muted, fontSize: 13, fontWeight: "600" },
-  sellerNote: { marginTop: 12, backgroundColor: "#FFF8E6", borderRadius: 10, padding: 10, color: COLORS.text, fontSize: 13, lineHeight: 18 },
   container: { flex: 1, backgroundColor: COLORS.cream },
   content: { paddingHorizontal: 20, paddingBottom: 40 },
   header: { alignItems: "center", marginBottom: 28 },
