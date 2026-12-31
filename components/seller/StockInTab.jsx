@@ -7,10 +7,22 @@ import { addStock } from "../../lib/bills";
 import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
 import { ensureCodes, findByCode, linkBarcode, showCode } from "../../lib/productCodes";
 import { fetchListings, stockOf } from "../../lib/shops";
-import { latestRates, loadStockIns, recordStockIn } from "../../lib/shopBooks";
+import { addSupplierDue, latestRates, loadStockIns, recordStockIn } from "../../lib/shopBooks";
+import { loadSuppliers } from "../../lib/suppliers";
+import { shopCan } from "../../lib/roles";
 import { formatPrice } from "../../lib/price";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
+
+// the supplier last chosen for each product (this phone only), so it is picked by itself next time
+const supKey = (shopId) => `kv_stock_sup_${shopId}`;
+const lastSups = (shopId) => {
+  try {
+    return JSON.parse((typeof localStorage !== "undefined" && localStorage.getItem(supKey(shopId))) || "{}");
+  } catch {
+    return {};
+  }
+};
 
 const looksLikeBarcode = (v) => /^\d{6,14}$/.test(String(v || "").trim());
 
@@ -29,6 +41,10 @@ export default function StockInTab({ shop }) {
   const [qty, setQty] = useState("1");
   const [rate, setRate] = useState(""); // buy rate per item (for Expenses & profit)
   const [rates, setRates] = useState({}); // last buy rate of each product
+  const [sups, setSups] = useState([]); // the shop's suppliers (needs the My products tick)
+  const [supId, setSupId] = useState("");
+  const [onCredit, setOnCredit] = useState(false);
+  const [billNo, setBillNo] = useState("");
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState([]); // added in this visit
   const searchRef = useRef(null);
@@ -45,6 +61,10 @@ export default function StockInTab({ shop }) {
     loadStockIns(shop.id, new Date(Date.now() - 365 * 86400000).toISOString())
       .then((l) => setRates(latestRates(l)))
       .catch(() => {});
+    if (shopCan(shop, "products"))
+      loadSuppliers(shop.id)
+        .then((l) => setSups(l.filter((x) => x.active !== false)))
+        .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per shop
   }, [shop.id]);
 
@@ -62,6 +82,10 @@ export default function StockInTab({ shop }) {
     setQ("");
     setQty("1");
     setRate(rates[p.id] ? String(rates[p.id]) : "");
+    const last = lastSups(shop.id)[p.id] || "";
+    setSupId(sups.some((x) => x.id === last) ? last : "");
+    setOnCredit(false);
+    setBillNo("");
   };
   /** barcode / code typed, scanned or from the scanner gun */
   const lookup = (text) => {
@@ -111,7 +135,21 @@ export default function StockInTab({ shop }) {
       await recordStockIn(shop.id, { listingId: picked.id, name: picked.name, unit: picked.unit, qty: n, buyRate: r }, shop.team?.name || "").catch(() => (rateSaved = false));
       if (r > 0) setRates((x) => ({ ...x, [picked.id]: r }));
       if (!rateSaved) showAlert(t("Stock added"), t("The buy rate could not be saved. Please check the internet."));
-      setLog((g) => [{ id: `${picked.id}-${Date.now()}`, name: picked.name, code: picked.code, qty: n, now, rate: r }, ...g].slice(0, 30));
+      const sup = sups.find((x) => x.id === supId);
+      let credit = "";
+      if (sup) {
+        try {
+          localStorage.setItem(supKey(shop.id), JSON.stringify({ ...lastSups(shop.id), [picked.id]: sup.id }));
+        } catch {
+          // private mode - fine
+        }
+        if (onCredit && r * n > 0) {
+          await addSupplierDue(shop.id, { supplierId: sup.id, supplierName: sup.name, type: "bill", amount: r * n, billNo, note: `${n} × ${picked.name}` }, shop.team?.name || "")
+            .then(() => (credit = sup.name))
+            .catch(() => showAlert(t("Stock added"), t("The supplier due could not be saved. Add it in Suppliers -> Supplier dues.")));
+        }
+      }
+      setLog((g) => [{ id: `${picked.id}-${Date.now()}`, name: picked.name, code: picked.code, qty: n, now, rate: r, credit }, ...g].slice(0, 30));
       setPicked(null);
       setQty("1");
       searchRef.current?.focus?.();
@@ -208,6 +246,27 @@ export default function StockInTab({ shop }) {
             <TextInput nativeID="stock-rate" value={rate} onChangeText={(v) => setRate(v.replace(/[^\d.]/g, "").slice(0, 9))} keyboardType="numeric" placeholder="₹" placeholderTextColor="#9AA096" style={[styles.input, { width: 120 }]} />
             {Number(rate) > 0 && Number(qty) > 0 ? <Text style={styles.muted} nativeID="stock-rate-total">{t("Total")}: {rs(Number(rate) * Number(qty))}</Text> : <Text style={styles.muted}>{t("What you paid the supplier - used for Expenses & profit.")}</Text>}
           </View>
+          {sups.length ? (
+            <>
+              <Text style={styles.label}>{t("Supplier (optional)")}</Text>
+              <View style={styles.row}>
+                {sups.map((x) => (
+                  <Pressable key={x.id} nativeID={`stock-sup-${x.id}`} onPress={() => { setSupId(supId === x.id ? "" : x.id); if (supId === x.id) setOnCredit(false); }} style={[styles.chip, supId === x.id && styles.chipOn]}>
+                    <Text style={[styles.chipText, supId === x.id && { color: "#fff" }]}>{x.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {supId && (shopCan(shop, "stock:add") || shopCan(shop, "products:edit")) ? (
+                <View style={styles.row}>
+                  <Pressable nativeID="stock-credit" onPress={() => setOnCredit(!onCredit)} style={[styles.chip, onCredit && styles.chipOn]}>
+                    <Text style={[styles.chipText, onCredit && { color: "#fff" }]}>{onCredit ? "☑" : "☐"} {t("Bought on credit (add to supplier due)")}</Text>
+                  </Pressable>
+                  {onCredit ? <TextInput nativeID="stock-billno" value={billNo} onChangeText={setBillNo} maxLength={40} placeholder={t("Supplier bill no. (optional)")} placeholderTextColor="#9AA096" style={[styles.input, { width: 200 }]} /> : null}
+                </View>
+              ) : null}
+              {onCredit && !(Number(rate) > 0) ? <Text style={styles.muted}>{t("Type the buy rate - the due is rate × how many.")}</Text> : null}
+            </>
+          ) : null}
           <View style={styles.row}>
             <Pressable nativeID="stock-add" disabled={busy} onPress={save} style={[styles.btn, styles.btnSolid, busy && { opacity: 0.6 }]}>
               {busy ? <ActivityIndicator color="#fff" size="small" /> : <Text style={[styles.btnText, { color: "#fff" }]}>➕ {t("Add {n} to stock", { n: Number(qty) || 0 })}</Text>}
@@ -226,6 +285,7 @@ export default function StockInTab({ shop }) {
             <Text key={g.id} style={styles.logLine}>
               {showCode(g.code)} {g.name}: +{g.qty} → {t("Stock")} {Number.isFinite(g.now) ? g.now : "-"}
               {g.rate ? ` · ${rs(g.rate)} × ${g.qty} = ${rs(g.rate * g.qty)}` : ""}
+              {g.credit ? ` · 📥 ${t("On credit from {name}", { name: g.credit })}` : ""}
             </Text>
           ))}
         </View>

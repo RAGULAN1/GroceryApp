@@ -474,6 +474,38 @@ service cloud.firestore {
                           || exists(/databases/$(database)/documents/shops/$(shopId)/suppliers/$(request.resource.data.supplierId)));
         allow update, delete: if isOwner();
       }
+      // Staff attendance + salary (Settings -> Staff attendance): see with "Sales & bills", change with "Add expenses" (sales:add).
+      match /workers/{workerId} {
+        allow read: if isOwner() || (isApprovedOwner() && shopUserCan(shopId, 'sales'));
+        allow create, update: if (isOwner() || (isApprovedOwner() && shopUserAct(shopId, 'sales', 'add')))
+                              && request.resource.data.keys().hasOnly(['name', 'phone', 'salary', 'active', 'createdAt'])
+                              && request.resource.data.name is string
+                              && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+                              && request.resource.data.salary is number
+                              && request.resource.data.salary >= 0 && request.resource.data.salary <= 10000000
+                              && request.resource.data.active is bool;
+        allow delete: if isOwner();
+      }
+      match /attendance/{day} {
+        allow read: if isOwner() || (isApprovedOwner() && shopUserCan(shopId, 'sales'));
+        allow create, update: if (isOwner() || (isApprovedOwner() && shopUserAct(shopId, 'sales', 'add')))
+                              && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+                              && request.resource.data.day == day
+                              && request.resource.data.keys().hasOnly(['day', 'marks', 'at', 'by'])
+                              && request.resource.data.marks is map
+                              && request.resource.data.marks.size() <= 100;
+        allow delete: if isOwner();
+      }
+      // Old prices (Quick price change): written with the price change by "My products - Edit". Never changed.
+      match /priceLog/{logId} {
+        allow read: if isOwner() || (isApprovedOwner() && shopUserCan(shopId, 'products'));
+        allow create: if (isOwner() || (isApprovedOwner() && shopUserAct(shopId, 'products', 'edit')))
+                      && request.resource.data.keys().hasOnly(['listingId', 'name', 'unit', 'old', 'new', 'at', 'by'])
+                      && request.resource.data.old is number
+                      && request.resource.data.new is number
+                      && request.resource.data.new >= 0 && request.resource.data.new <= 10000000;
+        allow update, delete: if isOwner();
+      }
       // Credit book: one record per customer mobile + its entries (credit bill, payment, cancelled bill).
       // Counter billing gives credit (billing:add) and records payments; cancelling a credit bill (billing:edit) takes it off.
       function creditWriter() {
