@@ -1,0 +1,155 @@
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { router } from "expo-router";
+import { COLORS } from "../../constants/store";
+import { useLang } from "../../lib/i18n";
+
+// How to use the shop screen - short steps, Tamil + English (shown in the chosen language).
+// tab: the page the "Open" button goes to.
+export const HELP = [
+  {
+    id: "billing", icon: "🧾", tab: "billing",
+    en: "Counter billing", ta: "கவுண்டர் பில்லிங்",
+    steps: [
+      ["Scan the barcode, or type the product code (#MA01) or name.", "பார்கோடு ஸ்கேன் செய்யவும், அல்லது பொருள் குறியீடு (#MA01) / பெயரை டைப் செய்யவும்."],
+      ["Change how many with + and −. Loose items: type the weight.", "+ / − மூலம் எண்ணிக்கையை மாற்றவும். உதிரிப் பொருட்களுக்கு எடையை டைப் செய்யவும்."],
+      ["Choose Cash, UPI, Card or Credit, then Save. Print or send the bill on WhatsApp.", "ரொக்கம், UPI, கார்டு அல்லது கடன் தேர்ந்தெடுத்து சேமிக்கவும். பில்லை அச்சிடலாம் அல்லது WhatsApp-ல் அனுப்பலாம்."],
+      ["No internet? Bills are saved on the phone and go up by themselves later.", "இணையம் இல்லையா? பில்கள் போனில் சேமிக்கப்பட்டு பிறகு தானாக ஏறும்."],
+      ["Type the customer's mobile to see them in Counter customers and give loyalty points.", "வாடிக்கையாளர் மொபைலை டைப் செய்தால் கவுண்டர் வாடிக்கையாளர்களில் தெரியும், லாயல்டி புள்ளிகளும் கிடைக்கும்."],
+    ],
+  },
+  {
+    id: "credit", icon: "📒", tab: "credit",
+    en: "Credit book", ta: "கடன் புத்தகம்",
+    steps: [
+      ["At billing choose 📒 Credit, with the customer's name and mobile. It goes into the credit book.", "பில்லிங்கில் 📒 கடன் தேர்ந்தெடுத்து, பெயர் மற்றும் மொபைல் டைப் செய்யவும். கடன் புத்தகத்தில் சேரும்."],
+      ["When the customer pays, open Credit book, tap their name, then Payment.", "வாடிக்கையாளர் பணம் கொடுத்தால், கடன் புத்தகத்தில் அவர் பெயரைத் தொட்டு வரவு சேர்க்கவும்."],
+      ["Tap Reminder to send the balance on WhatsApp.", "நினைவூட்டல் அழுத்தி பாக்கியை WhatsApp-ல் அனுப்பவும்."],
+    ],
+  },
+  {
+    id: "stock", icon: "📦", tab: "stock",
+    en: "Add stock and Stock out", ta: "ஸ்டாக் சேர் மற்றும் ஸ்டாக் வெளியே",
+    steps: [
+      ["When goods come, open Add stock, scan or search, type how many and the buy rate.", "பொருட்கள் வந்ததும், ஸ்டாக் சேர் திறந்து, ஸ்கேன் / தேடி, எத்தனை மற்றும் வாங்கிய விலையை டைப் செய்யவும்."],
+      ["Bought on credit? Choose the supplier and tick 'Bought on credit' - the supplier due goes up.", "கடனில் வாங்கினீர்களா? சப்ளையரைத் தேர்ந்தெடுத்து 'கடனில் வாங்கியது' டிக் செய்யவும் - சப்ளையர் பாக்கி கூடும்."],
+      ["Damaged, expired or sent back? Use Stock out - the stock goes down and the loss is counted.", "சேதம், காலாவதி அல்லது திருப்பி அனுப்பியதா? ஸ்டாக் வெளியே பயன்படுத்தவும் - ஸ்டாக் குறையும், நஷ்டம் கணக்கிடப்படும்."],
+    ],
+  },
+  {
+    id: "prices", icon: "⚡", tab: "prices",
+    en: "Today's prices and labels", ta: "இன்றைய விலைகள் மற்றும் லேபிள்கள்",
+    steps: [
+      ["Open Today's prices, type the new prices, then Save. Old prices are kept.", "இன்றைய விலைகள் திறந்து, புதிய விலைகளை டைப் செய்து சேமிக்கவும். பழைய விலைகள் இருக்கும்."],
+      ["Open Billing → Labels, tap + for each product, then Print. The barcode scans at the counter.", "பில்லிங் → லேபிள்கள் திறந்து, ஒவ்வொரு பொருளுக்கும் + அழுத்தி அச்சிடவும். பார்கோடு கவுண்டரில் ஸ்கேன் ஆகும்."],
+    ],
+  },
+  {
+    id: "orders", icon: "📲", tab: "orders",
+    en: "Online orders", ta: "ஆன்லைன் ஆர்டர்கள்",
+    steps: [
+      ["Keep the shop OPEN and turn on notifications to hear new orders.", "கடையை திறந்து வைத்து, அறிவிப்புகளை இயக்கினால் புதிய ஆர்டர் ஒலி கேட்கும்."],
+      ["Check the price note, then Accept & pack. Mark Out for delivery and Delivered.", "விலைக் குறிப்பைப் பார்த்து ஏற்று பேக் செய்யவும். பிறகு டெலிவரிக்குப் புறப்பட்டது, டெலிவரி ஆனது என்று குறிக்கவும்."],
+    ],
+  },
+  {
+    id: "close", icon: "🌙", tab: "dayclose",
+    en: "Day closing", ta: "நாள் முடிவு",
+    steps: [
+      ["At night open Reports → Day closing. Type the morning opening cash.", "இரவு அறிக்கைகள் → நாள் முடிவு திறக்கவும். காலை தொடக்க ரொக்கத்தை டைப் செய்யவும்."],
+      ["Count the cash and type it. You see Short, Extra or Matches.", "ரொக்கத்தை எண்ணி டைப் செய்யவும். குறைவு, அதிகம் அல்லது சரி என்று தெரியும்."],
+      ["Send it on WhatsApp or print it.", "WhatsApp-ல் அனுப்பலாம் அல்லது அச்சிடலாம்."],
+    ],
+  },
+  {
+    id: "profit", icon: "💸", tab: "profit",
+    en: "Expenses & profit", ta: "செலவு & லாபம்",
+    steps: [
+      ["Add rent, EB, salary and other expenses here.", "வாடகை, EB, சம்பளம், மற்ற செலவுகளை இங்கே சேர்க்கவும்."],
+      ["See sales − stock bought − expenses = profit for this month or last month.", "இந்த மாதம் / கடந்த மாதம் விற்பனை − வாங்கியது − செலவு = லாபம் பார்க்கவும்."],
+      ["Send the report on WhatsApp, or Download for CA (Excel).", "அறிக்கையை WhatsApp-ல் அனுப்பலாம், அல்லது CA-க்கு Excel பதிவிறக்கலாம்."],
+    ],
+  },
+  {
+    id: "staff", icon: "🗓", tab: "attendance",
+    en: "Staff attendance & salary", ta: "பணியாளர் வருகை & சம்பளம்",
+    steps: [
+      ["Add your staff with their monthly salary.", "பணியாளர்களை மாதச் சம்பளத்துடன் சேர்க்கவும்."],
+      ["Mark Present, Half day or Absent each day.", "தினமும் வந்தார், அரை நாள் அல்லது வரவில்லை என்று குறிக்கவும்."],
+      ["At month end tap Pay salary - it goes into Expenses.", "மாத இறுதியில் சம்பளம் கொடு அழுத்தவும் - செலவில் சேரும்."],
+    ],
+  },
+  {
+    id: "team", icon: "👥", tab: "team",
+    en: "My team (logins)", ta: "என் குழு (உள்நுழைவு)",
+    steps: [
+      ["Add a Manager or Billing person with their own login.", "மேலாளர் அல்லது பில்லிங் நபரை அவர்களுக்கான உள்நுழைவுடன் சேர்க்கவும்."],
+      ["Tick only the pages they may use.", "அவர்கள் பயன்படுத்தக்கூடிய பக்கங்களை மட்டும் டிக் செய்யவும்."],
+    ],
+  },
+];
+
+/** Shop screen -> Settings -> ❓ Help: how to use each page, in Tamil or English. */
+export default function HelpTab({ allowed = [], onOpen }) {
+  const { t, lang } = useLang();
+  const [open, setOpen] = useState("");
+  const [q, setQ] = useState("");
+  const L = (x) => (lang === "ta" ? x.ta : x.en);
+  const sq = q.trim().toLowerCase();
+  const list = HELP.filter((h) => !sq || [h.en, h.ta, ...h.steps.flat()].join(" ").toLowerCase().includes(sq));
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={styles.card}>
+        <Text style={styles.h2}>❓ {t("How to use")}</Text>
+        <Text style={styles.muted}>{t("Short steps for each page. Tap a topic to open it.")}</Text>
+        <TextInput nativeID="help-search" value={q} onChangeText={setQ} placeholder={t("Search help")} placeholderTextColor="#9AA096" style={styles.input} />
+      </View>
+      {list.map((h) => (
+        <View key={h.id} style={styles.card} nativeID={`help-${h.id}`}>
+          <Pressable nativeID={`help-open-${h.id}`} onPress={() => setOpen(open === h.id ? "" : h.id)} style={styles.head}>
+            <Text style={styles.h3}>
+              {h.icon} {L(h)}
+            </Text>
+            <Text style={styles.arrow}>{open === h.id || sq ? "▲" : "▼"}</Text>
+          </Pressable>
+          {open === h.id || sq ? (
+            <View style={{ gap: 6 }} nativeID={`help-steps-${h.id}`}>
+              {h.steps.map(([en, ta], i) => (
+                <Text key={i} style={styles.step}>
+                  {i + 1}. {lang === "ta" ? ta : en}
+                </Text>
+              ))}
+              {allowed.includes(h.tab) && onOpen ? (
+                <Pressable nativeID={`help-go-${h.id}`} onPress={() => onOpen(h.tab)} style={[styles.btn, { alignSelf: "flex-start" }]}>
+                  <Text style={styles.btnText}>
+                    {t("Open")} {h.icon} {L(h)} →
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      ))}
+      {list.length === 0 ? <Text style={styles.muted}>{t("Nothing found.")}</Text> : null}
+      <View style={styles.card}>
+        <Text style={styles.muted}>{t("Still need help? Contact Kadai Veedhi.")}</Text>
+        <Pressable nativeID="help-contact" onPress={() => router.push("/contact")} style={[styles.btn, { alignSelf: "flex-start" }]}>
+          <Text style={styles.btnText}>📞 {t("Contact us")}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1.5, borderColor: COLORS.border, padding: 14, gap: 8 },
+  head: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  h2: { fontSize: 18, fontWeight: "900", color: COLORS.text },
+  h3: { fontSize: 16, fontWeight: "800", color: COLORS.text },
+  arrow: { color: COLORS.muted, fontWeight: "900" },
+  muted: { color: COLORS.muted, fontSize: 13 },
+  step: { color: COLORS.text, fontSize: 15, lineHeight: 22 },
+  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#fff", color: COLORS.text, fontSize: 15, minWidth: 0 },
+  btn: { borderWidth: 1.5, borderColor: COLORS.green, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9, alignItems: "center", justifyContent: "center" },
+  btnText: { color: COLORS.green, fontWeight: "800" },
+});

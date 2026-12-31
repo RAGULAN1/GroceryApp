@@ -105,13 +105,14 @@ Shops choose one of three packs (decided 2026-12-31). The pack sets both the sho
 | Plan | Monthly | Yearly | What the shop gets |
 | --- | --- | --- | --- |
 | Trial | Free | 30 days only | Everything in Full Pack |
-| Billing Pack | ₹499 | ₹4,999 | Counter billing, stock, products, suppliers, credit book, expenses & profit, reports, shop team. Online: Tick & Pick only (customers order and collect from the shop) |
+| Billing Pack | ₹499 | ₹4,999 | Counter billing, stock (add, stock out, labels), products and today's prices, suppliers and supplier dues, credit book, loyalty points, day closing, expenses & profit (with a CA download), staff attendance and salary, reports, shop team. Online: Tick & Pick only (customers order and collect from the shop) |
 | Full Pack | ₹999 | ₹9,999 | Billing Pack, plus home-delivery online orders and the shop's products in "Kadai Veedhi - All shops" |
 
 - **Payment due:** when the trial ends or a month is not paid, Admin and the shop screen both show a note. Nothing is blocked by itself; the owner decides whether to block the shop.
 - **Setup fee:** ₹1,999–₹4,999 once for product upload, photos and training.
 - **No-monthly-fee option:** 1–2% per order instead of a plan.
 - **Test first:** try these prices with 5–10 shops. If most say yes at once, the prices are too low.
+- **Shop tools in every pack (built 2026-12-31):** Day closing (cash in the drawer), supplier dues, stock out (damaged, expired, returned), counter customers with WhatsApp offers, price and barcode labels, today's prices with old prices kept, staff attendance and salary, counter loyalty points, a month's books in Excel for the CA, and a Help page in Tamil and English.
 
 Market prices for comparison: Dukaan ₹4,499–₹29,999 a year plus 1.99–4.99% per order ([fitgap](https://us.fitgap.com/products/dukaan)); Shopify Basic ₹1,499 a month on a yearly plan ([eChai](https://echai.ventures/d2c/r/shopify-india-pricing--t5-d2c-r006)); myBillBook from ₹399 a year ([myBillBook](https://freetrial.mybillbook.in/silver-plan-for-android.html)); Vyapar Android ₹699–₹799 a year ([eChai](https://echai.ventures/startingup/r/vyapar-plans-and-pricing--t5-su-tools-money-r003)).
 

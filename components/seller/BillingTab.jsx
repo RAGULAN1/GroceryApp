@@ -14,6 +14,7 @@ import { fetchListings, stockOf } from "../../lib/shops";
 import { parseUnit, sizeLabel } from "../../lib/variants";
 import { shopCan } from "../../lib/roles";
 import { addCredit, cleanMobile, loadCreditBook, voidCredit } from "../../lib/shopBooks";
+import { billPoints, loadPoints, loyaltyOn, pointValueOf, pointsFor, usablePoints, voidBillPoints } from "../../lib/counterLoyalty";
 import { readScaleGrams, scaleSupported } from "../../lib/scale";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
@@ -121,6 +122,18 @@ export default function BillingTab({ shop }) {
   const [unknown, setUnknown] = useState(""); // a scanned barcode no product has yet
   const [linkQ, setLinkQ] = useState("");
   const canLink = shopCan(shop, "products:edit");
+  const [pts, setPts] = useState(null); // the customer's loyalty points (null = none / off)
+  const [usePts, setUsePts] = useState(false);
+  const loyMobile = loyaltyOn(shop) ? cleanMobile(custPhone) : "";
+  useEffect(() => {
+    setUsePts(false);
+    if (!loyMobile) return setPts(null);
+    let live = true;
+    loadPoints(shop.id, loyMobile).then((p) => live && setPts(p), () => live && setPts(null));
+    return () => {
+      live = false;
+    };
+  }, [loyMobile, shop.id]);
 
   // products: from the internet, else the copy saved on this phone (so billing works offline)
   const cacheKey = `kv_listings_${shop.id}`;
@@ -179,7 +192,11 @@ export default function BillingTab({ shop }) {
       .filter((p) => !sq || `${p.name} ${p.nameTa || ""}`.toLowerCase().includes(sq) || (code && p.code === code) || String(p.barcode || "") === sq.trim() || String(p.code || "").toLowerCase().startsWith(sq.replace(/^#/, "")))
       .slice(0, 30);
   }, [products, sq]);
-  const tot = billTotals(lines, discount);
+  // loyalty points used come off like a discount; the bill earns points on what is paid
+  const usedPts = usePts && pts ? usablePoints(shop, pts, billTotals(lines, discount).total) : 0;
+  const ptsMoney = Math.round(usedPts * pointValueOf(shop) * 100) / 100;
+  const tot = billTotals(lines, (Number(discount) || 0) + ptsMoney);
+  const earnPts = loyMobile ? pointsFor(shop, tot.total) : 0;
   const change = payment === "cash" && Number(cash) > 0 ? Number(cash) - tot.total : null;
 
   const add = (p) =>
@@ -289,6 +306,7 @@ export default function BillingTab({ shop }) {
     setCustPhone("");
     setCustGstin("");
     setPayment("cash");
+    setUsePts(false);
   };
 
   const save = async (then) => {
@@ -301,7 +319,15 @@ export default function BillingTab({ shop }) {
     if (onCredit && typeof navigator !== "undefined" && navigator.onLine === false) return showAlert(t("No internet"), t("A credit bill needs the internet. Please take cash / UPI, or try again."));
     setBusy(true);
     try {
-      const saved = await saveBill(shop.id, { lines, discount, payment, cashGiven: onCredit ? 0 : cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin });
+      const saved = await saveBill(shop.id, { lines, discount: (Number(discount) || 0) + ptsMoney, payment, cashGiven: onCredit ? 0 : cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin, pointsUsed: usedPts, pointsEarned: earnPts });
+      if (loyMobile && (usedPts || earnPts)) {
+        if (saved.offline) {
+          if (usedPts) showAlert(t("Loyalty points"), t("No internet - the points were not taken off. The discount stays on the bill."));
+        } else
+          await billPoints(shop.id, { phone: loyMobile, name: custName, used: usedPts, earned: earnPts, billId: saved.id }, shop.team?.name || "").catch(() =>
+            showAlert(t("Loyalty points"), t("The bill is saved, but the points could not be saved. Please check the internet.")),
+          );
+      }
       if (onCredit) {
         // the bill goes in the customer's Credit book (pay later)
         const ok = saved.offline ? false : await addCredit(shop.id, { phone: custPhone, name: custName, amount: saved.total, billId: saved.id }, shop.team?.name || "").then(() => true, () => false);
@@ -338,6 +364,11 @@ export default function BillingTab({ shop }) {
             if (b.payment === "credit" && cleanMobile(b.customerPhone))
               await voidCredit(shop.id, { phone: b.customerPhone, amount: b.total, billId: b.id }, shop.team?.name || "").catch(() =>
                 showAlert(t("Credit book"), t("The bill is cancelled, but the Credit book could not be changed. Please record a payment there.")),
+              );
+            // a cancelled bill gives back the points it used and takes off the points it earned
+            if ((b.pointsUsed || b.pointsEarned) && cleanMobile(b.customerPhone))
+              await voidBillPoints(shop.id, { phone: b.customerPhone, used: b.pointsUsed, earned: b.pointsEarned, billId: b.id }, shop.team?.name || "").catch(() =>
+                showAlert(t("Loyalty points"), t("The bill is cancelled, but the points could not be changed.")),
               );
             setHistory((h) => h.map((x) => (x.id === b.id ? { ...x, status: "void" } : x)));
           } catch (e) {
@@ -541,6 +572,12 @@ export default function BillingTab({ shop }) {
             <Text>{t("Discount")} ₹</Text>
             <TextInput nativeID="bill-discount" value={discount} onChangeText={(v) => setDiscount(v.replace(/[^\d.]/g, ""))} keyboardType="numeric" placeholder="0" placeholderTextColor="#9AA096" style={styles.priceInput} />
           </View>
+          {usedPts ? (
+            <View style={styles.sumRow} nativeID="bill-points-used">
+              <Text>⭐ {t("Points used ({n})", { n: usedPts })}</Text>
+              <Text>− {rs(ptsMoney)}</Text>
+            </View>
+          ) : null}
           <View style={[styles.sumRow, styles.totalRow]}>
             <Text style={styles.total}>{t("TOTAL")}</Text>
             <Text style={styles.total} nativeID="bill-total">
@@ -569,6 +606,19 @@ export default function BillingTab({ shop }) {
               <TextInput value={custGstin} onChangeText={(v) => setCustGstin(v.toUpperCase())} placeholder={t("Customer GSTIN (optional)")} placeholderTextColor="#9AA096" maxLength={15} style={[styles.input, { flex: 1, minWidth: 160 }]} />
             ) : null}
           </View>
+          {loyMobile && pts !== null ? (
+            <View style={styles.row} nativeID="bill-points">
+              <Text style={{ color: "#856404", fontWeight: "700" }}>
+                ⭐ {t("{n} points", { n: pts })} (₹{Math.round(pts * pointValueOf(shop) * 100) / 100})
+                {earnPts ? ` · ${t("This bill earns {n} points", { n: earnPts })}` : ""}
+              </Text>
+              {usablePoints(shop, pts, billTotals(lines, discount).total) > 0 ? (
+                <Pressable nativeID="bill-use-points" onPress={() => setUsePts(!usePts)} style={[styles.chip, usePts && styles.chipOn]}>
+                  <Text style={[styles.chipText, usePts && { color: "#fff" }]}>{usePts ? "☑" : "☐"} {t("Use points")}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
           <View style={styles.row}>
             <Text style={styles.mu}>{t("Printer paper")}:</Text>
             {PAPERS.map(([k, l]) => (

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { fetchBills } from "../../lib/bills";
+import { loadAllPoints, loyaltyOn } from "../../lib/counterLoyalty";
 import { useLang } from "../../lib/i18n";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice } from "../../lib/price";
@@ -41,6 +42,10 @@ export default function CustomersTab({ shop }) {
   const [q, setQ] = useState("");
   const [msg, setMsg] = useState("");
   const [sent, setSent] = useState({});
+  const [points, setPoints] = useState({}); // mobile -> loyalty points
+  useEffect(() => {
+    if (loyaltyOn(shop)) loadAllPoints(shop.id).then(setPoints, () => {});
+  }, [shop]);
 
   useEffect(() => {
     setBills(null);
@@ -104,6 +109,7 @@ export default function CustomersTab({ shop }) {
               <Text style={styles.name}>{c.name || t("No name")} · {c.phone}</Text>
               <Text style={styles.muted}>
                 {t("{n} bills", { n: c.bills })} · {rs(c.total)} · {t("Last visit")}: {dmy(c.last)}
+                {points[c.phone] ? ` · ⭐ ${t("{n} points", { n: points[c.phone] })}` : ""}
               </Text>
             </View>
             <Pressable

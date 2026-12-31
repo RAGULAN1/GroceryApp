@@ -21,6 +21,7 @@ import CustomersTab from "../components/seller/CustomersTab";
 import LabelsTab from "../components/seller/LabelsTab";
 import PricesTab from "../components/seller/PricesTab";
 import AttendanceTab from "../components/seller/AttendanceTab";
+import HelpTab from "../components/seller/HelpTab";
 import PlanNotice from "../components/seller/PlanNotice";
 import StockReport from "../components/seller/StockReport";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
@@ -128,8 +129,8 @@ export function SellerScreen({ viewShopId = "" }) {
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
   // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
   // 🏠 Dashboard: everyone (its cards follow the ticks)
-  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "products", "prices", "suppliers", "master", "shop", "team", "attendance"].filter((k) =>
-    k === "dashboard" ? true : k === "team" ? !!shop && !shop.team : k === "customers" ? ["billing", "sales"].some((x) => shopCan(shop, x)) : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
+  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "products", "prices", "suppliers", "master", "shop", "team", "attendance", "help"].filter((k) =>
+    k === "dashboard" || k === "help" ? true : k === "team" ? !!shop && !shop.team : k === "customers" ? ["billing", "sales"].some((x) => shopCan(shop, x)) : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
 
@@ -200,6 +201,7 @@ export function SellerScreen({ viewShopId = "" }) {
         {curTab === "labels" && <LabelsTab shop={shop} />}
         {curTab === "prices" && <PricesTab shop={shop} />}
         {curTab === "attendance" && <AttendanceTab shop={shop} />}
+        {curTab === "help" && <HelpTab allowed={allowedTabs} onOpen={setTab} />}
         {curTab === "profit" && <ProfitTab key={profitBack} shop={shop} orders={feed.orders} startBack={profitBack} />}
         {curTab === "dayclose" && <DayCloseTab shop={shop} orders={feed.orders} />}
         {curTab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
@@ -272,6 +274,7 @@ export function SellerScreen({ viewShopId = "" }) {
         { key: "shop", label: t("Shop settings"), icon: "storefront-outline" },
         { key: "team", label: t("My team"), icon: "people-outline" },
         { key: "attendance", label: t("Staff attendance"), icon: "calendar-outline" },
+        { key: "help", label: t("Help"), icon: "help-circle-outline" },
         { key: "as-customer", label: t("Shop as customer"), icon: "cart-outline" },
         shop?.superView ? { key: "back-admin", label: "Back to Admin", icon: "arrow-back-outline" } : { key: "logout", label: t("Logout"), icon: "log-out-outline" },
       ],
@@ -1059,6 +1062,8 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
     minOrder: shop.minOrder ?? "",
     deliveryTime: shop.deliveryTime || "",
     deliveryAreas: shopAreas(shop).length ? JSON.stringify(shopAreas(shop)) : "[]",
+    loyaltyPer100: shop.loyaltyPer100 ?? "",
+    pointValue: shop.pointValue ?? "",
   }));
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
@@ -1132,6 +1137,26 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
         </View>
         <Text style={styles.label}>{t("Delivery time")}</Text>
         <TextInput value={f.deliveryTime} onChangeText={set("deliveryTime")} placeholder={t("e.g. Same day / 2 hours")} placeholderTextColor="#9AA096" style={styles.input} maxLength={40} />
+      </View>
+
+      <View style={[styles.card, { gap: 8 }]} nativeID="shop-loyalty">
+        <Text style={styles.h2}>⭐ {t("Loyalty points (counter bills)")}</Text>
+        <Text style={styles.hint}>{t("Customers who give their mobile number at the counter get points on every bill and use them as a discount later. Empty = off.")}</Text>
+        <View style={[{ gap: 10 }, isWide && { flexDirection: "row" }]}>
+          <View style={[{ gap: 4 }, isWide && { flex: 1 }]}>
+            <Text style={styles.label}>{t("Points for every ₹100")}</Text>
+            <TextInput nativeID="det-loy-per" value={String(f.loyaltyPer100 ?? "")} onChangeText={(v) => set("loyaltyPer100")(v.replace(/[^\d.]/g, "").slice(0, 5))} keyboardType="numeric" placeholder={t("e.g. 1")} placeholderTextColor="#9AA096" style={styles.input} />
+          </View>
+          <View style={[{ gap: 4 }, isWide && { flex: 1 }]}>
+            <Text style={styles.label}>{t("Value of 1 point ₹")}</Text>
+            <TextInput nativeID="det-loy-value" value={String(f.pointValue ?? "")} onChangeText={(v) => set("pointValue")(v.replace(/[^\d.]/g, "").slice(0, 5))} keyboardType="numeric" placeholder={t("e.g. 1")} placeholderTextColor="#9AA096" style={styles.input} />
+          </View>
+        </View>
+        {Number(f.loyaltyPer100) > 0 ? (
+          <Text style={styles.hint} nativeID="det-loy-example">
+            {t("Example: a ₹500 bill earns {p} points = ₹{v} off next time.", { p: Math.floor(5 * Number(f.loyaltyPer100)), v: Math.round(Math.floor(5 * Number(f.loyaltyPer100)) * (Number(f.pointValue) || 1) * 100) / 100 })}
+          </Text>
+        ) : null}
       </View>
 
       <View style={[styles.card, { gap: 6 }]}>

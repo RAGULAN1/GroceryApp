@@ -5,11 +5,12 @@ import { COLORS } from "../../constants/store";
 import { showAlert } from "../../lib/alert";
 import { fetchBills } from "../../lib/bills";
 import { gstSummary } from "../../lib/billPrint";
+import { exportCsv } from "../../lib/exportReport";
 import { whatsappLink } from "../../lib/orderText";
 import { useLang } from "../../lib/i18n";
 import { formatPrice } from "../../lib/price";
 import { shopCan } from "../../lib/roles";
-import { EXPENSE_KINDS, duesBySupplier, expenseLabel, latestRates, loadCreditBook, loadCreditMonth, loadExpenses, loadStockIns, loadStockOuts, loadSupplierDues, saveExpense, setExpenseActive, ymd } from "../../lib/shopBooks";
+import { EXPENSE_KINDS, duesBySupplier, expenseLabel, latestRates, loadCreditBook, loadCreditMonth, loadExpenses, loadStockIns, loadStockOuts, loadSupplierDues, saveExpense, setExpenseActive, stockOutLabel, ymd } from "../../lib/shopBooks";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 const sum = (list, k = "total") => list.reduce((s, x) => s + (Number(x[k]) || 0), 0);
@@ -155,6 +156,35 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
     "Kadai Veedhi · kadaiveedhistore.com",
   ].join("\n");
 
+  // the month's books as one Excel (CSV) file for the CA: summary, then every entry with its section
+  const downloadBooks = async () => {
+    const day = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join("-");
+    const r2 = (v) => (Math.round((Number(v) || 0) * 100) / 100).toFixed(2);
+    const rows = [
+      ["Summary", label, "Sales (counter + online)", "", "", r2(sales), "", ""],
+      ["Summary", label, "Stock bought (buy rate)", "", "", r2(-bought), "", ""],
+      ["Summary", label, "Returned to suppliers", "", "", r2(returned), "", ""],
+      ...byKind.map(([k, v]) => ["Summary", label, expenseLabel(k).replace(/^\S+\s/, ""), "", "", r2(-v), "", ""]),
+      ["Summary", label, "Damaged / expired stock", "", "", r2(-lost), "", ""],
+      ["Summary", label, profit >= 0 ? "Profit" : "Loss", "", "", r2(profit), "", ""],
+    ];
+    [...data.bills].reverse().forEach((b) => {
+      const g = shop.gstin ? gstSummary({ shop: { gstin: shop.gstin }, items: b.items, discount: b.discount }) : [];
+      rows.push(["Counter bill", day(b.createdAt), b.id, [b.customerName, b.customerPhone, b.customerGstin].filter(Boolean).join(" "), b.payment, r2(b.total), g.length ? r2(g.reduce((a, x) => a + x.taxable, 0)) : "", g.length ? r2(g.reduce((a, x) => a + x.cgst + x.sgst, 0)) : ""]);
+    });
+    online.forEach((o) => rows.push(["Online order", day(o.createdAt), o.id, o.name || "", o.paymentMethod || "", r2(o.total), "", ""]));
+    [...data.ins].reverse().forEach((x) => rows.push(["Stock bought", day(x.createdAt), x.name, `${x.qty} × ${r2(x.buyRate)}`, x.unit || "", r2(-x.total), "", ""]));
+    [...data.outs].reverse().forEach((x) => rows.push(["Stock out", day(x.at), x.name, `${x.qty} × ${r2(x.rate)} ${x.note || ""}`.trim(), stockOutLabel(x.reason).replace(/^\S+\s/, "") + (x.supplierName ? ` (${x.supplierName})` : ""), r2(x.reason === "return" ? x.total : -x.total), "", ""]));
+    [...live].reverse().forEach((e) => rows.push(["Expense", day(e.day), expenseLabel(e.kind).replace(/^\S+\s/, ""), e.note || "", "", r2(-e.amount), "", ""]));
+    [...(data.credit || [])].reverse().forEach((e) => rows.push(["Credit book", day(e.at), e.phone, e.type === "credit" ? "Credit given" : e.type === "void" ? "Credit bill cancelled" : "Paid back", e.mode || "", r2(e.type === "credit" ? e.amount : -e.amount), "", ""]));
+    [...inMonth].reverse().forEach((d) => rows.push(["Supplier due", day(d.day), d.supplierName, d.type === "bill" ? `Bill on credit ${d.billNo || ""}`.trim() : d.type === "return" ? "Returned goods" : "Paid", d.mode || "", r2(d.type === "bill" ? d.amount : -d.amount), "", ""]));
+    try {
+      await exportCsv(`${shop.shopName} ${label} books`, ["Section", "Date", "Bill / name", "Detail", "Mode", "Amount (Rs)", "Taxable (Rs)", "GST (Rs)"], rows);
+    } catch (e) {
+      showAlert(t("Could not save"), e.message);
+    }
+  };
+
   const Line = ({ id, l, v, bold, minus, color }) => (
     <View style={[styles.line, bold && styles.lineBold]} nativeID={id}>
       <Text style={[styles.lineText, bold && { fontWeight: "900" }]}>{l}</Text>
@@ -185,6 +215,9 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
       <View style={styles.row}>
         <Pressable nativeID="profit-wa" onPress={() => Linking.openURL(whatsappLink(report, shop.mobile))} style={[styles.btn, styles.btnSolid]}>
           <Text style={[styles.btnText, { color: "#fff" }]}>💬 {t("Send this report to WhatsApp")}</Text>
+        </Pressable>
+        <Pressable nativeID="profit-xls" onPress={downloadBooks} style={styles.btn}>
+          <Text style={styles.btnText}>⬇️ {t("Download for CA (Excel)")}</Text>
         </Pressable>
       </View>
 

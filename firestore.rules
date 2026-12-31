@@ -365,7 +365,7 @@ service cloud.firestore {
       return ['shopName', 'ownerName', 'mobile', 'email', 'address', 'district', 'area', 'pincode',
               'fssai', 'gstin', 'about', 'defaultDelivery', 'deliveryAreas', 'open', 'updatedAt',
               'deliveryFee', 'freeDeliveryAbove', 'minOrder', 'deliveryTime', 'openUntilMs', 'closeAt',
-              'mustChangePassword', 'upiId'];
+              'mustChangePassword', 'upiId', 'loyaltyPer100', 'pointValue'];
     }
     match /shops/{shopId} {
       allow read: if resource.data.status == 'approved'
@@ -530,6 +530,30 @@ service cloud.firestore {
                       && request.resource.data.amount is number
                       && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000
                       && existsAfter(/databases/$(database)/documents/shops/$(shopId)/creditBook/$(request.resource.data.phone));
+        allow update, delete: if isOwner();
+      }
+      // Counter loyalty points (lib/counterLoyalty.js): one record per customer mobile + its entries.
+      // Counter billing earns / uses points (billing:add); cancelling a bill takes them back (billing:edit). Never below 0.
+      match /counterPoints/{mobile} {
+        allow read: if isOwner() || (isApprovedOwner() && (shopUserCan(shopId, 'billing') || shopUserCan(shopId, 'sales')));
+        allow create, update: if creditWriter()
+                              && mobile.matches('^[6-9][0-9]{9}$')
+                              && request.resource.data.keys().hasOnly(['name', 'phone', 'points', 'updatedAt'])
+                              && request.resource.data.phone == mobile
+                              && request.resource.data.points is int
+                              && request.resource.data.points >= 0;
+        allow delete: if isOwner();
+      }
+      match /counterPointEntries/{entryId} {
+        allow read: if isOwner() || (isApprovedOwner() && (shopUserCan(shopId, 'billing') || shopUserCan(shopId, 'sales')));
+        allow create: if creditWriter()
+                      && request.resource.data.keys().hasOnly(['phone', 'type', 'points', 'billId', 'at', 'by'])
+                      && request.resource.data.type in ['earn', 'use', 'void']
+                      && (request.resource.data.type != 'void' || shopUserAct(shopId, 'billing', 'edit') || isOwner())
+                      && request.resource.data.points is int
+                      && request.resource.data.points != 0
+                      && request.resource.data.points >= -1000000 && request.resource.data.points <= 1000000
+                      && existsAfter(/databases/$(database)/documents/shops/$(shopId)/counterPoints/$(request.resource.data.phone));
         allow update, delete: if isOwner();
       }
       // Bill number counter (shops/<shopId>/meta/counter)
