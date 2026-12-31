@@ -32,6 +32,7 @@ import { changeMyPassword } from "../lib/sellerAccounts";
 import { scanBarcode } from "../lib/barcode";
 import { cleanCode, ensureCodes, nextCode, showCode } from "../lib/productCodes";
 import { reduceStock } from "../lib/bills";
+import { checkShopOrder } from "../lib/orderCheck";
 import { useShopRating } from "../lib/shopRatings";
 import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
@@ -481,6 +482,10 @@ function OrdersTab({ shop, feed, canEdit = true }) {
   const { orders, setOrders, error, load } = feed;
   const [show, setShow] = useState("Placed");
   const [busy, setBusy] = useState("");
+  const [prices, setPrices] = useState(null); // the shop's own price list, for the instant price check
+  useEffect(() => {
+    fetchListings(shop.id, { signedIn: true }).then(setPrices, () => setPrices([]));
+  }, [shop.id]);
 
   if (orders === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 30 }} />;
 
@@ -533,6 +538,9 @@ function OrdersTab({ shop, feed, canEdit = true }) {
         const live = o.status !== "Delivered" && o.status !== "Cancelled";
         const pickup = o.deliveryBy === "kadai";
         const selfPickup = o.fulfilment === "pickup"; // the customer collects from the shop
+        // price check: at once against the shop's price list + the Kadai Veedhi server's check (MASTER_CRUD section 6)
+        const quick = live && prices ? checkShopOrder(o, prices) : { ok: true, notes: [] };
+        const priceNotes = [...quick.notes, ...(o.priceCheck === "warn" && o.priceNote ? [o.priceNote] : [])];
         return (
           <View key={o.id} style={styles.card} nativeID={`order-${o.id}`}>
             <View style={styles.rowBetween}>
@@ -558,6 +566,15 @@ function OrdersTab({ shop, feed, canEdit = true }) {
               </Text>
             </View>
 
+            {live && priceNotes.length ? (
+              <Text nativeID={`shop-price-warn-${o.id}`} style={styles.priceWarn}>
+                ⚠️ {t("Price check: this order's prices or total do not match your price list. Call the customer before packing.")} {priceNotes.join(" | ")}
+              </Text>
+            ) : live && prices ? (
+              <Text nativeID={`shop-price-ok-${o.id}`} style={styles.priceOk}>
+                ✓ {t("Prices checked")}
+              </Text>
+            ) : null}
             {selfPickup ? <Text style={styles.pickupTag}>🛍️ {t("Tick & Pick - the customer collects from your shop. Pack it before the pickup time.")}</Text> : null}
             {o.advanceAmount > 0 ? (
               <Text style={styles.hint} nativeID={`advance-${o.id}`}>
@@ -603,7 +620,7 @@ function OrdersTab({ shop, feed, canEdit = true }) {
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
               {phone ? <Btn label="💬 Status on WhatsApp" nativeID={`wa-status-${o.id}`} onPress={() => Linking.openURL(statusWhatsApp(o, shop.shopName))} /> : null}
               {o.location ? <Btn label="🗺️ Map" onPress={() => Linking.openURL(`https://www.openstreetmap.org/?mlat=${o.location.split(",")[0]}&mlon=${o.location.split(",")[1]}#map=17/${o.location.replace(",", "/")}`)} /> : null}
-              {canEdit && o.status === "Placed" ? <Btn solid busy={busy === o.id} label="✅ Accept & pack" onPress={() => change(o, { status: "Processing" })} /> : null}
+              {canEdit && o.status === "Placed" ? <Btn solid busy={busy === o.id} label="✅ Accept & pack" onPress={() => change(o, { status: "Processing" }, priceNotes.length ? "Prices do not match your price list. Accept this order anyway?" : "")} /> : null}
               {canEdit && o.status === "Processing" ? (
                 <Btn solid busy={busy === o.id} label={selfPickup ? "📦 Ready for pickup" : pickup ? "🚚 Picked up by Kadai Veedhi" : "🛵 Sent for delivery"} onPress={() => change(o, { status: "Out for Delivery" })} />
               ) : null}
@@ -1138,6 +1155,8 @@ function Toggle({ label, value, onChange }) {
 }
 
 const styles = StyleSheet.create({
+  priceWarn: { color: "#B3261E", fontWeight: "800", backgroundColor: "#FDF0EF", borderRadius: 8, padding: 8, lineHeight: 19 },
+  priceOk: { color: "#2E7D32", fontSize: 12, fontWeight: "700" },
   codeTag: { color: COLORS.terracotta, fontWeight: "900" },
   plainHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
   plainTitle: { fontSize: 22, fontWeight: "900", color: COLORS.green },

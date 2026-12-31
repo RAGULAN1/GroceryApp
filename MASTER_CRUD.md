@@ -139,3 +139,9 @@ Also update `PENDING.md`, which still lists the GST rates as 0/5/12/18%.
 ## 6. Also noticed: check separately
 
 The order rule in `firestore.rules` checks coupons, points and credit, but not item prices or the order total. A person with technical skill could send an order with a wrong total. Find out if anything else checks it. If not, suggest a fix before online payment is added. Until then, compare the total with the item prices before packing.
+
+**Status (2026-12-31):** two checks now warn before packing. Neither changes or blocks an order.
+- The free Cloudflare Worker checks every new order against the price list every 30 minutes (`push-worker/src/jobs.js` → `priceChecks`). A wrong order shows "⚠️ Price check" in Admin → Orders and sends a notification to the owner.
+- A partner shop's Orders screen checks at once against the shop's own prices (`lib/orderCheck.js`). It also shows the Worker's warning. "✅ Accept & pack" asks before accepting a warned order.
+
+Still to do before online payment is added: the payment must be taken from a total the server works out, not the total in the order.
