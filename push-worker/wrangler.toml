@@ -8,9 +8,10 @@ compatibility_date = "2026-12-01"
 # Free timers (times in UTC; India = UTC + 5:30):
 #   */10 3-5     monthly-list reminders, 8:30-11:20 AM India
 #   0,30 0-16    every 30 min, 5:30 AM-10 PM India: orders waiting to be accepted + price check
-#   0 16         9:30 PM India: daily summary + nightly backup (kept 14 days in KV)
+#   0 16         9:30 PM India: daily summary (owner + each shop: counter bills + online orders)
+#   30 16        10 PM India: nightly backup (kept 14 days in KV) - its own run, the free plan allows 50 requests a run
 [triggers]
-crons = ["*/10 3-5 * * *", "0,30 0-16 * * *", "0 16 * * *"]
+crons = ["*/10 3-5 * * *", "0,30 0-16 * * *", "0 16 * * *", "30 16 * * *"]
 
 [vars]
 VAPID_PUBLIC = "BGE6osxtQawUqB9pp-8D-R1s2digoKGpPwNAdx65jVEOx7vufqW51Ya7ZvqTLmKUGhyqek1DSR_DlxOupvYP3zU"

@@ -66,7 +66,9 @@ async function ordersWhere(env, token, where) {
 // Photos are big: copied once a week (Sunday) and only the last 2 copies kept.
 const HEAVY = new Set(["productImages", "comboImages", "images", "deliveryProofs"]);
 // sub-collections (under shops, users, credit ...) - read with one "collection group" query each
-const SUB = ["products", "bills", "meta", "images", "entries", "lists", "codes"];
+const SUB = ["products", "bills", "meta", "images", "entries", "lists", "codes",
+  // each shop's own books (shops/<id>/...)
+  "expenses", "stockIns", "stockOuts", "creditBook", "creditEntries", "supplierDues", "workers", "attendance", "priceLog", "counterPoints", "counterPointEntries"];
 const KEEP_DAYS = 14;
 const KEEP_HEAVY = 2;
 
@@ -159,17 +161,48 @@ export function summarize(orders) {
 const summaryLine = (s) =>
   `${s.orders} ${s.orders === 1 ? "order" : "orders"} · ${rupees(s.sales)} · ✅ ${s.delivered} delivered${s.pending ? ` · ⏳ ${s.pending} not accepted` : ""}${s.cancelled ? ` · ❌ ${s.cancelled} cancelled` : ""}`;
 
+/** A shop's counter bills today: { bills, sales, cash, upi, card, credit, cancelled }. */
+export function billSummary(bills) {
+  const live = bills.filter((b) => b.status !== "void");
+  const by = (m) => live.filter((b) => (b.payment || "cash") === m).reduce((s, b) => s + (Number(b.total) || 0), 0);
+  return { bills: live.length, sales: live.reduce((s, b) => s + (Number(b.total) || 0), 0), cash: by("cash"), upi: by("upi"), card: by("card"), credit: by("credit"), cancelled: bills.length - live.length };
+}
+
+/** The night message for one shop (counter + online), or "" when nothing happened. */
+export function shopNightLine(c, o) {
+  const parts = [];
+  if (c.bills)
+    parts.push(
+      `🧾 Counter ${rupees(c.sales)} · ${c.bills} ${c.bills === 1 ? "bill" : "bills"} (${[c.cash && `💵 ${rupees(c.cash)}`, c.upi && `📱 ${rupees(c.upi)}`, c.card && `💳 ${rupees(c.card)}`, c.credit && `📒 credit ${rupees(c.credit)}`].filter(Boolean).join(" · ")})`,
+    );
+  if (o.orders || o.cancelled) parts.push(`📲 Online ${summaryLine(o)}`);
+  return parts.join("\n");
+}
+
+const SHOP_LIMIT = 12; // free plan: about 3 requests a shop (bills + 2 phones), 50 a run
+
 export async function dailySummary(env, token, send) {
   const orders = await ordersWhere(env, token, gte("createdAt", todayStartIso()));
   const all = summarize(orders);
   let sent = await send("s:admin:", { title: "📊 Today at Kadai Veedhi", body: all.orders || all.cancelled ? summaryLine(all) : "No orders today.", url: "/admin?tab=report", tag: "daily-summary" }, 5);
-  // each partner shop gets its own line
+  // each partner shop with notifications on gets its own night summary: counter bills + online orders
   const byShop = new Map();
   for (const o of orders) if (o.shopId) byShop.set(o.shopId, [...(byShop.get(o.shopId) || []), o]);
-  for (const [shopId, list] of [...byShop].slice(0, 12)) {
-    sent += await send(`s:shop:${shopId}:`, { title: "📊 Today's online orders", body: summaryLine(summarize(list)), url: "/shop", tag: "daily-summary" }, 2);
+  const subscribed = [...new Set((await env.SUBS.list({ prefix: "s:shop:", limit: 1000 })).keys.map((k) => k.name.split(":")[2]))];
+  const shops = [...new Set([...byShop.keys(), ...subscribed])].filter((id) => subscribed.includes(id)).slice(0, SHOP_LIMIT);
+  for (const shopId of shops) {
+    let c = billSummary([]);
+    try {
+      const rows = await (await fs(env, token, `/shops/${shopId}:runQuery`, { structuredQuery: { from: [{ collectionId: "bills" }], where: gte("createdAt", todayStartIso()), limit: 2000 } })).json();
+      c = billSummary(rows.filter((r) => r.document).map((r) => flat(r.document)));
+    } catch {
+      // bills could not be read - send the online part only
+    }
+    const body = shopNightLine(c, summarize(byShop.get(shopId) || []));
+    if (!body) continue;
+    sent += await send(`s:shop:${shopId}:`, { title: "📊 Today's sales · இன்றைய விற்பனை", body, url: "/shop", tag: "daily-summary" }, 2);
   }
-  return { ...all, sent };
+  return { ...all, shops: shops.length, sent };
 }
 
 // ---------- 3. orders nobody accepted yet ----------

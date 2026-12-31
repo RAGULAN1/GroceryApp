@@ -313,6 +313,15 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Pack fee GST invoices (Admin -> Shops, lib/feeInvoices.js): the owner only.
+    // An invoice is never changed or deleted; only the year's number counter (count-<fy>) moves up.
+    match /feeInvoices/{docId} {
+      allow read, create: if isOwner();
+      allow update: if isOwner() && docId.matches('count-.*')
+        && request.resource.data.n is int && request.resource.data.n > resource.data.n;
+      allow delete: if false;
+    }
+
     // Customer reviews: anyone can read; a signed-in customer writes only their own review
     // (document id "<their uid>_<productId>"); the admin can delete any review.
     match /reviews/{reviewId} {

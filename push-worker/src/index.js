@@ -22,16 +22,14 @@ export default {
   // free timers (wrangler.toml [triggers]):
   //   "*/10 3-5 * * *"  monthly-list reminders, a few each run
   //   "0,30 0-16 * * *" every 30 min (5:30 AM - 10 PM India): orders waiting + price check
-  //   "0 16 * * *"      9:30 PM India: daily summary + nightly backup
+  //   "0 16 * * *"      9:30 PM India: daily summary (owner + each shop: counter bills + online orders)
+  //   "30 16 * * *"     10 PM India: nightly backup (its own run - the free plan allows 50 requests a run)
   async scheduled(event, env) {
     if (event.cron === "*/10 3-5 * * *") return monthlyReminders(env).catch(() => {});
     const token = await googleAccessToken(env, DATASTORE_SCOPE);
     const send = sender(env);
-    if (event.cron === "0 16 * * *") {
-      await dailySummary(env, token, send).catch((e) => console.log("summary", e.message));
-      await backup(env, token).catch((e) => console.log("backup", e.message));
-      return;
-    }
+    if (event.cron === "0 16 * * *") return dailySummary(env, token, send).catch((e) => console.log("summary", e.message));
+    if (event.cron === "30 16 * * *") return backup(env, token).catch((e) => console.log("backup", e.message));
     await pendingReminders(env, token, send).catch((e) => console.log("pending", e.message));
     await priceChecks(env, token, send).catch((e) => console.log("price", e.message));
   },

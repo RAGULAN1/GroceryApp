@@ -30,6 +30,7 @@ Admin → Store details (UPI ID, FSSAI number) wait until these come:
 - [ ] Udyam (MSME) registration at udyamregistration.gov.in (free; banks often ask for it)
 - [x] GST registered: GSTIN 33CJSPR1958R1Z2 (18 Dec 2026) - type it in Admin → Store → GSTIN and Save. Ask a CA about monthly/quarterly GST returns and the marketplace (TCS) rules.
 - [x] GST on products: decided 31 Dec 2026 - Kadai Veedhi does not sell products, so each shop fills its own GST (with a suggested rate per category). Still to check (free: GST helpline 1800-103-4786 or gst.gov.in): does Kadai Veedhi need TCS registration as a marketplace, and monthly or quarterly returns; GST (18%) on the pack fees.
+- [ ] Pack fee GST invoice (Admin → Shops → 🧾 Fee invoice, numbers KV/2026-27/001...): ask the GST helpline the right SAC code for the pack fee (software / online service) and type it once in the SAC box. Fees are before GST: 18% is added (CGST 9% + SGST 9% in Tamil Nadu, IGST 18% for other states).
 - [ ] Ask a CA: Tamil Nadu Shop & Establishment registration (if delivery boys / staff are employed)
 
 ## 2. You do outside the app (free)

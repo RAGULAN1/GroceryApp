@@ -11,6 +11,7 @@ import AddShopForm from "./AddShopForm";
 import EditShopForm from "./EditShopForm";
 import { hasRealEmail, newTempPasswordForShop, resetSellerPassword } from "../../lib/sellerAccounts";
 import { whatsappLink } from "../../lib/orderText";
+import FeeInvoiceBox from "./FeeInvoiceBox";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -430,6 +431,7 @@ function ShopRow({ shop, quiet, onOpen, onMenu }) {
 function PlanBox({ shop, busy, setBusy, onSaved }) {
   const roles = useRoles("shop"); // the packs' ticks (Master -> User roles)
   const p = planState(shop);
+  const [invOpen, setInvOpen] = useState(false);
   const save = async (key, change) => {
     setBusy(shop.id + key);
     try {
@@ -462,7 +464,11 @@ function PlanBox({ shop, busy, setBusy, onSaved }) {
           </Pressable>
         ))}
         {p.plan?.fee ? <Btn label="💰 Paid 1 month" solid busy={busy === shop.id + "paid"} onPress={() => save("paid", { planPaidUntil: nextPaidUntil(shop) })} /> : null}
+        <Pressable nativeID={`inv-open-${shop.id}`} onPress={() => setInvOpen((o) => !o)} style={styles.planChip}>
+          <Text style={styles.planChipText}>🧾 Fee invoice</Text>
+        </Pressable>
       </View>
+      {invOpen ? <FeeInvoiceBox shop={shop} onPaid={onSaved} /> : null}
       <Text style={styles.small}>Choosing a pack also changes the shop&apos;s pages. Nothing is blocked by itself - the shop sees the payment note; you decide to block.</Text>
     </View>
   );
