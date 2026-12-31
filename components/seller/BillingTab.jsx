@@ -13,6 +13,7 @@ import { formatPrice, parsePrice } from "../../lib/price";
 import { fetchListings, stockOf } from "../../lib/shops";
 import { parseUnit, sizeLabel } from "../../lib/variants";
 import { shopCan } from "../../lib/roles";
+import { addCredit, cleanMobile, loadCreditBook, voidCredit } from "../../lib/shopBooks";
 import { readScaleGrams, scaleSupported } from "../../lib/scale";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
@@ -105,6 +106,7 @@ export default function BillingTab({ shop }) {
   const [lines, setLines] = useState([]); // { key, name, unit, price, qty }
   const [discount, setDiscount] = useState("");
   const [payment, setPayment] = useState("cash");
+  const [books, setBooks] = useState(null); // credit book (for "balance now" on a credit bill)
   const [cash, setCash] = useState("");
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
@@ -294,9 +296,18 @@ export default function BillingTab({ shop }) {
     if (lines.some((l) => !(parsePrice(l.price) > 0))) return showAlert(t("Price missing"), t("Every item needs a price."));
     if (lines.some((l) => !(Number(l.qty) > 0))) return showAlert(t("Weight missing"), t("Type the weight for every loose item."));
     if (custPhone && !/^[6-9]\d{9}$/.test(custPhone.replace(/\D/g, "").slice(-10))) return showAlert(t("Mobile number"), t("Type a 10-digit mobile number, or leave it empty."));
+    const onCredit = payment === "credit";
+    if (onCredit && (!cleanMobile(custPhone) || !custName.trim())) return showAlert(t("Credit bill"), t("Type the customer's mobile number and name for a credit bill."));
+    if (onCredit && typeof navigator !== "undefined" && navigator.onLine === false) return showAlert(t("No internet"), t("A credit bill needs the internet. Please take cash / UPI, or try again."));
     setBusy(true);
     try {
-      const saved = await saveBill(shop.id, { lines, discount, payment, cashGiven: cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin });
+      const saved = await saveBill(shop.id, { lines, discount, payment, cashGiven: onCredit ? 0 : cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin });
+      if (onCredit) {
+        // the bill goes in the customer's Credit book (pay later)
+        const ok = saved.offline ? false : await addCredit(shop.id, { phone: custPhone, name: custName, amount: saved.total, billId: saved.id }, shop.team?.name || "").then(() => true, () => false);
+        if (!ok) showAlert(t("Credit book"), t("The bill is saved, but it could not be added to the Credit book. Please add it in Billing → Credit book."));
+        else setBooks(null);
+      }
       setDone(saved);
       if (saved.offline) setWaiting(offlineBills(shop.id));
       else setHistory((h) => [saved, ...(h || [])]);
@@ -323,6 +334,11 @@ export default function BillingTab({ shop }) {
         onPress: async () => {
           try {
             await voidBill(shop.id, b.id);
+            // a cancelled credit bill comes off the customer's balance
+            if (b.payment === "credit" && cleanMobile(b.customerPhone))
+              await voidCredit(shop.id, { phone: b.customerPhone, amount: b.total, billId: b.id }, shop.team?.name || "").catch(() =>
+                showAlert(t("Credit book"), t("The bill is cancelled, but the Credit book could not be changed. Please record a payment there.")),
+              );
             setHistory((h) => h.map((x) => (x.id === b.id ? { ...x, status: "void" } : x)));
           } catch (e) {
             showAlert(t("Could not cancel"), e.message);
@@ -539,6 +555,7 @@ export default function BillingTab({ shop }) {
               </Pressable>
             ))}
           </View>
+          {payment === "credit" ? <CreditHint shop={shop} phone={custPhone} total={tot.total} books={books} setBooks={setBooks} t={t} /> : null}
           {payment === "cash" ? (
             <View style={styles.row}>
               <TextInput nativeID="bill-cash" value={cash} onChangeText={(v) => setCash(v.replace(/[^\d.]/g, ""))} placeholder={`${t("Cash given")} ₹`} keyboardType="numeric" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
@@ -668,3 +685,19 @@ const styles = StyleSheet.create({
   doneTitle: { fontSize: 16, fontWeight: "800", color: "#155724" },
   histRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#F0ECE2" },
 });
+
+/** Credit bill: the customer's balance now and after this bill. */
+function CreditHint({ shop, phone, total, books, setBooks, t }) {
+  const m = cleanMobile(phone);
+  useEffect(() => {
+    if (books === null) loadCreditBook(shop.id).then(setBooks, () => setBooks([]));
+  }, [books, shop.id, setBooks]);
+  const old = (books || []).find((c) => c.phone === m)?.balance || 0;
+  return (
+    <Text nativeID="credit-hint" style={{ color: "#856404", fontWeight: "700", fontSize: 13 }}>
+      📒 {t("Pay later - type the customer's mobile number and name.")}
+      {m ? ` ${t("Balance now")}: ${rs(old)} → ${rs(old + total)}` : ""}
+    </Text>
+  );
+}
+

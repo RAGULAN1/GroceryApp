@@ -2,7 +2,8 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
-import { SHOP_DELIVERY, SHOP_PLANS, SHOP_STATUS, deleteShop, fetchAllShops, nextPaidUntil, planDue, setShopPlan, setShopStatus } from "../../lib/shops";
+import { SHOP_DELIVERY, SHOP_PLANS, SHOP_STATUS, deleteShop, fetchAllShops, nextPaidUntil, niceDate, planDue, planLine, planState, setShopPlan, setShopStatus, todayYmd } from "../../lib/shops";
+import { useRoles } from "../../lib/roles";
 import { FSearch, FilterPanel } from "./AdminFilters";
 import UserTabs, { daysAgo, timeOf } from "./UserTabs";
 import ShopSales from "./ShopSales";
@@ -108,7 +109,7 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
   const tabs = [
     { key: "new", label: "🆕 New shops", hint: "Waiting for your check. Approve to make them live." },
     { key: "live", label: "✅ Shops live", hint: "Shown to customers now." },
-    { key: "pay", label: "💰 Plan payment pending", hint: "Live shops whose monthly plan is not paid (or no plan chosen). Tap 💰 Paid 1 month when they pay." },
+    { key: "pay", label: "💰 Plan payment pending", hint: "Live shops with no pack, the free trial over, or this month not paid. The shop sees it too. Tap 💰 Paid 1 month when they pay - or block them if you decide." },
     { key: "active", label: "● Active shops", hint: "Live shops with an order in the last 30 days." },
     { key: "inactive", label: "○ Inactive shops", hint: "Blocked, not approved, or no order for 30 days." },
     { key: "all", label: "All shops" },
@@ -256,11 +257,11 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
 
   const pay = (x) => {
     setMenuFor(null);
-    const plan = SHOP_PLANS[x.plan];
+    const plan = planState(x).plan;
     if (x.status !== "approved") return showAlert("Not live", "Make the shop active first.");
-    if (!plan || !plan.fee) return openShop(x, "plan"); // choose a paid plan first
+    if (!plan || !plan.fee) return openShop(x, "plan"); // choose a paid pack first
     const till = nextPaidUntil(x);
-    showAlert("Payment received?", `${x.shopName}: ${plan.label} ₹${plan.fee} for 1 month.\nPaid till ${new Date(`${till}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`, [
+    showAlert("Payment received?", `${x.shopName}: ${plan.label} ₹${plan.fee} for 1 month.\nPaid till ${niceDate(till)}.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Mark paid",
@@ -394,11 +395,9 @@ export function ShopSalesReport({ orders = [] }) {
 
 /** One compact line in Users -> Shops: name, contact, plan, status, ⋮. Tap the name for full details. */
 function ShopRow({ shop, quiet, onOpen, onMenu }) {
-  const plan = SHOP_PLANS[shop.plan];
+  const { plan } = planState(shop);
   const due = planDue(shop);
-  const till = shop.planPaidUntil ? new Date(`${shop.planPaidUntil}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
-  const planText =
-    shop.status !== "approved" ? (plan ? plan.label : "-") : !plan ? "⚠️ No plan" : !plan.fee ? "🎁 Free trial" : due ? `⚠️ ${plan.label} ₹${plan.fee} · not paid` : `✓ ${plan.label} · paid till ${till}`;
+  const planText = shop.status !== "approved" ? (plan ? plan.label : "-") : planLine(shop);
   const status =
     shop.status === "approved" ? ["● Active", "#155724", "#D4EDDA"] : shop.status === "pending" ? ["🆕 New", "#856404", "#FFF3CD"] : ["○ Inactive", "#721C24", "#F8D7DA"];
   return (
@@ -427,10 +426,10 @@ function ShopRow({ shop, quiet, onOpen, onMenu }) {
   );
 }
 
-/** Monthly plan of a live shop: choose the plan, mark a month paid. */
+/** Pack + monthly fee of a live shop: choose the pack (its pages and its fee together), mark a month paid. */
 function PlanBox({ shop, busy, setBusy, onSaved }) {
-  const due = planDue(shop);
-  const plan = SHOP_PLANS[shop.plan];
+  const roles = useRoles("shop"); // the packs' ticks (Master -> User roles)
+  const p = planState(shop);
   const save = async (key, change) => {
     setBusy(shop.id + key);
     try {
@@ -441,24 +440,30 @@ function PlanBox({ shop, busy, setBusy, onSaved }) {
       setBusy("");
     }
   };
-  const paidTill = shop.planPaidUntil ? new Date(`${shop.planPaidUntil}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+  const choose = (k) => {
+    const pack = SHOP_PLANS[k];
+    const role = roles.find((r) => r.name.trim().toLowerCase() === pack.role.toLowerCase());
+    if (!role) return showAlert("Pack not found", `"${pack.role}" is not in Master → User roles (Shops). Add it there first.`);
+    const change = { plan: k, role: role.name, perms: role.perms };
+    if (k === "trial") change.trialStart = shop.trialStart || todayYmd();
+    showAlert(
+      `Change to ${pack.label}?`,
+      `${shop.shopName} gets the ${pack.label} pages${pack.fee ? ` and pays ₹${pack.fee} a month` : ` free for 30 days`}.`,
+      [{ text: "Cancel", style: "cancel" }, { text: "Yes, change", onPress: () => save("plan", change) }],
+    );
+  };
   return (
-    <View style={[styles.planBox, due && styles.planDue]} nativeID={`plan-${shop.id}`}>
-      <Text style={[styles.planText, due && { color: "#B3261E" }]}>
-        {!plan
-          ? "💰 No plan chosen yet"
-          : !plan.fee
-            ? `📋 ${plan.label} (free)`
-            : `📋 ${plan.label} ₹${plan.fee}/month · ${due ? (paidTill ? `⚠️ payment pending (paid till ${paidTill})` : "⚠️ payment pending") : `paid till ${paidTill}`}`}
-      </Text>
+    <View style={[styles.planBox, p.due && styles.planDue]} nativeID={`plan-${shop.id}`}>
+      <Text nativeID={`plan-line-${shop.id}`} style={[styles.planText, p.due && { color: "#B3261E" }]}>{planLine(shop)}</Text>
       <View style={styles.actions}>
-        {Object.entries(SHOP_PLANS).map(([k, p]) => (
-          <Pressable key={k} nativeID={`plan-${shop.id}-${k}`} disabled={!!busy} onPress={() => save("plan", { plan: k })} style={[styles.planChip, shop.plan === k && styles.planChipOn]}>
-            <Text style={[styles.planChipText, shop.plan === k && { color: "#fff" }]}>{p.fee ? `${p.label} ₹${p.fee}` : p.label}</Text>
+        {Object.entries(SHOP_PLANS).map(([k, pk]) => (
+          <Pressable key={k} nativeID={`plan-${shop.id}-${k}`} disabled={!!busy || p.key === k} onPress={() => choose(k)} style={[styles.planChip, p.key === k && styles.planChipOn]}>
+            <Text style={[styles.planChipText, p.key === k && { color: "#fff" }]}>{pk.fee ? `${pk.label} ₹${pk.fee}` : `${pk.label} (30 days free)`}</Text>
           </Pressable>
         ))}
-        {plan?.fee ? <Btn label="💰 Paid 1 month" solid busy={busy === shop.id + "paid"} onPress={() => save("paid", { planPaidUntil: nextPaidUntil(shop) })} /> : null}
+        {p.plan?.fee ? <Btn label="💰 Paid 1 month" solid busy={busy === shop.id + "paid"} onPress={() => save("paid", { planPaidUntil: nextPaidUntil(shop) })} /> : null}
       </View>
+      <Text style={styles.small}>Choosing a pack also changes the shop&apos;s pages. Nothing is blocked by itself - the shop sees the payment note; you decide to block.</Text>
     </View>
   );
 }

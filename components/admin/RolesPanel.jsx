@@ -17,12 +17,12 @@ const TABS = [
   { key: "team", emoji: "👥", label: "Shop team" },
 ];
 const NOUN = { shop: "shops", rider: "riders", staff: "staff", team: "shop team members" };
-// shops get a "plan" (Trial, Basic, Gold, Prime); riders and staff get a "role"
+// shops get a "pack" (Trial, Billing Pack, Full Pack); riders and staff get a "role"
 const WORD = { shop: "plan", rider: "role", staff: "role", team: "role" };
-const EXAMPLE = { team: "e.g. Manager", shop: "e.g. Gold", rider: "e.g. Bike rider", staff: "e.g. Billing staff" };
+const EXAMPLE = { team: "e.g. Manager", shop: "e.g. Billing Pack", rider: "e.g. Bike rider", staff: "e.g. Billing staff" };
 const INTRO = {
   staff: 'Make staff roles such as "Order packing" and tick what each can do. Everyone with the role gets the new ticks when you save.',
-  shop: 'Make shop plans such as "Gold" and tick what shops on that plan can do. Every shop on the plan gets the new ticks when you save.',
+  shop: 'Make shop plans such as "Billing Pack" and tick what shops on that plan can do. Every shop on the plan gets the new ticks when you save.',
   rider: 'Make rider roles such as "Bike rider" and tick what each can do. Everyone with the role gets the new ticks when you save.',
   team: 'Shop owners give these roles to their own people. Tick what each can do - never more than their shop\'s plan. Everyone with the role gets the new ticks when you save.',
 };

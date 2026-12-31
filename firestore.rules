@@ -425,6 +425,54 @@ service cloud.firestore {
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidedAt'])
                       && request.resource.data.status == 'void';
       }
+      // The shop's money books (lib/shopBooks.js) - private to the shop and the Super Admin.
+      // Expenses (rent, EB, salary, other): see with "Sales & bills", add / change / remove (hide) with "Add expenses" (sales:add).
+      match /expenses/{expenseId} {
+        allow read: if isOwner() || (isApprovedOwner() && shopUserCan(shopId, 'sales'));
+        allow create, update: if (isOwner() || (isApprovedOwner() && shopUserAct(shopId, 'sales', 'add')))
+                              && request.resource.data.keys().hasOnly(['kind', 'amount', 'note', 'day', 'active', 'createdAt', 'by'])
+                              && request.resource.data.kind in ['rent', 'eb', 'salary', 'other']
+                              && request.resource.data.amount is number
+                              && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000
+                              && request.resource.data.day is string && request.resource.data.day.size() == 10
+                              && request.resource.data.note is string && request.resource.data.note.size() <= 120;
+        allow delete: if isOwner();
+      }
+      // Stock bought (Add stock, with the buy rate) - never changed, only the Super Admin deletes.
+      match /stockIns/{stockInId} {
+        allow read: if isOwner() || (isApprovedOwner() && (shopUserCan(shopId, 'sales') || shopUserCan(shopId, 'stock')));
+        allow create: if (isOwner() || (isApprovedOwner() && shopUserAct(shopId, 'stock', 'add')))
+                      && request.resource.data.keys().hasOnly(['listingId', 'name', 'unit', 'qty', 'buyRate', 'total', 'createdAt', 'by'])
+                      && request.resource.data.qty is number && request.resource.data.qty > 0
+                      && request.resource.data.buyRate is number && request.resource.data.buyRate >= 0;
+        allow update, delete: if isOwner();
+      }
+      // Credit book: one record per customer mobile + its entries (credit bill, payment, cancelled bill).
+      // Counter billing gives credit (billing:add) and records payments; cancelling a credit bill (billing:edit) takes it off.
+      function creditWriter() {
+        return isOwner() || (isApprovedOwner() && (shopUserAct(shopId, 'billing', 'add') || shopUserAct(shopId, 'billing', 'edit')));
+      }
+      match /creditBook/{mobile} {
+        allow read: if isOwner() || (isApprovedOwner() && shopUserCan(shopId, 'billing'));
+        allow create, update: if creditWriter()
+                              && mobile.matches('^[6-9][0-9]{9}$')
+                              && request.resource.data.keys().hasOnly(['name', 'phone', 'balance', 'active', 'updatedAt'])
+                              && request.resource.data.phone == mobile
+                              && request.resource.data.balance is number;
+        allow delete: if isOwner();
+      }
+      match /creditEntries/{entryId} {
+        allow read: if isOwner() || (isApprovedOwner() && (shopUserCan(shopId, 'billing') || shopUserCan(shopId, 'sales')));
+        allow create: if creditWriter()
+                      && request.resource.data.keys().hasOnly(['phone', 'type', 'amount', 'billId', 'mode', 'note', 'at', 'by'])
+                      && request.resource.data.type in ['credit', 'payment', 'void']
+                      && (request.resource.data.type != 'credit' || shopUserAct(shopId, 'billing', 'add') || isOwner())
+                      && (request.resource.data.type != 'void' || shopUserAct(shopId, 'billing', 'edit') || isOwner())
+                      && request.resource.data.amount is number
+                      && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000
+                      && existsAfter(/databases/$(database)/documents/shops/$(shopId)/creditBook/$(request.resource.data.phone));
+        allow update, delete: if isOwner();
+      }
       // Bill number counter (shops/<shopId>/meta/counter)
       match /meta/{docId} {
         allow read, write: if isOwner() || (isApprovedOwner() && (request.auth.uid == shopId || shopUserCan(shopId, 'billing')));

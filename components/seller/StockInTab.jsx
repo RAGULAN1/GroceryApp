@@ -7,6 +7,10 @@ import { addStock } from "../../lib/bills";
 import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
 import { ensureCodes, findByCode, linkBarcode, showCode } from "../../lib/productCodes";
 import { fetchListings, stockOf } from "../../lib/shops";
+import { latestRates, loadStockIns, recordStockIn } from "../../lib/shopBooks";
+import { formatPrice } from "../../lib/price";
+
+const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 
 const looksLikeBarcode = (v) => /^\d{6,14}$/.test(String(v || "").trim());
 
@@ -23,6 +27,8 @@ export default function StockInTab({ shop }) {
   const [newCode, setNewCode] = useState(""); // a barcode no product has yet
   const [linkQ, setLinkQ] = useState("");
   const [qty, setQty] = useState("1");
+  const [rate, setRate] = useState(""); // buy rate per item (for Expenses & profit)
+  const [rates, setRates] = useState({}); // last buy rate of each product
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState([]); // added in this visit
   const searchRef = useRef(null);
@@ -35,6 +41,10 @@ export default function StockInTab({ shop }) {
         setList([]);
         showAlert(t("Could not load"), e.message);
       });
+    // last year's stock-ins -> each product's last buy rate (filled in by itself)
+    loadStockIns(shop.id, new Date(Date.now() - 365 * 86400000).toISOString())
+      .then((l) => setRates(latestRates(l)))
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per shop
   }, [shop.id]);
 
@@ -51,6 +61,7 @@ export default function StockInTab({ shop }) {
     setNewCode("");
     setQ("");
     setQty("1");
+    setRate(rates[p.id] ? String(rates[p.id]) : "");
   };
   /** barcode / code typed, scanned or from the scanner gun */
   const lookup = (text) => {
@@ -95,7 +106,12 @@ export default function StockInTab({ shop }) {
     try {
       const now = await addStock(shop.id, picked.id, n);
       setList((l) => l.map((x) => (x.id === picked.id ? { ...x, stockQty: now } : x)));
-      setLog((g) => [{ id: `${picked.id}-${Date.now()}`, name: picked.name, code: picked.code, qty: n, now }, ...g].slice(0, 30));
+      const r = Number(rate) || 0;
+      let rateSaved = true;
+      await recordStockIn(shop.id, { listingId: picked.id, name: picked.name, unit: picked.unit, qty: n, buyRate: r }, shop.team?.name || "").catch(() => (rateSaved = false));
+      if (r > 0) setRates((x) => ({ ...x, [picked.id]: r }));
+      if (!rateSaved) showAlert(t("Stock added"), t("The buy rate could not be saved. Please check the internet."));
+      setLog((g) => [{ id: `${picked.id}-${Date.now()}`, name: picked.name, code: picked.code, qty: n, now, rate: r }, ...g].slice(0, 30));
       setPicked(null);
       setQty("1");
       searchRef.current?.focus?.();
@@ -187,6 +203,11 @@ export default function StockInTab({ shop }) {
               </Pressable>
             ))}
           </View>
+          <Text style={styles.label}>{t("Buy rate ₹ (for one)")}</Text>
+          <View style={styles.row}>
+            <TextInput nativeID="stock-rate" value={rate} onChangeText={(v) => setRate(v.replace(/[^\d.]/g, "").slice(0, 9))} keyboardType="numeric" placeholder="₹" placeholderTextColor="#9AA096" style={[styles.input, { width: 120 }]} />
+            {Number(rate) > 0 && Number(qty) > 0 ? <Text style={styles.muted} nativeID="stock-rate-total">{t("Total")}: {rs(Number(rate) * Number(qty))}</Text> : <Text style={styles.muted}>{t("What you paid the supplier - used for Expenses & profit.")}</Text>}
+          </View>
           <View style={styles.row}>
             <Pressable nativeID="stock-add" disabled={busy} onPress={save} style={[styles.btn, styles.btnSolid, busy && { opacity: 0.6 }]}>
               {busy ? <ActivityIndicator color="#fff" size="small" /> : <Text style={[styles.btnText, { color: "#fff" }]}>➕ {t("Add {n} to stock", { n: Number(qty) || 0 })}</Text>}
@@ -204,6 +225,7 @@ export default function StockInTab({ shop }) {
           {log.map((g) => (
             <Text key={g.id} style={styles.logLine}>
               {showCode(g.code)} {g.name}: +{g.qty} → {t("Stock")} {Number.isFinite(g.now) ? g.now : "-"}
+              {g.rate ? ` · ${rs(g.rate)} × ${g.qty} = ${rs(g.rate * g.qty)}` : ""}
             </Text>
           ))}
         </View>

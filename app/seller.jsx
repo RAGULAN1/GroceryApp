@@ -12,6 +12,9 @@ import StockInTab from "../components/seller/StockInTab";
 import SalesTab from "../components/seller/SalesTab";
 import TeamTab from "../components/seller/TeamTab";
 import DashboardTab from "../components/seller/DashboardTab";
+import CreditBookTab from "../components/seller/CreditBookTab";
+import ProfitTab from "../components/seller/ProfitTab";
+import PlanNotice from "../components/seller/PlanNotice";
 import StockReport from "../components/seller/StockReport";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
@@ -110,11 +113,12 @@ export function SellerScreen({ viewShopId = "" }) {
 
   // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
   // "suppliers" (the shop's own distributors) comes with the My products tick
-  const pageOf = (k) => (k === "shop" ? "settings" : k === "suppliers" ? "products" : k);
+  // "profit" (Expenses & profit) comes with Sales & bills, "credit" (Credit book) with Counter billing
+  const pageOf = (k) => (k === "shop" ? "settings" : k === "suppliers" ? "products" : k === "profit" ? "sales" : k === "credit" ? "billing" : k);
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
   // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
   // 🏠 Dashboard: everyone (its cards follow the ticks)
-  const allowedTabs = ["dashboard", "orders", "billing", "stock", "sales", "stockreport", "products", "suppliers", "master", "shop", "team"].filter((k) =>
+  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "sales", "profit", "stockreport", "products", "suppliers", "master", "shop", "team"].filter((k) =>
     k === "dashboard" ? true : k === "team" ? !!shop && !shop.team : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
@@ -174,11 +178,14 @@ export function SellerScreen({ viewShopId = "" }) {
           </Pressable>
         </View>
         {!shop.team || shopCan(shop, "orders") ? <OpenCloseBar shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} /> : null}
+        <PlanNotice shop={shop} full={curTab === "dashboard"} />
         {!curTab ? <Text style={styles.muted}>{t("Your shop plan does not include this page. Please contact Kadai Veedhi.")}</Text> : null}
         {curTab === "dashboard" && <DashboardTab shop={shop} orders={feed.orders} onOpen={setTab} />}
         {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "orders:edit")} />}
         {curTab === "billing" && <BillingTab shop={shop} />}
+        {curTab === "credit" && <CreditBookTab shop={shop} />}
         {curTab === "stock" && <StockInTab shop={shop} />}
+        {curTab === "profit" && <ProfitTab shop={shop} orders={feed.orders} />}
         {curTab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
         {curTab === "stockreport" && <StockReport shop={shop} orders={feed.orders} />}
         {curTab === "products" && <ProductsTab shop={shop} can={(k) => shopCan(shop, `products:${k}`)} />}
@@ -216,6 +223,7 @@ export function SellerScreen({ viewShopId = "" }) {
       icon: "calculator-outline",
       items: [
         { key: "billing", label: t("Counter billing"), icon: "cash-outline" },
+        { key: "credit", label: t("Credit book"), icon: "book-outline" },
         { key: "stock", label: t("Add stock"), icon: "cube-outline" },
       ],
     },
@@ -225,6 +233,7 @@ export function SellerScreen({ viewShopId = "" }) {
       icon: "stats-chart-outline",
       items: [
         { key: "sales", label: t("Sales & bills"), icon: "document-text-outline" },
+        { key: "profit", label: t("Expenses & profit"), icon: "wallet-outline" },
         { key: "stockreport", label: t("Stock report"), icon: "cube-outline" },
       ],
     },
@@ -243,7 +252,7 @@ export function SellerScreen({ viewShopId = "" }) {
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "stock", "sales", "stockreport", "shop", "team"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "sales", "profit", "stockreport", "shop", "team"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();

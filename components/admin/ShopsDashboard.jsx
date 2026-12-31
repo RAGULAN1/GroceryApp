@@ -5,7 +5,7 @@ import { fetchBills, periodRange } from "../../lib/bills";
 import { expiringSoon } from "../../lib/expiry";
 import { formatPrice } from "../../lib/price";
 import { shopDelivers } from "../../lib/roles";
-import { fetchAllShops, fetchListings, stockOf } from "../../lib/shops";
+import { fetchAllShops, fetchListings, planDue, planLine, stockOf } from "../../lib/shops";
 
 const GREEN = "#1A2E1A";
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
@@ -103,6 +103,7 @@ export default function ShopsDashboard({ orders = [] }) {
             <Text style={styles.plan}>{r.shop.role || "No plan"}{shopDelivers(r.shop) ? "" : " · Tick & Pick only"}</Text>
             <Text style={[styles.plan, { backgroundColor: r.shop.open === false ? "#F8D7DA" : "#D4EDDA" }]}>{r.shop.open === false ? "Closed" : "Open"}</Text>
           </View>
+          {planDue(r.shop) ? <Text nativeID={`shops-dash-pay-${r.shop.id}`} style={styles.payDue}>{planLine(r.shop)}</Text> : null}
           <View style={styles.stats}>
             <Stat label="Today" value={rs(r.billsToday + r.online.today)} sub={`${r.billsCount} bills · ${rs(r.online.today)} online`} />
             <Stat label="This month" value={rs(r.billsMonth + r.online.month)} sub={r.billsOk ? "" : "bills not loaded"} />
@@ -142,6 +143,7 @@ const styles = StyleSheet.create({
   hot: { backgroundColor: "#FFF3CD", color: "#C4622D" },
   card: { borderWidth: 1, borderColor: "#eee", borderRadius: 12, padding: 12, gap: 8, backgroundColor: "#FAFAF7" },
   name: { fontSize: 15, fontWeight: "800", color: GREEN },
+  payDue: { fontSize: 13, fontWeight: "800", color: "#B3261E", backgroundColor: "#FDF0EF", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, alignSelf: "flex-start" },
   plan: { fontSize: 12, fontWeight: "700", color: "#155724", backgroundColor: "#E8F3E8", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, overflow: "hidden" },
   stats: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   stat: { flexGrow: 1, flexBasis: 120, backgroundColor: "#fff", borderRadius: 10, borderWidth: 1, borderColor: "#eee", padding: 8 },
