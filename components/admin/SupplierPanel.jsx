@@ -9,7 +9,7 @@ import { loadSuppliers, saveSupplier, setSupplierActive, supplierProblem } from 
 // Lists are private: firestore.rules lets only the right people read them.
 const EMPTY = { id: "", name: "", phone: "", items: "", gstin: "" };
 
-export default function SupplierPanel({ shopId = "", canAdd = false, canEdit = false, canRemove = false, shopMode = false }) {
+export default function SupplierPanel({ shopId = "", canAdd = false, canEdit = false, canRemove = false, shopMode = false, onChange }) {
   const { t } = useLang();
   const tt = (s, v) => (shopMode ? t(s, v) : v ? s.replace(/\{(\w+)\}/g, (_, k) => v[k]) : s);
   const [list, setList] = useState(null);
@@ -42,6 +42,7 @@ export default function SupplierPanel({ shopId = "", canAdd = false, canEdit = f
       setMsg(`✅ ${tt(form.id ? "Saved {name}." : "Added {name}.", { name: form.name.trim() })}`);
       setForm(null);
       await load();
+      onChange?.();
     } catch (e) {
       showAlert(tt("Not saved"), e.message);
     } finally {
@@ -55,6 +56,7 @@ export default function SupplierPanel({ shopId = "", canAdd = false, canEdit = f
       await setSupplierActive(shopId, s.id, on);
       setMsg(on ? `✅ ${tt("{name} is back in the list.", { name: s.name })}` : `🗑 ${tt("Removed {name}.", { name: s.name })}`);
       await load();
+      onChange?.();
     } catch (e) {
       showAlert(tt("Not changed"), e.message);
     } finally {

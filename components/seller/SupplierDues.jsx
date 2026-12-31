@@ -76,7 +76,7 @@ export default function SupplierDues({ shop }) {
                 .map((r) => (
                   <View key={r.id} style={styles.entry}>
                     <Text style={{ flex: 1 }}>
-                      {toDMY(r.day)} · {r.type === "bill" ? t("Bill on credit") : t("Paid")}
+                      {toDMY(r.day)} · {r.type === "bill" ? t("Bill on credit") : r.type === "return" ? `↩️ ${t("Returned goods")}` : t("Paid")}
                       {r.billNo ? ` ${r.billNo}` : ""}
                       {r.mode ? ` · ${t((PAY_MODES.find(([k]) => k === r.mode) || [0, r.mode])[1])}` : ""}
                       {r.note ? ` · ${r.note}` : ""}

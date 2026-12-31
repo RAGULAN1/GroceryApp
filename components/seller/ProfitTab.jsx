@@ -9,7 +9,7 @@ import { whatsappLink } from "../../lib/orderText";
 import { useLang } from "../../lib/i18n";
 import { formatPrice } from "../../lib/price";
 import { shopCan } from "../../lib/roles";
-import { EXPENSE_KINDS, duesBySupplier, expenseLabel, latestRates, loadCreditBook, loadCreditMonth, loadExpenses, loadStockIns, loadSupplierDues, saveExpense, setExpenseActive, ymd } from "../../lib/shopBooks";
+import { EXPENSE_KINDS, duesBySupplier, expenseLabel, latestRates, loadCreditBook, loadCreditMonth, loadExpenses, loadStockIns, loadStockOuts, loadSupplierDues, saveExpense, setExpenseActive, ymd } from "../../lib/shopBooks";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 const sum = (list, k = "total") => list.reduce((s, x) => s + (Number(x[k]) || 0), 0);
@@ -45,7 +45,7 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
     setData(null);
     const year = new Date(Date.now() - 365 * 86400000).toISOString();
     const safe = (p) => p.catch(() => null);
-    const [bills, ins, rateIns, exps, credit, book, dues] = await Promise.all([
+    const [bills, ins, rateIns, exps, credit, book, dues, outs] = await Promise.all([
       safe(fetchBills(shop.id, from, to)),
       safe(loadStockIns(shop.id, from, to)),
       safe(loadStockIns(shop.id, year)),
@@ -53,8 +53,9 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
       canCredit ? safe(loadCreditMonth(shop.id, from, to)) : null,
       canCredit ? safe(loadCreditBook(shop.id)) : null,
       canDues ? safe(loadSupplierDues(shop.id)) : null,
+      safe(loadStockOuts(shop.id, from, to)),
     ]);
-    setData({ bills: (bills || []).filter((b) => b.status !== "void"), ins: ins || [], rates: latestRates(rateIns || []), exps: exps || [], credit, book, dues, failed: !bills || !ins || !exps });
+    setData({ bills: (bills || []).filter((b) => b.status !== "void"), ins: ins || [], rates: latestRates(rateIns || []), exps: exps || [], credit, book, dues, outs: outs || [], failed: !bills || !ins || !exps });
   }, [shop.id, from, to, fromDay, toDay, canCredit, canDues]);
   useEffect(() => {
     load();
@@ -84,7 +85,10 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
   const bought = sum(data.ins);
   const byKind = EXPENSE_KINDS.map(([k]) => [k, sum(live.filter((e) => e.kind === k), "amount")]);
   const spent = sum(live, "amount");
-  const profit = sales - bought - spent;
+  // Stock out: damaged / expired / lost = a loss; goods returned to a supplier come off the stock bought
+  const lost = sum(data.outs.filter((o) => o.reason !== "return"));
+  const returned = sum(data.outs.filter((o) => o.reason === "return"));
+  const profit = sales - bought + returned - spent - lost;
 
   // profit by product (counter bills + delivered online orders) at the last buy rate
   const per = {};
@@ -120,6 +124,7 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
   const inMonth = dues.filter((d) => d.day >= fromDay && d.day < toDay);
   const supBills = sum(inMonth.filter((d) => d.type === "bill"), "amount");
   const supPaid = sum(inMonth.filter((d) => d.type === "payment"), "amount");
+  const supReturned = sum(inMonth.filter((d) => d.type === "return"), "amount");
 
   // GST on counter bills (only a shop with a GSTIN; items with a GST rate) - for filing, check with your CA
   const gstRows = {};
@@ -139,7 +144,9 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
     `📊 ${shop.shopName} - ${label}`,
     `🧾 ${t("Sales")}: ${rs(sales)}`,
     `📦 ${t("Stock bought (buy rate)")}: ${rs(bought)}`,
+    ...(returned > 0 ? [`↩️ ${t("Returned to suppliers")}: ${rs(returned)}`] : []),
     ...byKind.filter(([, v]) => v > 0).map(([k, v]) => `${t(expenseLabel(k))}: ${rs(v)}`),
+    ...(lost > 0 ? [`💥 ${t("Damaged / expired stock")}: ${rs(lost)}`] : []),
     `${profit >= 0 ? `✅ ${t("Profit")}` : `⚠️ ${t("Loss")}`}: ${rs(Math.abs(profit))}`,
     ...(canCredit ? [`📒 ${t("Credit given this month")}: ${rs(given)} · ${t("Paid back this month")}: ${rs(paid)} · ${t("Balance to collect (all customers)")}: ${rs(balance)}`] : []),
     ...(canDues && dues.length ? [`🏭 ${t("You owe suppliers")}: ${rs(owedNow)}`] : []),
@@ -166,9 +173,11 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
       <View style={styles.card} nativeID="profit-sum">
         <Line id="p-sales" l={`🧾 ${t("Sales")}${canOrders ? ` (${t("counter")} ${rs(billSales)} + ${t("online")} ${rs(onlineSales)})` : ""}`} v={sales} />
         <Line id="p-bought" l={`📦 ${t("Stock bought (buy rate)")}`} v={bought} minus />
+        {returned > 0 ? <Line id="p-returned" l={`↩️ ${t("Returned to suppliers")}`} v={returned} color={COLORS.green} /> : null}
         {byKind.map(([k, v]) => (
           <Line key={k} id={`p-${k}`} l={t(expenseLabel(k))} v={v} minus />
         ))}
+        <Line id="p-lost" l={`💥 ${t("Damaged / expired stock")}`} v={lost} minus />
         <Line id="p-profit" l={profit >= 0 ? `✅ ${t("Profit")}` : `⚠️ ${t("Loss")}`} v={Math.abs(profit)} bold color={profit >= 0 ? COLORS.green : COLORS.danger} />
         <Text style={styles.muted}>{t("Sales include credit bills. Stock bought = Add stock entries with a buy rate this month.")}</Text>
       </View>
@@ -184,6 +193,7 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
           <Text style={styles.h3}>🏭 {t("Supplier dues")}</Text>
           <Line id="s-bills" l={t("Bought on credit this month")} v={supBills} />
           <Line id="s-paid" l={t("Paid to suppliers this month")} v={supPaid} color={COLORS.green} />
+          {supReturned > 0 ? <Line id="s-returned" l={t("Goods returned this month")} v={supReturned} color={COLORS.green} /> : null}
           <Line id="s-owed" l={t("You owe suppliers")} v={owedNow} bold color={COLORS.danger} />
         </View>
       ) : null}
