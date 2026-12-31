@@ -80,11 +80,21 @@ export default function DashboardTab({ shop, orders, onOpen }) {
     shopCan(shop, "stock:add") && ["stock", "📥", t("Add stock")],
     shopCan(shop, "products") && ["products", "🛍️", t("My products")],
     shopCan(shop, "sales") && ["sales", "📊", t("Sales & bills")],
+    shopCan(shop, "sales") && ["dayclose", "🌙", t("Day closing")],
   ].filter(Boolean);
+  // first 5 days of a month: last month's report is ready to send (Expenses & profit -> WhatsApp)
+  const monthStart = new Date().getDate() <= 5 && shopCan(shop, "sales");
 
   return (
     <View nativeID="shop-dashboard" style={{ gap: 12 }}>
       <Text style={styles.h1}>🏠 {t("Dashboard")}</Text>
+      {monthStart ? (
+        <Pressable nativeID="dash-last-month" onPress={() => onOpen("profit-last")} style={[styles.card, { borderColor: "#FFE08A", backgroundColor: "#FFF8E1" }]}>
+          <Text style={styles.cardTitle}>📊 {t("Last month's report is ready")}</Text>
+          <Text style={styles.cardSub}>{t("Sales, expenses, profit and credit - open it and send it to your WhatsApp.")}</Text>
+          <Text style={styles.cardLink}>{t("Open")} ›</Text>
+        </Pressable>
+      ) : null}
       {canBills || canOrders ? (
         <View style={styles.grid}>
           <Card

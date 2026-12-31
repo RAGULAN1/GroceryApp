@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import DateField from "../DateField";
 import { COLORS } from "../../constants/store";
 import { showAlert } from "../../lib/alert";
 import { fetchBills } from "../../lib/bills";
+import { gstSummary } from "../../lib/billPrint";
+import { whatsappLink } from "../../lib/orderText";
 import { useLang } from "../../lib/i18n";
 import { formatPrice } from "../../lib/price";
 import { shopCan } from "../../lib/roles";
-import { EXPENSE_KINDS, expenseLabel, latestRates, loadCreditBook, loadCreditMonth, loadExpenses, loadStockIns, saveExpense, setExpenseActive, ymd } from "../../lib/shopBooks";
+import { EXPENSE_KINDS, duesBySupplier, expenseLabel, latestRates, loadCreditBook, loadCreditMonth, loadExpenses, loadStockIns, loadSupplierDues, saveExpense, setExpenseActive, ymd } from "../../lib/shopBooks";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 const sum = (list, k = "total") => list.reduce((s, x) => s + (Number(x[k]) || 0), 0);
@@ -27,12 +29,13 @@ function monthOf(back) {
  * this month's sales − stock bought (Add stock buy rates) − expenses (rent, EB, salary, other) = profit,
  * the credit book (given, paid, balance), profit by product, and the expense list.
  */
-export default function ProfitTab({ shop, orders }) {
+export default function ProfitTab({ shop, orders, startBack = 0 }) {
   const { t } = useLang();
   const canAdd = shopCan(shop, "sales:add");
   const canOrders = shopCan(shop, "orders");
   const canCredit = shopCan(shop, "billing");
-  const [back, setBack] = useState(0);
+  const [back, setBack] = useState(startBack);
+  const canDues = shopCan(shop, "products") || shopCan(shop, "sales");
   const [data, setData] = useState(null);
   const [adding, setAdding] = useState(false);
   const [showRemoved, setShowRemoved] = useState(false);
@@ -42,16 +45,17 @@ export default function ProfitTab({ shop, orders }) {
     setData(null);
     const year = new Date(Date.now() - 365 * 86400000).toISOString();
     const safe = (p) => p.catch(() => null);
-    const [bills, ins, rateIns, exps, credit, book] = await Promise.all([
+    const [bills, ins, rateIns, exps, credit, book, dues] = await Promise.all([
       safe(fetchBills(shop.id, from, to)),
       safe(loadStockIns(shop.id, from, to)),
       safe(loadStockIns(shop.id, year)),
       safe(loadExpenses(shop.id, fromDay, toDay)),
       canCredit ? safe(loadCreditMonth(shop.id, from, to)) : null,
       canCredit ? safe(loadCreditBook(shop.id)) : null,
+      canDues ? safe(loadSupplierDues(shop.id)) : null,
     ]);
-    setData({ bills: (bills || []).filter((b) => b.status !== "void"), ins: ins || [], rates: latestRates(rateIns || []), exps: exps || [], credit, book, failed: !bills || !ins || !exps });
-  }, [shop.id, from, to, fromDay, toDay, canCredit]);
+    setData({ bills: (bills || []).filter((b) => b.status !== "void"), ins: ins || [], rates: latestRates(rateIns || []), exps: exps || [], credit, book, dues, failed: !bills || !ins || !exps });
+  }, [shop.id, from, to, fromDay, toDay, canCredit, canDues]);
   useEffect(() => {
     load();
   }, [load]);
@@ -110,6 +114,40 @@ export default function ProfitTab({ shop, orders }) {
   const paid = sum(cr.filter((e) => e.type === "payment"), "amount");
   const balance = (data.book || []).reduce((s, c) => s + Math.max(0, c.balance), 0);
 
+  // supplier dues: what the shop owes now, bills on credit and payments this month
+  const dues = data.dues || [];
+  const owedNow = Object.values(duesBySupplier(dues)).reduce((a, v) => a + Math.max(0, v), 0);
+  const inMonth = dues.filter((d) => d.day >= fromDay && d.day < toDay);
+  const supBills = sum(inMonth.filter((d) => d.type === "bill"), "amount");
+  const supPaid = sum(inMonth.filter((d) => d.type === "payment"), "amount");
+
+  // GST on counter bills (only a shop with a GSTIN; items with a GST rate) - for filing, check with your CA
+  const gstRows = {};
+  if (shop.gstin)
+    data.bills.forEach((b) =>
+      gstSummary({ shop: { gstin: shop.gstin }, items: b.items, discount: b.discount }).forEach((g) => {
+        const r = (gstRows[g.rate] ||= { rate: g.rate, taxable: 0, cgst: 0, sgst: 0 });
+        r.taxable += g.taxable;
+        r.cgst += g.cgst;
+        r.sgst += g.sgst;
+      }),
+    );
+  const gst = Object.values(gstRows).sort((a, b) => a.rate - b.rate);
+
+  // the month's report as a WhatsApp message to the shop owner (Tamil + English labels)
+  const report = [
+    `📊 ${shop.shopName} - ${label}`,
+    `🧾 ${t("Sales")}: ${rs(sales)}`,
+    `📦 ${t("Stock bought (buy rate)")}: ${rs(bought)}`,
+    ...byKind.filter(([, v]) => v > 0).map(([k, v]) => `${t(expenseLabel(k))}: ${rs(v)}`),
+    `${profit >= 0 ? `✅ ${t("Profit")}` : `⚠️ ${t("Loss")}`}: ${rs(Math.abs(profit))}`,
+    ...(canCredit ? [`📒 ${t("Credit given this month")}: ${rs(given)} · ${t("Paid back this month")}: ${rs(paid)} · ${t("Balance to collect (all customers)")}: ${rs(balance)}`] : []),
+    ...(canDues && dues.length ? [`🏭 ${t("You owe suppliers")}: ${rs(owedNow)}`] : []),
+    ...(gst.length ? [`GST: ${rs(gst.reduce((a, g) => a + g.cgst + g.sgst, 0))}`] : []),
+    "",
+    "Kadai Veedhi · kadaiveedhistore.com",
+  ].join("\n");
+
   const Line = ({ id, l, v, bold, minus, color }) => (
     <View style={[styles.line, bold && styles.lineBold]} nativeID={id}>
       <Text style={[styles.lineText, bold && { fontWeight: "900" }]}>{l}</Text>
@@ -134,6 +172,35 @@ export default function ProfitTab({ shop, orders }) {
         <Line id="p-profit" l={profit >= 0 ? `✅ ${t("Profit")}` : `⚠️ ${t("Loss")}`} v={Math.abs(profit)} bold color={profit >= 0 ? COLORS.green : COLORS.danger} />
         <Text style={styles.muted}>{t("Sales include credit bills. Stock bought = Add stock entries with a buy rate this month.")}</Text>
       </View>
+
+      <View style={styles.row}>
+        <Pressable nativeID="profit-wa" onPress={() => Linking.openURL(whatsappLink(report, shop.mobile))} style={[styles.btn, styles.btnSolid]}>
+          <Text style={[styles.btnText, { color: "#fff" }]}>💬 {t("Send this report to WhatsApp")}</Text>
+        </Pressable>
+      </View>
+
+      {canDues && dues.length ? (
+        <View style={styles.card} nativeID="profit-dues">
+          <Text style={styles.h3}>🏭 {t("Supplier dues")}</Text>
+          <Line id="s-bills" l={t("Bought on credit this month")} v={supBills} />
+          <Line id="s-paid" l={t("Paid to suppliers this month")} v={supPaid} color={COLORS.green} />
+          <Line id="s-owed" l={t("You owe suppliers")} v={owedNow} bold color={COLORS.danger} />
+        </View>
+      ) : null}
+
+      {gst.length ? (
+        <View style={styles.card} nativeID="profit-gst">
+          <Text style={styles.h3}>🧾 {t("GST on counter bills")}</Text>
+          {gst.map((g) => (
+            <View key={g.rate} style={styles.line}>
+              <Text style={styles.lineText}>GST {g.rate}% · {t("Taxable")} {rs(g.taxable)}</Text>
+              <Text style={styles.lineText}>CGST {rs(g.cgst)} · SGST {rs(g.sgst)}</Text>
+            </View>
+          ))}
+          <Line id="g-total" l={t("Total GST")} v={gst.reduce((a, g) => a + g.cgst + g.sgst, 0)} bold />
+          <Text style={styles.muted}>{t("Only items with a GST rate in My products. Online orders are not included. Please check with your CA before filing.")}</Text>
+        </View>
+      ) : null}
 
       {canCredit ? (
         <View style={styles.card} nativeID="profit-credit">

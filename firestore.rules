@@ -447,6 +447,18 @@ service cloud.firestore {
                       && request.resource.data.buyRate is number && request.resource.data.buyRate >= 0;
         allow update, delete: if isOwner();
       }
+      // Supplier dues: stock bought on credit ("bill") and payments to the supplier ("payment"). Never changed.
+      // See with "My products" or "Sales & bills"; write with "Add stock" or "My products - Edit".
+      match /supplierDues/{dueId} {
+        allow read: if isOwner() || (isApprovedOwner() && (shopUserCan(shopId, 'products') || shopUserCan(shopId, 'sales')));
+        allow create: if (isOwner() || (isApprovedOwner() && (shopUserAct(shopId, 'stock', 'add') || shopUserAct(shopId, 'products', 'edit'))))
+                      && request.resource.data.keys().hasOnly(['supplierId', 'supplierName', 'type', 'amount', 'billNo', 'mode', 'note', 'day', 'at', 'by'])
+                      && request.resource.data.type in ['bill', 'payment']
+                      && request.resource.data.amount is number
+                      && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000
+                      && exists(/databases/$(database)/documents/shops/$(shopId)/suppliers/$(request.resource.data.supplierId));
+        allow update, delete: if isOwner();
+      }
       // Credit book: one record per customer mobile + its entries (credit bill, payment, cancelled bill).
       // Counter billing gives credit (billing:add) and records payments; cancelling a credit bill (billing:edit) takes it off.
       function creditWriter() {

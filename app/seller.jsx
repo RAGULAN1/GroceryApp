@@ -14,6 +14,8 @@ import TeamTab from "../components/seller/TeamTab";
 import DashboardTab from "../components/seller/DashboardTab";
 import CreditBookTab from "../components/seller/CreditBookTab";
 import ProfitTab from "../components/seller/ProfitTab";
+import SupplierDues from "../components/seller/SupplierDues";
+import DayCloseTab from "../components/seller/DayCloseTab";
 import PlanNotice from "../components/seller/PlanNotice";
 import StockReport from "../components/seller/StockReport";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
@@ -98,6 +100,7 @@ export function SellerScreen({ viewShopId = "" }) {
   const loggedIn = viewShopId ? superOk : customerLoggedIn;
   const [shop, setShop] = useState(undefined);
   const [tab, setTab] = useState("dashboard");
+  const [profitBack, setProfitBack] = useState(0); // Expenses & profit opens on last month from the Dashboard reminder
   const [error, setError] = useState("");
   const feed = useShopOrderFeed(shop?.status === "approved" ? shop.id : null);
   const newCount = (feed.orders || []).filter((o) => o.status === "Placed").length;
@@ -115,11 +118,11 @@ export function SellerScreen({ viewShopId = "" }) {
   // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
   // "suppliers" (the shop's own distributors) comes with the My products tick
   // "profit" (Expenses & profit) comes with Sales & bills, "credit" (Credit book) with Counter billing
-  const pageOf = (k) => (k === "shop" ? "settings" : k === "suppliers" ? "products" : k === "profit" ? "sales" : k === "credit" ? "billing" : k);
+  const pageOf = (k) => (k === "shop" ? "settings" : k === "suppliers" ? "products" : k === "profit" || k === "dayclose" ? "sales" : k === "credit" ? "billing" : k);
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
   // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
   // 🏠 Dashboard: everyone (its cards follow the ticks)
-  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "sales", "profit", "stockreport", "products", "suppliers", "master", "shop", "team"].filter((k) =>
+  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "sales", "profit", "dayclose", "stockreport", "products", "suppliers", "master", "shop", "team"].filter((k) =>
     k === "dashboard" ? true : k === "team" ? !!shop && !shop.team : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
@@ -181,17 +184,21 @@ export function SellerScreen({ viewShopId = "" }) {
         {!shop.team || shopCan(shop, "orders") ? <OpenCloseBar shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} /> : null}
         <PlanNotice shop={shop} full={curTab === "dashboard"} />
         {!curTab ? <Text style={styles.muted}>{t("Your shop plan does not include this page. Please contact Kadai Veedhi.")}</Text> : null}
-        {curTab === "dashboard" && <DashboardTab shop={shop} orders={feed.orders} onOpen={setTab} />}
+        {curTab === "dashboard" && <DashboardTab shop={shop} orders={feed.orders} onOpen={(k) => (k === "profit-last" ? (setProfitBack(-1), setTab("profit")) : setTab(k))} />}
         {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "orders:edit")} />}
         {curTab === "billing" && <BillingTab shop={shop} />}
         {curTab === "credit" && <CreditBookTab shop={shop} />}
         {curTab === "stock" && <StockInTab shop={shop} />}
-        {curTab === "profit" && <ProfitTab shop={shop} orders={feed.orders} />}
+        {curTab === "profit" && <ProfitTab key={profitBack} shop={shop} orders={feed.orders} startBack={profitBack} />}
+        {curTab === "dayclose" && <DayCloseTab shop={shop} orders={feed.orders} />}
         {curTab === "sales" && <SalesTab shop={shop} orders={feed.orders} />}
         {curTab === "stockreport" && <StockReport shop={shop} orders={feed.orders} />}
         {curTab === "products" && <ProductsTab shop={shop} can={(k) => shopCan(shop, `products:${k}`)} />}
         {curTab === "suppliers" && (
-          <SupplierPanel shopMode shopId={shop.id} canAdd={shopCan(shop, "products:edit")} canEdit={shopCan(shop, "products:edit")} canRemove={shopCan(shop, "products:remove")} />
+          <>
+            <SupplierPanel shopMode shopId={shop.id} canAdd={shopCan(shop, "products:edit")} canEdit={shopCan(shop, "products:edit")} canRemove={shopCan(shop, "products:remove")} />
+            <SupplierDues shop={shop} />
+          </>
         )}
         {curTab === "master" && (
           <MasterPanel shopMode kinds={["category", "type", "brand", "size"]} canAdd={shopCan(shop, "master:add")} canEdit={shopCan(shop, "master:edit")} canRemove={shopCan(shop, "master:remove")} />
@@ -234,6 +241,7 @@ export function SellerScreen({ viewShopId = "" }) {
       icon: "stats-chart-outline",
       items: [
         { key: "sales", label: t("Sales & bills"), icon: "document-text-outline" },
+        { key: "dayclose", label: t("Day closing"), icon: "moon-outline" },
         { key: "profit", label: t("Expenses & profit"), icon: "wallet-outline" },
         { key: "stockreport", label: t("Stock report"), icon: "cube-outline" },
       ],
@@ -253,11 +261,12 @@ export function SellerScreen({ viewShopId = "" }) {
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "sales", "profit", "stockreport", "shop", "team"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "sales", "profit", "dayclose", "stockreport", "shop", "team"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
     if (item.key === "back-admin") return router.push("/admin");
+    setProfitBack(0);
     setTab(item.key);
   };
   return (
