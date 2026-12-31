@@ -22,6 +22,7 @@ import LabelsTab from "../components/seller/LabelsTab";
 import PricesTab from "../components/seller/PricesTab";
 import AttendanceTab from "../components/seller/AttendanceTab";
 import HelpTab from "../components/seller/HelpTab";
+import { gstSuggestion } from "../lib/gstSuggest";
 import PlanNotice from "../components/seller/PlanNotice";
 import StockReport from "../components/seller/StockReport";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
@@ -728,6 +729,32 @@ function ProductsTab({ shop, can = () => true }) {
   const added = new Set(list.map((x) => x.productId).filter(Boolean));
   // stock 5 or less (only items whose stock is counted) -> purchase list for the distributor
   const lowItems = list.filter((x) => x.active !== false && stockOf(x) !== null && stockOf(x) <= 5);
+  // products with no GST rate whose category has a suggestion (lib/gstSuggest.js) - only for shops with a GSTIN
+  const noGst = list.filter((x) => x.active !== false && !x.gstRate && gstSuggestion(x.category));
+  const fillGst = () =>
+    showAlert(t("Fill suggested GST?"), t("{n} products get the suggested GST rate and HSN of their category. Please check them after.", { n: noGst.length }), [
+      { text: t("Cancel"), style: "cancel" },
+      {
+        text: t("Fill suggested GST"),
+        onPress: async () => {
+          setBusy("gst");
+          let done = 0;
+          try {
+            for (const x of noGst) {
+              const g = gstSuggestion(x.category);
+              const saved = await saveListing(shop.id, { ...x, gstRate: g.rate, hsn: x.hsn || g.hsn });
+              setList((l) => l.map((y) => (y.id === saved.id ? saved : y)));
+              done++;
+            }
+            showAlert(t("Saved"), t("{n} products got a GST rate.", { n: done }));
+          } catch (e) {
+            showAlert(t("Could not save"), `${done} / ${noGst.length} · ${e.message}`);
+          } finally {
+            setBusy("");
+          }
+        },
+      },
+    ]);
 
   return (
     <View style={{ gap: 12 }}>
@@ -781,9 +808,18 @@ function ProductsTab({ shop, can = () => true }) {
               ))}
             </View>
           ) : null}
+          {shop.gstin && can("edit") && noGst.length ? (
+            <View style={styles.lowBox} nativeID="gst-fill">
+              <Text style={styles.expiryTitle}>🧾 {t("{n} products have no GST rate", { n: noGst.length })}</Text>
+              <Text style={styles.expiryLine}>{t("Fill the suggested GST rate and HSN for their category. You can change any product later in ⋯ More. Please check the rates on gst.gov.in.")}</Text>
+              <Pressable nativeID="gst-fill-btn" disabled={!!busy} onPress={fillGst} style={[styles.chip, styles.chipOn, { alignSelf: "flex-start" }]}>
+                <Text style={[styles.chipText, { color: "#fff" }]}>{busy === "gst" ? "…" : t("Fill suggested GST")}</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {list.length === 0 ? <Text style={styles.muted}>{t("No products yet. Tap \"＋ Add from our list\" to add products with photos in one tap.")}</Text> : null}
           {mine.map((x) => (
-            <ListingRow key={x.id} shopId={shop.id} item={x} busy={busy === x.id} canEdit={can("edit")} canRemove={can("remove")} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
+            <ListingRow key={x.id} shopId={shop.id} item={x} gstHint={!!shop.gstin} busy={busy === x.id} canEdit={can("edit")} canRemove={can("remove")} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
           ))}
         </>
       ) : null}
@@ -797,7 +833,7 @@ function ProductsTab({ shop, can = () => true }) {
   );
 }
 
-function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSave, onRemove, onPhoto }) {
+function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSave, onRemove, onPhoto, gstHint = false }) {
   const { t } = useLang();
   const [price, setPrice] = useState(String(item.price || ""));
   const [mrp, setMrp] = useState(String(item.mrp || ""));
@@ -953,6 +989,19 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
               ))}
               {gstRate ? <TextInput value={hsn} onChangeText={setHsn} placeholder="HSN" placeholderTextColor="#aaa" style={[styles.priceInput, { width: 90 }]} maxLength={8} /> : null}
             </View>
+            {gstHint && gstSuggestion(item.category) ? (
+              <View style={styles.chips} nativeID={`gst-hint-${item.id}`}>
+                <Text style={styles.hint}>
+                  💡 {t("Suggested")}: {gstSuggestion(item.category).rate}% · HSN {gstSuggestion(item.category).hsn}
+                  {gstSuggestion(item.category).note ? ` · ${t(gstSuggestion(item.category).note)}` : ""} · {t("Please check")}
+                </Text>
+                {canEdit && (gstRate !== gstSuggestion(item.category).rate || hsn !== gstSuggestion(item.category).hsn) ? (
+                  <Pressable nativeID={`gst-use-${item.id}`} onPress={() => { setGstRate(gstSuggestion(item.category).rate); setHsn(gstSuggestion(item.category).hsn); }}>
+                    <Text style={styles.photoLink}>{t("Use this")}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
             <Text style={styles.hint}>{t("Stock: leave empty if you don't count stock. It goes down by itself with every bill and accepted order.")}</Text>
           </View>
         ) : null}

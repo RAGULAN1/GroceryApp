@@ -106,7 +106,11 @@ Do not change the live products to use IDs now. That is a large change with litt
 
 ## Step 4: GST and HSN on online products
 
-**Wait.** Start this only after the CA confirms the GST rate and HSN code for each product group. It is also in `PENDING.md`.
+**Decided (2026-12-31): not needed for Kadai Veedhi.** Kadai Veedhi is an online app for shops and does not sell products itself. If it ever sells, it is added as a shop in the shop list. Each shop fills in its own GST under its own GSTIN (My products → ⋯ More), and counter bills already print it.
+
+Done instead: a suggested GST rate and HSN for each built-in category (`lib/gstSuggest.js`). Shops with a GSTIN see the suggestion with "Please check", can use it on one product, or fill it for every product without a rate. Rates follow the 0 / 5 / 18 / 40% list; check them on gst.gov.in or the free GST helpline 1800-103-4786.
+
+The old plan is kept below in case this changes.
 
 - Add GST rate (from the Step 1 master) and HSN code to the product editor and `adminProducts`.
 - Copy both into each order item when the order is placed. `lib/billPrint.js` already prints them if they are there.
