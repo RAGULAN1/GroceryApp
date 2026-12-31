@@ -100,16 +100,16 @@ The big apps win on speed and range. Kadai Veedhi wins on trust, Tamil, local pr
 
 ## Part 4: Pricing plans for shops
 
-Plans run from ₹299 to ₹1,499 a month, with a cheaper yearly price, a free first month and a one-time setup fee. Add 18% GST if you are GST-registered.
+Shops choose one of three packs (decided 2026-12-31). The pack sets both the shop's pages and its monthly fee, and is chosen in Admin → Shops. There is a cheaper yearly price, a free 30-day trial and a one-time setup fee. Add 18% GST if you are GST-registered.
 
 | Plan | Monthly | Yearly | What the shop gets |
 | --- | --- | --- | --- |
-| Trial | Free | 1 month only | Everything in Basic |
-| Basic | ₹299 | ₹2,999 | Online store link, orders, UPI and COD, WhatsApp alerts, up to 300 products |
-| Gold | ₹699 | ₹6,999 | Basic, plus Tamil app, credit book, loyalty points, reports, own domain name |
-| Prime | ₹1,499 | ₹14,999 | Gold, plus the shop’s own Play Store app, delivery person app, ONDC listing, priority phone support |
+| Trial | Free | 30 days only | Everything in Full Pack |
+| Billing Pack | ₹499 | ₹4,999 | Counter billing, stock, products, suppliers, credit book, expenses & profit, reports, shop team. Online: Tick & Pick only (customers order and collect from the shop) |
+| Full Pack | ₹999 | ₹9,999 | Billing Pack, plus home-delivery online orders and the shop's products in "Kadai Veedhi - All shops" |
 
-- **Setup fee:** ₹1,999–₹4,999 once for product upload, photos and training; ₹9,999 or more for Prime.
+- **Payment due:** when the trial ends or a month is not paid, Admin and the shop screen both show a note. Nothing is blocked by itself; the owner decides whether to block the shop.
+- **Setup fee:** ₹1,999–₹4,999 once for product upload, photos and training.
 - **No-monthly-fee option:** 1–2% per order instead of a plan.
 - **Test first:** try these prices with 5–10 shops. If most say yes at once, the prices are too low.
 
