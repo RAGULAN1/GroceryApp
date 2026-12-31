@@ -12,6 +12,7 @@ import EditShopForm from "./EditShopForm";
 import { hasRealEmail, newTempPasswordForShop, resetSellerPassword } from "../../lib/sellerAccounts";
 import { whatsappLink } from "../../lib/orderText";
 import FeeInvoiceBox from "./FeeInvoiceBox";
+import FeeReminders, { FeeHelp } from "./FeeReminders";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -354,6 +355,8 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
         <FSearch value={q} onChange={setQ} placeholder="Search shop, owner, mobile, area" />
       </FilterPanel>
 
+      {show === "pay" ? <FeeHelp /> : null}
+      {show === "pay" ? <FeeReminders shops={shown} /> : null}
       {shown.length === 0 ? <Text style={styles.empty}>{list.length ? "No shops here." : "No shops yet. Tap ➕ Add shop to add the first one."}</Text> : null}
 
       {shown.length ? (

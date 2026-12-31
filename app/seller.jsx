@@ -16,6 +16,7 @@ import CreditBookTab from "../components/seller/CreditBookTab";
 import ProfitTab from "../components/seller/ProfitTab";
 import SupplierDues from "../components/seller/SupplierDues";
 import DayCloseTab from "../components/seller/DayCloseTab";
+import PurchaseTab from "../components/seller/PurchaseTab";
 import StockOutTab from "../components/seller/StockOutTab";
 import CustomersTab from "../components/seller/CustomersTab";
 import LabelsTab from "../components/seller/LabelsTab";
@@ -25,6 +26,7 @@ import HelpTab from "../components/seller/HelpTab";
 import PosterTab from "../components/seller/PosterTab";
 import ImportProducts from "../components/seller/ImportProducts";
 import { gstSuggestion } from "../lib/gstSuggest";
+import { exitDemo, isDemo } from "../lib/demo";
 import PlanNotice from "../components/seller/PlanNotice";
 import StockReport from "../components/seller/StockReport";
 import { orderBill, printBill, shopHeader } from "../lib/billPrint";
@@ -128,11 +130,11 @@ export function SellerScreen({ viewShopId = "" }) {
   // Master -> User roles: the shop sees only the pages its role ticks ("shop" = Shop settings)
   // "suppliers" (the shop's own distributors) comes with the My products tick
   // "profit" (Expenses & profit) comes with Sales & bills, "credit" (Credit book) with Counter billing
-  const pageOf = (k) => (k === "shop" ? "settings" : k === "suppliers" ? "products" : k === "profit" || k === "dayclose" ? "sales" : k === "credit" ? "billing" : k === "stockout" ? "stock" : k === "labels" ? "products" : k === "attendance" ? "sales" : k === "poster" ? "products" : k === "prices" ? "products:edit" : k);
+  const pageOf = (k) => (k === "shop" ? "settings" : k === "suppliers" ? "products" : k === "profit" || k === "dayclose" ? "sales" : k === "credit" ? "billing" : k === "stockout" || k === "purchase" ? "stock" : k === "labels" ? "products" : k === "attendance" ? "sales" : k === "poster" ? "products" : k === "prices" ? "products:edit" : k);
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
   // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
   // 🏠 Dashboard: everyone (its cards follow the ticks)
-  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "products", "prices", "suppliers", "master", "shop", "team", "attendance", "poster", "help"].filter((k) =>
+  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "products", "prices", "suppliers", "master", "shop", "team", "attendance", "poster", "help"].filter((k) =>
     k === "dashboard" || k === "help" ? true : k === "team" ? !!shop && !shop.team : k === "customers" ? ["billing", "sales"].some((x) => shopCan(shop, x)) : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
@@ -187,10 +189,20 @@ export function SellerScreen({ viewShopId = "" }) {
               </Text>
             ) : null}
           </View>
-          <Pressable nativeID="shop-as-customer" onPress={() => router.push("/")} style={styles.headBtn}>
-            <Text style={styles.headBtnText}>🛒 {t("Shop as customer")}</Text>
-          </Pressable>
+          {isDemo() ? null : (
+            <Pressable nativeID="shop-as-customer" onPress={() => router.push("/")} style={styles.headBtn}>
+              <Text style={styles.headBtnText}>🛒 {t("Shop as customer")}</Text>
+            </Pressable>
+          )}
         </View>
+        {isDemo() ? (
+          <View nativeID="demo-bar" style={styles.demoBar}>
+            <Text style={styles.demoText}>🎓 {t("DEMO shop - sample data. Nothing is saved; try anything.")}</Text>
+            <Pressable nativeID="demo-exit" onPress={exitDemo} style={styles.demoBtn}>
+              <Text style={styles.demoBtnText}>{t("Exit demo")}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {!shop.team || shopCan(shop, "orders") ? <OpenCloseBar shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} /> : null}
         <PlanNotice shop={shop} full={curTab === "dashboard"} />
         {!curTab ? <Text style={styles.muted}>{t("Your shop plan does not include this page. Please contact Kadai Veedhi.")}</Text> : null}
@@ -200,6 +212,7 @@ export function SellerScreen({ viewShopId = "" }) {
         {curTab === "credit" && <CreditBookTab shop={shop} />}
         {curTab === "stock" && <StockInTab shop={shop} />}
         {curTab === "stockout" && <StockOutTab shop={shop} />}
+        {curTab === "purchase" && <PurchaseTab shop={shop} />}
         {curTab === "customers" && <CustomersTab shop={shop} />}
         {curTab === "labels" && <LabelsTab shop={shop} />}
         {curTab === "prices" && <PricesTab shop={shop} />}
@@ -250,6 +263,7 @@ export function SellerScreen({ viewShopId = "" }) {
         { key: "billing", label: t("Counter billing"), icon: "cash-outline" },
         { key: "credit", label: t("Credit book"), icon: "book-outline" },
         { key: "stock", label: t("Add stock"), icon: "cube-outline" },
+        { key: "purchase", label: t("Order from supplier"), icon: "cart-outline" },
         { key: "stockout", label: t("Stock out"), icon: "trash-outline" },
         { key: "labels", label: t("Labels"), icon: "pricetag-outline" },
       ],
@@ -285,7 +299,7 @@ export function SellerScreen({ viewShopId = "" }) {
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "shop", "team", "attendance", "poster"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "prices", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "shop", "team", "attendance", "poster"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "prices", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
@@ -499,7 +513,7 @@ function OpenCloseBar({ shop, onSaved }) {
       <View style={{ gap: 8 }}>
         {open ? (
           <>
-            {shop.superView ? null : !pushOn ? <Btn solid nativeID="alerts-on" label="🔔 Turn on notifications" onPress={turnOnAlerts} /> : <Btn nativeID="alerts-test" label="🔊 Test sound" onPress={ring} />}
+            {shop.superView || isDemo() ? null : !pushOn ? <Btn solid nativeID="alerts-on" label="🔔 Turn on notifications" onPress={turnOnAlerts} /> : <Btn nativeID="alerts-test" label="🔊 Test sound" onPress={ring} />}
             <Btn danger busy={busy} nativeID="close-shop" label="🔴 Close shop" onPress={closeShop} />
           </>
         ) : (
@@ -1262,6 +1276,10 @@ function Toggle({ label, value, onChange }) {
 }
 
 const styles = StyleSheet.create({
+  demoBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, backgroundColor: "#FFF3CD", borderColor: "#E0B400", borderWidth: 1.5, borderRadius: 12, padding: 10 },
+  demoText: { flex: 1, minWidth: 200, fontWeight: "800", color: "#856404" },
+  demoBtn: { backgroundColor: "#856404", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 },
+  demoBtnText: { color: "#fff", fontWeight: "800" },
   priceWarn: { color: "#B3261E", fontWeight: "800", backgroundColor: "#FDF0EF", borderRadius: 8, padding: 8, lineHeight: 19 },
   priceOk: { color: "#2E7D32", fontSize: 12, fontWeight: "700" },
   codeTag: { color: COLORS.terracotta, fontWeight: "900" },

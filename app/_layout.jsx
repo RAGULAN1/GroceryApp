@@ -11,6 +11,10 @@ import { AuthProvider } from "../lib/AuthContext";
 import { CartProvider } from "../lib/CartContext";
 import { LanguageProvider } from "../lib/i18n";
 import { ToastProvider } from "../lib/toast";
+import { initDemo } from "../lib/demo";
+
+// Demo shop (/shop-demo): answers Firebase calls in the browser - must run before anything loads data.
+initDemo();
 
 // Load the icon fonts up front. When the website pages are built this puts the icons
 // into the HTML, so the page matches what the browser draws (no hydration warning)

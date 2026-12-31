@@ -80,6 +80,45 @@ export const HELP = [
     ],
   },
   {
+    id: "purchase", icon: "🛒", tab: "purchase",
+    en: "Order from supplier", ta: "சப்ளையரிடம் ஆர்டர்",
+    steps: [
+      ["Open Billing → Order from supplier. Products with 5 or fewer left are listed.", "பில்லிங் → சப்ளையரிடம் ஆர்டர் திறக்கவும். 5 அல்லது குறைவாக உள்ள பொருட்கள் தெரியும்."],
+      ["Tap the supplier, check the numbers, then Send on WhatsApp.", "சப்ளையரைத் தட்டி, எண்ணிக்கையைச் சரிபார்த்து, WhatsApp-ல் அனுப்பவும்."],
+      ["When the goods come, tap Goods came, type how many came and the buy rate, then Add to stock.", "பொருட்கள் வந்ததும், பொருட்கள் வந்தன தட்டி, வந்த எண்ணிக்கை மற்றும் வாங்கிய விலையை டைப் செய்து, இருப்பில் சேர் அழுத்தவும்."],
+      ["Bought on credit? Tick it - the supplier due goes up by itself.", "கடனில் வாங்கினீர்களா? டிக் செய்யவும் - சப்ளையர் பாக்கி தானாகக் கூடும்."],
+    ],
+  },
+  {
+    id: "excel", icon: "⬆️", tab: "products",
+    en: "Add many products from Excel", ta: "Excel-லிருந்து பல பொருட்கள் சேர்க்க",
+    steps: [
+      ["Open My products → ⬆️ From Excel and tap Sample file.", "என் பொருட்கள் → ⬆️ Excel-லிருந்து திறந்து மாதிரிக் கோப்பைத் தட்டவும்."],
+      ["Fill one product per row in Excel. Only Name and Price are needed.", "Excel-ல் ஒரு வரிசைக்கு ஒரு பொருள் நிரப்பவும். பெயரும் விலையும் மட்டும் போதும்."],
+      ["Save as \"CSV UTF-8\", then Choose file. Or copy the rows and paste them.", "\"CSV UTF-8\" ஆக சேமித்து, கோப்பைத் தேர்ந்தெடுக்கவும். அல்லது வரிசைகளை நகலெடுத்து ஒட்டவும்."],
+      ["Check New, Change and Problems, then Save. Same name and unit = the price is changed.", "புதியது, மாற்றம், பிரச்சனைகள் பார்த்து சேமிக்கவும். அதே பெயர் மற்றும் அளவு = விலை மாறும்."],
+    ],
+  },
+  {
+    id: "poster", icon: "📲", tab: "poster",
+    en: "QR poster for the shop wall", ta: "கடைச் சுவருக்கு QR போஸ்டர்",
+    steps: [
+      ["Open Settings → QR poster and tap Print poster. Stick it near the counter.", "அமைப்புகள் → QR போஸ்டர் திறந்து போஸ்டர் அச்சிடு அழுத்தவும். கவுண்டர் அருகே ஒட்டவும்."],
+      ["Customers scan it and order from your shop online.", "வாடிக்கையாளர்கள் ஸ்கேன் செய்து உங்கள் கடையில் ஆன்லைனில் ஆர்டர் செய்வார்கள்."],
+      ["Add your UPI ID in Shop settings to show a UPI QR on the poster too.", "போஸ்டரில் UPI QR-ம் வர, கடை அமைப்புகளில் உங்கள் UPI ID-ஐச் சேர்க்கவும்."],
+      ["Share on WhatsApp sends your shop link to your customers.", "WhatsApp-ல் பகிர் உங்கள் கடை லிங்கை வாடிக்கையாளர்களுக்கு அனுப்பும்."],
+    ],
+  },
+  {
+    id: "night", icon: "📊", tab: "dashboard",
+    en: "Night sales message", ta: "இரவு விற்பனைச் செய்தி",
+    steps: [
+      ["Tap 🔔 Turn on notifications (in the Shop OPEN / CLOSED bar) on this phone.", "இந்த போனில் 🔔 அறிவிப்புகளை இயக்கு அழுத்தவும் (கடை திறந்தது / மூடியது பட்டையில்)."],
+      ["Every night at 9:30 you get one message: today's counter bills (cash, UPI, credit) and online orders.", "ஒவ்வொரு இரவும் 9:30-க்கு ஒரு செய்தி வரும்: இன்றைய கவுண்டர் பில்கள் (ரொக்கம், UPI, கடன்) மற்றும் ஆன்லைன் ஆர்டர்கள்."],
+      ["No sales that day = no message.", "அன்று விற்பனை இல்லையென்றால் செய்தி வராது."],
+    ],
+  },
+  {
     id: "team", icon: "👥", tab: "team",
     en: "My team (logins)", ta: "என் குழு (உள்நுழைவு)",
     steps: [

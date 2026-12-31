@@ -483,6 +483,23 @@ service cloud.firestore {
                           || exists(/databases/$(database)/documents/shops/$(shopId)/suppliers/$(request.resource.data.supplierId)));
         allow update, delete: if isOwner();
       }
+      // Order from supplier (Billing -> Order from supplier): a list sent to a supplier on WhatsApp, "open" till
+      // the goods come. See and write with "Add stock" (stock / stock:add). Only open -> received / cancelled.
+      match /purchaseOrders/{poId} {
+        allow read: if isOwner() || (isApprovedOwner() && shopUserCan(shopId, 'stock'));
+        allow create: if (isOwner() || (isApprovedOwner() && shopUserAct(shopId, 'stock', 'add')))
+                      && request.resource.data.keys().hasOnly(['supplierId', 'supplierName', 'supplierPhone', 'items', 'count', 'status', 'day', 'at', 'by'])
+                      && request.resource.data.status == 'open'
+                      && request.resource.data.items is string && request.resource.data.items.size() <= 30000
+                      && request.resource.data.count is int && request.resource.data.count > 0 && request.resource.data.count <= 200
+                      && exists(/databases/$(database)/documents/shops/$(shopId)/suppliers/$(request.resource.data.supplierId));
+        allow update: if (isOwner() || (isApprovedOwner() && shopUserAct(shopId, 'stock', 'add')))
+                      && resource.data.status == 'open'
+                      && request.resource.data.status in ['received', 'cancelled']
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'receivedAt', 'received', 'receivedBy'])
+                      && request.resource.data.received is string && request.resource.data.received.size() <= 30000;
+        allow delete: if isOwner();
+      }
       // Staff attendance + salary (Settings -> Staff attendance): see with "Sales & bills", change with "Add expenses" (sales:add).
       match /workers/{workerId} {
         allow read: if isOwner() || (isApprovedOwner() && shopUserCan(shopId, 'sales'));
