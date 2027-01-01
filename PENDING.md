@@ -8,7 +8,10 @@ Updated: 1 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] Published 1 Jan 2027: 0.3 part 1 (a shop's UPI goes only to its own UPI ID), C2 (full payment at the shop, off by default), C2b part 1 (half-now balance not paid)
 - [ ] Thirumurugan stores has no UPI ID: add it, or allow full payment at the shop. Until then its buyers can only use cash on delivery
 - [ ] 0.3 part 2, the database rule for UPI orders: from about 8 Jan 2027
-- [ ] Next step: 0.4 Backup health. After it: A1, then D1 with C2b part 2 ("Add to credit book")
+- [x] Published 1 Jan 2027: 0.4 part 1 (backup in small runs 11:30 AM - 12:20 PM, warnings, Admin shows complete or what is missing)
+- [ ] Owner: tap Back up now once in Admin > Settings > Server & backups and check that it says Complete; turn on Admin notifications on the phone
+- [ ] 2 Jan 2027 after 12:30 PM: check that the first automatic daily backup is complete
+- [ ] Next step: 0.4 part 2 (test of putting a backup back). After it: A1, then D1 with C2b part 2 ("Add to credit book")
 
 ## 1. You do in Admin (free, needed soon)
 
