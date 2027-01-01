@@ -3,7 +3,8 @@ import { takesOnlineOrders } from "../../lib/checkoutPay";
 import { useLang } from "../../lib/i18n";
 import { shopUpiId } from "../../lib/upi";
 
-export const ADD_UPI = "Add your UPI ID to accept UPI and Tick & Pick";
+const ADD_UPI = "Add your UPI ID to accept UPI and Tick & Pick";
+const ADD_UPI_ONLY = "Add your UPI ID to accept UPI"; // Tick & Pick already works: full payment at the shop is on
 
 /** Shop screen (Dashboard and Shop settings): shown until the shop has its own correct UPI ID. onOpen: go to Shop settings. */
 export default function UpiNotice({ shop, onOpen }) {
@@ -11,7 +12,7 @@ export default function UpiNotice({ shop, onOpen }) {
   if (shopUpiId(shop)) return null;
   return (
     <Pressable nativeID="upi-notice" onPress={onOpen} disabled={!onOpen} style={styles.box}>
-      <Text style={styles.title}>📱 {t(ADD_UPI)}</Text>
+      <Text style={styles.title}>📱 {t(shop.pickupCash === true ? ADD_UPI_ONLY : ADD_UPI)}</Text>
       {shop.upiId ? <Text style={styles.text}>{t("The UPI ID \"{id}\" is not correct. Please type it again.", { id: shop.upiId })}</Text> : null}
       {takesOnlineOrders(shop) ? null : <Text style={styles.text}>{t("Until then your shop gets no online orders.")}</Text>}
       {onOpen ? <Text style={styles.link}>{t("Open")} ›</Text> : null}

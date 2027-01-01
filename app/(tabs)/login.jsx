@@ -14,7 +14,7 @@ import RateShop from "../../components/store/RateShop";
 import { fetchMyShop } from "../../lib/shops";
 import { billText, orderBill, printBill, shopHeader } from "../../lib/billPrint";
 import { whatsappLink } from "../../lib/orderText";
-import { useStoreSettings } from "../../lib/storeSettings";
+import { PAY_AT_SHOP, PAY_AT_SHOP_LABEL, useStoreSettings } from "../../lib/storeSettings";
 import PushOptIn from "../../components/store/PushOptIn";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -415,7 +415,7 @@ export default function AccountScreen() {
                         <Text style={styles.orderMeta}>{t("Delivery")}</Text>
                         <Text style={styles.orderMeta}>{order.deliveryFee ? formatPrice(order.deliveryFee) : t("Free")}</Text>
                       </View>
-                      {order.paymentMethod ? <Text style={styles.orderMeta}>💵 {t(order.paymentMethod)}</Text> : null}
+                      {order.paymentMethod ? <Text style={styles.orderMeta}>💵 {t(order.paymentMethod === PAY_AT_SHOP ? PAY_AT_SHOP_LABEL : order.paymentMethod)}</Text> : null}
                       {order.items.length ? (
                         <Pressable nativeID={`reorder-${order.id}`} onPress={() => orderAgain(order)} style={[styles.billBtn, { backgroundColor: COLORS.green, borderColor: COLORS.green }]}>
                           <Text style={[styles.billText, { color: "#fff" }]}>🔁 {t("Order again")}</Text>
@@ -443,7 +443,10 @@ export default function AccountScreen() {
                       {order.payUpi && order.status !== "Cancelled" && upiAmountOf(order) < Number(order.total) ? (
                         <Text style={styles.orderMeta} nativeID="my-advance">🌓 {t("Pay now: {a} · At the shop: {b}", { a: formatPrice(upiAmountOf(order)), b: formatPrice(Number(order.total) - upiAmountOf(order)) })}</Text>
                       ) : null}
-                      {order.payUpi && order.status !== "Cancelled" ? (
+                      {waitingBalance(order) ? (
+                        <Text style={styles.orderMeta} nativeID="my-balance">✅ {t("Advance received")} · {t("{b} to pay at the shop", { b: formatPrice(Number(order.total) - order.advanceAmount) })}</Text>
+                      ) : null}
+                      {order.payUpi && order.status !== "Cancelled" && !advancePaid(order) ? (
                         <UpiPayBox upiId={order.payUpi} payee={order.payName} amount={upiAmountOf(order)} orderNo={`#${order.id.slice(-6).toUpperCase()}`} paid={order.paymentStatus === "paid"} style={{ marginTop: 8 }} />
                       ) : null}
                       {order.status === "Delivered" && order.shopId ? <RateShop order={order} customerName={order.name} /> : null}
@@ -465,6 +468,10 @@ export default function AccountScreen() {
     </StorePage>
   );
 }
+
+// Tick & Pick "half now" after the shop got the advance: no more UPI payment, the rest is paid at the shop
+const advancePaid = (o) => o.advanceAmount > 0 && o.paymentStatus === "advance";
+const waitingBalance = (o) => advancePaid(o) && !["Delivered", "Cancelled"].includes(o.status);
 
 const styles = StyleSheet.create({
   sellerBtn: { marginTop: 14, backgroundColor: COLORS.green, borderRadius: 10, paddingHorizontal: 18, paddingVertical: 10 },

@@ -27,7 +27,7 @@ import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
-import { UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, pincodesOf } from "../lib/storeSettings";
+import { PAY_AT_SHOP, UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, pincodesOf } from "../lib/storeSettings";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { useCart } from "../lib/CartContext";
@@ -676,7 +676,7 @@ export default function CheckoutScreen() {
   // 🚚 Deliver my order or 🛍️ Tick & Pick (order now, collect from the shop at the chosen time, pay online)
   // (the shop has no UPI ID: Tick & Pick can't be paid, so the choice is not shown)
   const tickNote = { shop: "Tick & Pick works when all items are from one shop near you." }[tickWhy];
-  const fulfilSection = canPickup && tickWhy !== "upi" ? (
+  const fulfilSection = canPickup && tickWhy !== "pay" ? (
     <View style={styles.section} nativeID="fulfil-choice">
       <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
         {[
@@ -783,7 +783,7 @@ export default function CheckoutScreen() {
         );
       })}
       {advance ? <Text style={styles.payNote} nativeID="advance-line">🌓 {t("Pay now: {a} · At the shop: {b}", { a: formatPrice(advance), b: formatPrice(total - advance) })}</Text> : null}
-      <Text style={styles.payFootnote}>{t(pickup ? "Tick & Pick needs online payment. The shop packs your order once the payment reaches them." : "No online payment needed. You pay only when your groceries arrive.")}</Text>
+      <Text style={styles.payFootnote}>{t(pickup && paymentMethod === PAY_AT_SHOP ? "Please collect your order at the pickup time. The shop packs it for you." : pickup ? "Tick & Pick needs online payment. The shop packs your order once the payment reaches them." : "No online payment needed. You pay only when your groceries arrive.")}</Text>
     </View>
   );
 

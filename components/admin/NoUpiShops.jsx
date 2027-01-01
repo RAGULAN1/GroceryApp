@@ -9,11 +9,11 @@ const GREEN = "#1A2E1A";
 export const askUpiText = (shop) =>
   [
     `🏪 ${shop.shopName} - Kadai Veedhi`,
-    "Add your UPI ID to accept UPI and Tick & Pick.",
+    shop.pickupCash === true ? "Add your UPI ID to accept UPI." : "Add your UPI ID to accept UPI and Tick & Pick.",
     ...(takesOnlineOrders(shop) ? [] : ["Until then your shop gets no online orders."]),
     "Open kadaiveedhistore.com/shop-login → Settings → Shop settings, type your UPI ID (like shopname@okaxis) and save. The money goes straight to you.",
     "",
-    "UPI மற்றும் டிக் & பிக் ஆர்டர்களை ஏற்க உங்கள் UPI ID-ஐச் சேர்க்கவும்.",
+    shop.pickupCash === true ? "UPI பணம் பெற உங்கள் UPI ID-ஐச் சேர்க்கவும்." : "UPI மற்றும் டிக் & பிக் ஆர்டர்களை ஏற்க உங்கள் UPI ID-ஐச் சேர்க்கவும்.",
     ...(takesOnlineOrders(shop) ? [] : ["அதுவரை உங்கள் கடைக்கு ஆன்லைன் ஆர்டர்கள் வராது."]),
     "kadaiveedhistore.com/shop-login → அமைப்புகள் → கடை அமைப்புகள் திறந்து, உங்கள் UPI ID-ஐ டைப் செய்து சேமிக்கவும். பணம் நேராக உங்களுக்கே வரும்.",
   ].join("\n");

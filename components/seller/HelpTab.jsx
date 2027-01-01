@@ -105,8 +105,9 @@ export const HELP = [
     steps: [
       ["Open Settings → Shop settings, type your UPI ID (like shopname@okaxis) and save.", "அமைப்புகள் → கடை அமைப்புகள் திறந்து, உங்கள் UPI ID-ஐ (shopname@okaxis போல) டைப் செய்து சேமிக்கவும்."],
       ["Customers' UPI money goes straight to your own UPI ID.", "வாடிக்கையாளர்களின் UPI பணம் நேராக உங்கள் UPI ID-க்கே வரும்."],
-      ["No UPI ID = no UPI button in billing, no UPI online and no Tick & Pick. Cash on delivery still works.", "UPI ID இல்லையென்றால் பில்லிங்கில் UPI பொத்தான், ஆன்லைன் UPI, டிக் & பிக் இருக்காது. டெலிவரியில் பணம் வழக்கம்போல் வேலை செய்யும்."],
-      ["Billing Pack shops need a UPI ID to get online orders.", "பில்லிங் திட்டக் கடைகளுக்கு ஆன்லைன் ஆர்டர் வர UPI ID தேவை."],
+      ["No UPI ID = no UPI button in billing and no UPI online. Cash on delivery still works.", "UPI ID இல்லையென்றால் பில்லிங்கில் UPI பொத்தான், ஆன்லைன் UPI இருக்காது. டெலிவரியில் பணம் வழக்கம்போல் வேலை செய்யும்."],
+      ["Tick & Pick needs a UPI ID, or turn on full payment at the shop (Shop settings → Tick & Pick). Only the shop admin can turn it on.", "டிக் & பிக்-க்கு UPI ID தேவை, அல்லது முழுப் பணத்தையும் கடையில் பெறுவதை இயக்கவும் (கடை அமைப்புகள் → டிக் & பிக்). கடை உரிமையாளர் மட்டுமே இயக்க முடியும்."],
+      ["Billing Pack shops need one of these two to get online orders.", "பில்லிங் திட்டக் கடைகளுக்கு ஆன்லைன் ஆர்டர் வர இந்த இரண்டில் ஒன்று தேவை."],
     ],
   },
   {

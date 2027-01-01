@@ -25,7 +25,7 @@ export default function OrderConfirmedScreen() {
   const settings = useStoreSettings();
   const { t } = useLang();
   const shopWhatsapp = String(settings.whatsapp || "").replace(/\D/g, "");
-  const paymentLabel = [...paymentMethodsOf({ cashOnDelivery: true, upiOnDelivery: true }), ...pickupPayMethods({ upiId: "shop@upi" })].find((m) => m.id === payment)?.label || payment;
+  const paymentLabel = [...paymentMethodsOf({ cashOnDelivery: true, upiOnDelivery: true }), ...pickupPayMethods({ upiId: "shop@upi", pickupCash: true })].find((m) => m.id === payment)?.label || payment;
 
   // Full order (saved by checkout) for the "order copy on WhatsApp" button.
   const [lastOrder, setLastOrder] = useState(null);

@@ -51,6 +51,8 @@ Kadai Veedhi's own credit book (`credit/<uid>`) is separate. It stays as it is.
 - Old credit customers with no limit keep counter credit. The shop sees a "Set a limit" list. Online credit stays off until a limit is set.
 - When an accepted order or a counter bill is cancelled, the stock goes back once, only for items whose stock is counted.
 - A partner shop's UPI payments go only to that shop's own UPI ID. With no valid UPI ID, the shop has no UPI choices. Kadai Veedhi's own orders, and "All shops" orders that Kadai Veedhi delivers, keep Kadai Veedhi's UPI ID. An "All shops" cart with items from one partner shop and Tick & Pick uses **that shop's own** UPI ID.
+- Tick & Pick keeps the half-now advance. The shop admin may also allow the **full payment at the shop**. It is off by default, and only the shop admin or the Super Admin can turn it on or off.
+- After the shop taps "Advance received", My orders shows the amount left to pay at the shop and no longer asks for a UPI payment.
 
 **Used in this plan unless the owner changes them**
 - A shop with no type is grocery.
@@ -115,7 +117,7 @@ New shop fields: `gstMode` (`off`, `regular`, `composition`) and `legacyGstin`. 
 
 ## 5. Tick & Pick process
 
-1. The buyer chooses products, a pickup time and a payment: full UPI, half UPI, credit book (if opened for them), or cash at the shop (if that shop allows it; off by default). UPI shows only if the shop has its own valid UPI ID. If no payment is left, Tick & Pick is hidden.
+1. The buyer chooses products, a pickup time and a payment: full UPI, half UPI, credit book (if opened for them), or the full amount at the shop (if the shop admin allows it; off by default). UPI shows only if the shop has its own valid UPI ID. If no payment is left, Tick & Pick is hidden.
 2. The shop accepts and packs, then taps Ready. The buyer gets "Ready to pick".
 3. The buyer shows a 4-digit pickup code. The shop types it and taps Collected.
 
@@ -159,7 +161,7 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 | Place | A partner shop with no valid UPI ID |
 |---|---|
 | Checkout, delivery | "Pay now by UPI" and "UPI on delivery" are hidden. Cash on delivery works, even if Kadai Veedhi's own cash setting is off |
-| Checkout, Tick & Pick | Hidden while UPI is its only payment. Credit book (D5) and cash at the shop (C2) can bring it back later |
+| Checkout, Tick & Pick | Hidden while no payment is left. Full payment at the shop (C2) brings it back, and later the credit book (D5) |
 | My orders | No change. Each order shows the UPI ID saved in it, so **old orders stay as they are**. For "pay half now" it asks for the half, not the total, while the order is unpaid |
 | Pay page (`/pay`) | No change. It is only for Kadai Veedhi's own credit, function orders and pack fees. No shop message may link to it |
 | Counter billing | The UPI button is hidden. Old UPI bills still show, print and count in reports |
@@ -169,7 +171,7 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 
 - Shop's message, in English and Tamil, on the Dashboard and in Shop settings: **"Add your UPI ID to accept UPI and Tick & Pick"**. A wrong ID cannot be saved.
 - Admin > Shops: a list "No UPI ID (n)" with each shop's name, mobile and pack, and a WhatsApp button. It includes wrong IDs and leaves out Kadai Veedhi.
-- **A Billing Pack shop with no UPI ID gets no online orders**, because it only has Tick & Pick. Buyers see "This shop is not taking online orders now." on the shop list, shop page, cart and checkout. Contact the shops on the list before publishing.
+- **A Billing Pack shop with no UPI ID gets no online orders** until it allows full payment at the shop (C2), because it only has Tick & Pick. Buyers see "This shop is not taking online orders now." on the shop list, shop page, cart and checkout. Contact the shops on the list before publishing.
 - **Part 2, rules**, published about a week after the website so open phones do not break: a new order for a partner shop that pays by UPI must carry that shop's own UPI ID. "All shops" orders (`mode: products`) that Kadai Veedhi delivers are left out of this check; those for Tick & Pick are checked too. A shop's UPI ID must have the correct format, checked only when it changes.
 - Test, one for each case:
   1. Shop with its own ID: UPI and Tick & Pick show, and the order saves the shop's ID.
@@ -185,6 +187,23 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
   11. The shop's message shows with no ID and goes away after a correct ID is saved.
   12. The Admin list has shops with no ID or a wrong ID, and no others.
   13. Part 2, rules: an order for a partner shop with Kadai Veedhi's UPI ID is refused.
+
+**C2 Full payment at the shop** (moved here from Stage C)
+- Files: `firestore.rules`, `lib/storeSettings.js`, `lib/checkoutPay.js`, `lib/shops.js`, `lib/upi.js`, `app/checkout.jsx`, `app/order-confirmed.jsx`, `app/(tabs)/login.jsx`, `ShopTab` and `OrdersTab` in `app/seller.jsx`, `DayCloseTab.jsx`, `PosterTab.jsx`, `UpiNotice.jsx`, `NoUpiShops.jsx`, `HelpTab.jsx`, `lib/i18nSeller.js`, `lib/i18nPlan.js`.
+- Data: `pickupCash` on the shop; missing = off. The order saves `paymentMethod: "Cash at the shop"`, with no UPI ID and no advance.
+
+| Setting | Tick & Pick payments the buyer sees |
+|---|---|
+| Off (default) | Full by UPI, or half by UPI now and the rest at the shop |
+| On | The same two, and the full amount at the shop |
+| On, shop has no UPI ID | The full amount at the shop only |
+
+- A Billing Pack shop with no UPI ID gets online orders once it turns this on.
+- Rules: only the shop owner's login and the Super Admin change `pickupCash`, not the team. A Tick & Pick order for a partner shop must be one of the two UPI payments, or "Cash at the shop" while the shop has it on. "Cash at the shop" is refused for a delivery. D5 adds the credit book to this list.
+- Day closing counts the order as cash when it is collected. If the customer paid by UPI at the counter, the shop taps "Paid by UPI" and it is not counted as cash.
+- My orders, half now: after "Advance received" it shows "₹… to pay at the shop" and no UPI box.
+- Risk: a buyer may not come after the shop has packed the order. That is why it is off by default.
+- Test: off = not shown and refused. On = the order works and is counted as cash. A team member cannot change the setting but can still save other shop settings. The old website's orders still work.
 
 **0.4 Backup health**
 - Today: one run copies everything. On a Sunday it needs up to 47 of the 50 requests Cloudflare allows free in one run, or 48 from the "Back up now" button.
@@ -345,11 +364,7 @@ D1 and S1 come right after A1 because they correct wrong money and stock in the 
 - Rules: for a pickup order with a code, "Delivered" needs the same code as `users/<uid>/codes/<orderId>`. The shop cannot read the code. The shop owner can finish without it by writing a reason.
 - Test: wrong code refused, right code accepted. Orders placed before this step still finish.
 
-**C2 Cash at the shop**
-- Files: `lib/storeSettings.js`, `app/checkout.jsx`, `ShopTab` in `app/seller.jsx`, `DayCloseTab.jsx`.
-- Data: `pickupCash`, off by default.
-- Rules: refuse a pickup cash order if the shop has it off.
-- Test: off = not shown and refused. On = order works and the cash is counted in Day closing.
+**C2 Full payment at the shop** is built earlier, right after 0.3.
 
 **C3 Correct words**
 - Files: `push-worker/src/index.js`, `lib/statusMessage.js`, `app/(tabs)/login.jsx`, `app/seller.jsx`.
@@ -467,8 +482,8 @@ A buyer changing a price is **warned about, not blocked**, as today. Blocking ne
 
 ## 10. Order of work
 
-**0.1 > 0.2 > 0.3 > 0.4 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
+**0.1 > 0.2 > 0.3 > C2 > 0.4 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
 
-0.3 comes before Stage A because customers' money can go to the wrong UPI ID today. 0.4 is next, so a failed backup is noticed before the larger changes start. A1 follows because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. Publish 0.3, 0.4, A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
+0.3 comes before Stage A because customers' money can go to the wrong UPI ID today. C2 follows, so a shop with no UPI ID can still offer Tick & Pick. 0.4 is next, so a failed backup is noticed before the larger changes start. A1 follows because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. Publish 0.3 and C2 together, then 0.4, A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
 
 **Start here:** "Read COMMON_APP_PLAN.md. Do step 0.1 only. Show me the result and wait for my OK."

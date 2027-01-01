@@ -13,6 +13,7 @@ import SalesTab from "../components/seller/SalesTab";
 import TeamTab from "../components/seller/TeamTab";
 import DashboardTab from "../components/seller/DashboardTab";
 import UpiNotice from "../components/seller/UpiNotice";
+import { PAY_AT_SHOP } from "../lib/storeSettings";
 import { badNewUpiId } from "../lib/upi";
 import CreditBookTab from "../components/seller/CreditBookTab";
 import ProfitTab from "../components/seller/ProfitTab";
@@ -587,6 +588,7 @@ function OrdersTab({ shop, feed, canEdit = true }) {
         const live = o.status !== "Delivered" && o.status !== "Cancelled";
         const pickup = o.deliveryBy === "kadai";
         const selfPickup = o.fulfilment === "pickup"; // the customer collects from the shop
+        const payAtShop = o.paymentMethod === PAY_AT_SHOP; // counted as cash in Day closing, unless marked as paid by UPI
         // price check: at once against the shop's price list + the Kadai Veedhi server's check (MASTER_CRUD section 6)
         const quick = live && prices ? checkShopOrder(o, prices) : { ok: true, notes: [] };
         const priceNotes = [...quick.notes, ...(o.priceCheck === "warn" && o.priceNote ? [o.priceNote] : [])];
@@ -631,6 +633,7 @@ function OrdersTab({ shop, feed, canEdit = true }) {
                 {o.paymentStatus !== "advance" && o.paymentStatus !== "paid" ? ` ${t("Check the advance has reached you before packing.")}` : ""}
               </Text>
             ) : null}
+            {payAtShop && live && o.paymentStatus !== "paid" ? <Text style={styles.hint} nativeID={`collect-${o.id}`}>🏪 {t("Collect {a} at the shop. Nothing is paid yet.", { a: formatPrice(o.total) })}</Text> : null}
             {o.riderName ? (
               <Text style={styles.line}>
                 🛵 {t("Kadai Veedhi delivery person")}: {o.riderName} · {o.riderPhone}
@@ -664,7 +667,7 @@ function OrdersTab({ shop, feed, canEdit = true }) {
 
             <View style={styles.chips}>
               {canEdit && o.advanceAmount > 0 && !o.paymentStatus?.match(/^(advance|paid)$/) && o.status !== "Cancelled" ? <Btn label="✅ Advance received" nativeID={`adv-${o.id}`} onPress={() => change(o, { paymentStatus: "advance", paidAt: new Date().toISOString() })} /> : null}
-              {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" ? <Btn label="✅ Mark as paid" nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
+              {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" ? <Btn label={payAtShop ? "📱 Paid by UPI, not cash" : "✅ Mark as paid"} nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
               <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop)))} />
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
               {phone ? <Btn label="💬 Status on WhatsApp" nativeID={`wa-status-${o.id}`} onPress={() => Linking.openURL(statusWhatsApp(o, shop.shopName))} /> : null}
@@ -1137,11 +1140,14 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
     deliveryAreas: shopAreas(shop).length ? JSON.stringify(shopAreas(shop)) : "[]",
     loyaltyPer100: shop.loyaltyPer100 ?? "",
     pointValue: shop.pointValue ?? "",
+    pickupCash: shop.pickupCash === true,
   }));
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
 
-  const save = async (changes = f) => {
+  const save = async ({ pickupCash, ...changes } = f) => {
+    // only the shop admin may change this one (firestore.rules), so it is sent only when they changed it
+    if (!shop.team && pickupCash !== (shop.pickupCash === true)) changes.pickupCash = pickupCash;
     if (badNewUpiId(changes.upiId, shop.upiId)) return showAlert(t("Check the UPI ID"), t("This UPI ID is not correct. It looks like shopname@okaxis."));
     setBusy(true);
     try {
@@ -1213,6 +1219,22 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
         <Text style={styles.label}>{t("Delivery time")}</Text>
         <TextInput value={f.deliveryTime} onChangeText={set("deliveryTime")} placeholder={t("e.g. Same day / 2 hours")} placeholderTextColor="#9AA096" style={styles.input} maxLength={40} />
       </View>
+
+      {shop.team ? null : (
+        <View style={[styles.card, { gap: 8 }]} nativeID="pickup-cash">
+          <Text style={styles.h2}>🛍️ {t("Tick & Pick")}</Text>
+          <Text style={styles.label}>{t("Allow full payment at the shop?")}</Text>
+          <View style={styles.chips}>
+            {[[false, "off", "No"], [true, "on", "Yes, allow"]].map(([v, k, l]) => (
+              <Pressable key={k} nativeID={`pickup-cash-${k}`} onPress={() => set("pickupCash")(v)} style={[styles.chip, f.pickupCash === v && styles.chipOn]}>
+                <Text style={[styles.chipText, f.pickupCash === v && { color: "#fff" }]}>{t(l)}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.hint}>{t(f.pickupCash ? "Customers can pay everything when they collect. Some may not come after you pack the order." : "Customers pay online first: the full amount, or half now and the rest at the shop.")}</Text>
+          <Text style={styles.hint}>{t("Only the shop admin can change this.")}</Text>
+        </View>
+      )}
 
       <View style={[styles.card, { gap: 8 }]} nativeID="shop-loyalty">
         <Text style={styles.h2}>⭐ {t("Loyalty points (counter bills)")}</Text>
