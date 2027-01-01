@@ -11,6 +11,7 @@ import { useLang } from "../lib/i18n";
 import { useMyLocation } from "../lib/location";
 import { useShopRating } from "../lib/shopRatings";
 import Stars from "../components/store/Stars";
+import { NOT_ONLINE, takesOnlineOrders } from "../lib/checkoutPay";
 import { shopDeliveryLine, isShopOpen, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
 
 /** /shop?id=<shopId> - one partner shop and its products. */
@@ -75,7 +76,8 @@ function ShopScreen() {
       </View>
     );
   else {
-    const closed = !isShopOpen(shop);
+    const notOnline = !takesOnlineOrders(shop); // Tick & Pick only, but no UPI ID to pay to
+    const closed = !isShopOpen(shop) || notOnline;
     const notHere = loc && !shopDeliversTo(shop, loc.district, loc.area);
     const fee = Number(shop.deliveryFee === "" || shop.deliveryFee == null ? 30 : shop.deliveryFee);
     body = (
@@ -98,7 +100,7 @@ function ShopScreen() {
           ) : null}
           {shop.about ? <Text style={styles.about}>{shop.about}</Text> : null}
         </View>
-        {closed ? <Text style={styles.warn}>🔒 {t("This shop is closed now. You can look, but orders are not taken.")}</Text> : null}
+        {notOnline ? <Text style={styles.warn} nativeID="not-online">🔒 {t(NOT_ONLINE)}</Text> : closed ? <Text style={styles.warn}>🔒 {t("This shop is closed now. You can look, but orders are not taken.")}</Text> : null}
         {notHere ? (
           <Text style={styles.warn}>
             ⚠️ {t("This shop does not deliver to {area}. It delivers to: {list}", { area: loc.area, list: shopAreas(shop).map((d) => d.areas.join(", ")).join("; ") })}

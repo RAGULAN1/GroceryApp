@@ -12,6 +12,8 @@ import StockInTab from "../components/seller/StockInTab";
 import SalesTab from "../components/seller/SalesTab";
 import TeamTab from "../components/seller/TeamTab";
 import DashboardTab from "../components/seller/DashboardTab";
+import UpiNotice from "../components/seller/UpiNotice";
+import { badNewUpiId } from "../lib/upi";
 import CreditBookTab from "../components/seller/CreditBookTab";
 import ProfitTab from "../components/seller/ProfitTab";
 import SupplierDues from "../components/seller/SupplierDues";
@@ -1140,6 +1142,7 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
 
   const save = async (changes = f) => {
+    if (badNewUpiId(changes.upiId, shop.upiId)) return showAlert(t("Check the UPI ID"), t("This UPI ID is not correct. It looks like shopname@okaxis."));
     setBusy(true);
     try {
       const saved = await updateMyShop(changes);
@@ -1175,6 +1178,7 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
           <TextInput value={f.fssai} onChangeText={(v) => set("fssai")(v.replace(/\D/g, ""))} placeholder={t("FSSAI no. (14 digits)")} keyboardType="number-pad" maxLength={14} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
           <TextInput value={f.gstin} onChangeText={(v) => set("gstin")(v.toUpperCase())} placeholder={t("GSTIN (optional)")} maxLength={15} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
         </View>
+        <UpiNotice shop={shop} />
         <TextInput nativeID="det-upi" value={f.upiId} onChangeText={(v) => set("upiId")(v.trim())} placeholder={t("Your UPI ID for 'Pay now by UPI' (e.g. shopname@okaxis)")} placeholderTextColor="#9AA096" autoCapitalize="none" style={styles.input} />
         <TextInput value={f.about} onChangeText={set("about")} placeholder={t("About your shop (shown to customers)")} placeholderTextColor="#9AA096" style={styles.input} maxLength={300} />
       </View>

@@ -4,6 +4,7 @@ import { COLORS } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { useLang } from "../../lib/i18n";
 import { showAlert } from "../../lib/alert";
+import { shopUpiId } from "../../lib/upi";
 import { PAYMENT_MODES, billLabel, billTotals, fetchBills, offlineBills, paymentLabel, periodRange, saveBill, syncOfflineBills, voidBill } from "../../lib/bills";
 import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
 import { cleanCode, ensureCodes, findByCode, linkBarcode, showCode } from "../../lib/productCodes";
@@ -586,7 +587,7 @@ export default function BillingTab({ shop }) {
           </View>
 
           <View style={styles.row}>
-            {PAYMENT_MODES.map(([k, l]) => (
+            {PAYMENT_MODES.filter(([k]) => k !== "upi" || shopUpiId(shop)).map(([k, l]) => (
               <Pressable key={k} nativeID={`pay-${k}`} onPress={() => setPayment(k)} style={[styles.chip, payment === k && styles.chipOn]}>
                 <Text style={[styles.chipText, payment === k && { color: "#fff" }]}>{t(l)}</Text>
               </Pressable>

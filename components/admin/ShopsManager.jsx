@@ -13,6 +13,8 @@ import { hasRealEmail, newTempPasswordForShop, resetSellerPassword } from "../..
 import { whatsappLink } from "../../lib/orderText";
 import FeeInvoiceBox from "./FeeInvoiceBox";
 import FeeReminders, { FeeHelp } from "./FeeReminders";
+import NoUpiShops from "./NoUpiShops";
+import { shopUpiId } from "../../lib/upi";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -104,6 +106,7 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
     new: (x) => x.status === "pending",
     live: (x) => x.status === "approved",
     pay: (x) => planDue(x),
+    noupi: (x) => x.status === "approved" && !shopUpiId(x),
     active: (x) => x.status === "approved" && (lastOrder[x.id] || 0) >= month,
     inactive: (x) => x.status === "blocked" || x.status === "rejected" || (x.status === "approved" && (lastOrder[x.id] || 0) < month),
     all: () => true,
@@ -112,6 +115,7 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
     { key: "new", label: "🆕 New shops", hint: "Waiting for your check. Approve to make them live." },
     { key: "live", label: "✅ Shops live", hint: "Shown to customers now." },
     { key: "pay", label: "💰 Plan payment pending", hint: "Live shops with no pack, the free trial over, or this month not paid. The shop sees it too. Tap 💰 Paid 1 month when they pay - or block them if you decide." },
+    { key: "noupi", label: "📱 No UPI ID", hint: "Live shops with no UPI ID, or a wrong one. Their customers cannot pay by UPI or use Tick & Pick." },
     { key: "active", label: "● Active shops", hint: "Live shops with an order in the last 30 days." },
     { key: "inactive", label: "○ Inactive shops", hint: "Blocked, not approved, or no order for 30 days." },
     { key: "all", label: "All shops" },
@@ -357,6 +361,7 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
 
       {show === "pay" ? <FeeHelp /> : null}
       {show === "pay" ? <FeeReminders shops={shown} /> : null}
+      {show === "noupi" ? <NoUpiShops shops={shown} /> : null}
       {shown.length === 0 ? <Text style={styles.empty}>{list.length ? "No shops here." : "No shops yet. Tap ➕ Add shop to add the first one."}</Text> : null}
 
       {shown.length ? (

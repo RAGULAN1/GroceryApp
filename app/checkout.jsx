@@ -18,17 +18,16 @@ import { COLORS } from "../constants/store";
 import SelectBox from "../components/store/SelectBox";
 import { partsOf, useOrderShop } from "../lib/orderShop";
 import { deliveryDays, shortDate, ymd } from "../lib/deliveryDay";
-import { isUpiOrder, validUpiId } from "../lib/upi";
+import { NOT_ONLINE, checkoutPay } from "../lib/checkoutPay";
 import { CREDIT_METHOD, fetchBook } from "../lib/credit";
 import { pointsToUse, useMyPoints } from "../lib/loyalty";
 import { checkCoupon } from "../lib/coupons";
 import { newDeliveryCode, saveMyCodes } from "../lib/deliveryProof";
 import { pushOrderPlaced } from "../lib/push";
 import { isPartnerShop } from "../lib/shops";
-import { shopDelivers } from "../lib/roles";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
-import { UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, paymentMethodsOf, pickupPayMethods, pincodesOf } from "../lib/storeSettings";
+import { UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, pincodesOf } from "../lib/storeSettings";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { useCart } from "../lib/CartContext";
@@ -88,13 +87,9 @@ export default function CheckoutScreen() {
   const slotText = selectedSlot ? `${selectedSlot} · ${dayName(day)} ${shortDate(day.date)}` : "";
   // 🛍️ Tick & Pick: only from a partner shop (Kadai Veedhi is online only, no shop to collect from).
   // The whole cart must be from one shop - a shop's own cart, or an all-products cart with one shop's items.
-  const cartParts = orderShop.mixed ? partsOf(cartItems) : [];
-  const pickupShop = orderShop.partner
-    ? orderShop.shop
-    : cartParts.length === 1 && isPartnerShop(cartParts[0].shopId) ? orderShop.shops[cartParts[0].shopId] : null;
-  const pickupPays = pickupPayMethods(settings);
-  // why Tick & Pick can't be used for this cart ("" = it can)
-  const tickWhy = settings.allowPickup === false ? "off" : !pickupShop ? "shop" : !pickupPays.length ? "upi" : "";
+  // lib/checkoutPay.js decides how this cart can be paid, and whose UPI ID gets the money.
+  const pay = checkoutPay(orderShop, cartItems, fulfil);
+  const { pickupShop, tickWhy, noDelivery, pickup } = pay;
   const canPickup = settings.allowPickup !== false;
   const pickupPlace = pickupShop
     ? { name: pickupShop.shopName, address: [pickupShop.address, pickupShop.area, pickupShop.district].filter(Boolean).join(", "), phone: pickupShop.mobile }
@@ -109,8 +104,8 @@ export default function CheckoutScreen() {
       .catch(() => setBook(null));
   }, []);
   const creditRoom = book?.active ? book.limit - book.balance : 0;
-  const paymentMethods = (fulfil === "pickup" || (orderShop.partner && !shopDelivers(orderShop.shop))) && !tickWhy ? pickupPays : [
-    ...paymentMethodsOf(settings),
+  const paymentMethods = pickup ? pay.methods : [
+    ...pay.methods,
     ...(book?.active && !orderShop.partner && !orderShop.mixed
       ? [{ id: CREDIT_METHOD, label: "Credit book (pay later)", icon: "📒", note: `${t("Balance")} ₹${book.balance} · ${t("Limit")} ₹${book.limit}` }]
       : []),
@@ -131,9 +126,6 @@ export default function CheckoutScreen() {
   const km = gpsKm ?? kmForPincode(settings, pincode);
   const kmSource = gpsKm != null ? "gps" : km != null ? "pincode" : null;
   const quote = deliveryQuote(settings, cartTotal, km);
-  // Billing Pack shop: no home delivery - Tick & Pick only (Full Pack shops deliver)
-  const noDelivery = !!orderShop.partner && !shopDelivers(orderShop.shop);
-  const pickup = (fulfil === "pickup" || noDelivery) && !tickWhy;
   const delivery = pickup ? 0 : (quote.fee ?? 0);
   // ⭐ loyalty points as a discount (Kadai Veedhi's own orders)
   const myPoints = useMyPoints();
@@ -279,7 +271,9 @@ export default function CheckoutScreen() {
     }
   };
 
+  const payTo = pay.payTo(paymentMethod); // { upi, name } of the one who gets the UPI payment, or null
   const placeOrder = async () => {
+    if (pay.notOnline) return showAlert(t("Shop not taking orders"), t(NOT_ONLINE));
     if (noDelivery && !pickup) return showAlert(t("Tick & Pick only"), t("This shop takes Tick & Pick orders only (collect from the shop), and Tick & Pick is not available right now."));
     const cleanPhone = phone.replace(/\D/g, "").slice(-10);
     // Required: name, 10-digit mobile, house/flat no, street & area, 6-digit pincode, slot.
@@ -368,9 +362,7 @@ export default function CheckoutScreen() {
           ...(pickup ? {} : { hasCode: { booleanValue: true } }),
           ...(couponOff > 0 ? { couponCode: { stringValue: coupon.coupon.code }, couponDiscount: { integerValue: String(couponOff) } } : {}),
           ...(ptsDiscount > 0 ? { pointsUsed: { integerValue: String(pts.points) }, pointsDiscount: { integerValue: String(ptsDiscount) } } : {}),
-          ...(isUpiOrder(paymentMethod) && validUpiId(settings.upiId)
-            ? { payUpi: { stringValue: settings.upiId.trim() }, payName: { stringValue: orderShop.shopName || settings.shopName || "Kadai Veedhi" }, paymentStatus: { stringValue: "unpaid" } }
-            : {}),
+          ...(payTo ? { payUpi: { stringValue: payTo.upi }, payName: { stringValue: payTo.name }, paymentStatus: { stringValue: "unpaid" } } : {}),
           // Tick & Pick "half now": advance by UPI to confirm, the rest at the shop
           ...(advance ? { advanceAmount: { integerValue: String(advance) }, balanceDue: { integerValue: String(total - advance) } } : {}),
           deliveryDate: { stringValue: ymd(day.date) },
@@ -466,7 +458,7 @@ export default function CheckoutScreen() {
         clearCart();
         router.replace({
           pathname: "/order-confirmed",
-          params: { id: orderId, total: String(total), slot: slotText, ...(pickup ? { pickup: pickupPlace.name } : {}), ...(isUpiOrder(paymentMethod) && validUpiId(settings.upiId) ? { upi: settings.upiId.trim(), payee: pickup ? pickupPlace.name : orderShop.shopName || settings.shopName || "Kadai Veedhi" } : {}), ...(advance ? { advance: String(advance) } : {}), payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
+          params: { id: orderId, total: String(total), slot: slotText, ...(pickup ? { pickup: pickupPlace.name } : {}), ...(payTo ? { upi: payTo.upi, payee: payTo.name } : {}), ...(advance ? { advance: String(advance) } : {}), payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
         });
       } else {
         showAlert(
@@ -682,8 +674,9 @@ export default function CheckoutScreen() {
   );
 
   // 🚚 Deliver my order or 🛍️ Tick & Pick (order now, collect from the shop at the chosen time, pay online)
-  const tickNote = { shop: "Tick & Pick works when all items are from one shop near you.", upi: "Tick & Pick needs online payment - coming soon." }[tickWhy];
-  const fulfilSection = canPickup ? (
+  // (the shop has no UPI ID: Tick & Pick can't be paid, so the choice is not shown)
+  const tickNote = { shop: "Tick & Pick works when all items are from one shop near you." }[tickWhy];
+  const fulfilSection = canPickup && tickWhy !== "upi" ? (
     <View style={styles.section} nativeID="fulfil-choice">
       <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
         {[
@@ -761,7 +754,11 @@ export default function CheckoutScreen() {
     </View>
   );
 
-  const paymentSection = (
+  const paymentSection = pay.notOnline ? (
+    <View style={styles.section}>
+      <Text style={styles.badText} nativeID="not-online">⚠️ {t(NOT_ONLINE)}</Text>
+    </View>
+  ) : (
     <View style={styles.section}>
       <Text style={[styles.sectionTitle, { marginBottom: 12 }]}><Text style={styles.step}>3 </Text> {t("Payment")}</Text>
       {pts.points > 0 ? (

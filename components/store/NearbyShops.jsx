@@ -11,6 +11,7 @@ import { shopsFor, useMyLocation } from "../../lib/location";
 import { useDistrictShops } from "../../lib/market";
 import { shopDeliveryLine, useApprovedShops } from "../../lib/shops";
 import { shopDelivers } from "../../lib/roles";
+import { NOT_ONLINE, takesOnlineOrders } from "../../lib/checkoutPay";
 
 const LOGO = require("../../assets/images/logo-mark.png");
 
@@ -91,7 +92,7 @@ export function NearbyShops({ limit }) {
           shopId={s.id}
           name={s.shopName}
           place={[s.area, s.district].filter(Boolean).join(", ")}
-          lines={shopDelivers(s) ? [
+          lines={!takesOnlineOrders(s) ? [`🔒 ${t(NOT_ONLINE)}`] : shopDelivers(s) ? [
             `${s.deliveryTime ? `⏱ ${s.deliveryTime}  ·  ` : ""}${fee(s.deliveryFee === "" || s.deliveryFee == null ? 30 : s.deliveryFee)}${Number(s.minOrder) > 0 ? `  ·  ${t("Min order")} ₹${Number(s.minOrder)}` : ""}`,
             shopDeliveryLine(s, t),
           ] : [`🛍️ ${t("Tick & Pick only")} · ${t("Collect from the shop. No delivery charge.")}`]}

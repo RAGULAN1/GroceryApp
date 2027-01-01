@@ -22,7 +22,8 @@
     "deploy:rules": "firebase deploy --only firestore:rules",
     "lint": "expo lint",
     "test:rules": "node tests/run-rules.mjs",
-    "test:bills": "node tests/run-bills.mjs"
+    "test:bills": "node tests/run-bills.mjs",
+    "test:screens": "node tests/run-screens.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

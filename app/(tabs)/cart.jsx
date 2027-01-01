@@ -8,6 +8,7 @@ import StorePage from "../../components/store/StorePage";
 import { COLORS } from "../../constants/store";
 import { deliveryQuote, deliveryRuleText } from "../../lib/storeSettings";
 import { useOrderShop } from "../../lib/orderShop";
+import { NOT_ONLINE, checkoutPay } from "../../lib/checkoutPay";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { useCart } from "../../lib/CartContext";
 import { formatPrice, parsePrice } from "../../lib/price";
@@ -22,6 +23,7 @@ export default function CartScreen() {
   // delivery rules of the shop the cart is from (Kadai Veedhi or a partner shop)
   const orderShop = useOrderShop();
   const settings = orderShop.settings;
+  const { notOnline } = checkoutPay(orderShop, cartItems, "delivery");
   const { t, pName } = useLang();
   // Distance pricing is worked out at checkout (needs the address); flat fee is known now.
   const quote = deliveryQuote(settings, cartTotal, null);
@@ -66,9 +68,9 @@ export default function CartScreen() {
       <View style={styles.divider} />
       <Row label={t("Total")} value={formatPrice(total)} bold />
       <Pressable
-        style={({ hovered }) => [styles.primaryBtn, { marginTop: 16 }, hovered && { opacity: 0.92 }, belowMin && { opacity: 0.5 }]}
+        style={({ hovered }) => [styles.primaryBtn, { marginTop: 16 }, hovered && { opacity: 0.92 }, (belowMin || notOnline) && { opacity: 0.5 }]}
         onPress={() => router.push("/checkout")}
-        disabled={belowMin}
+        disabled={belowMin || notOnline}
       >
         <Text style={styles.primaryText}>{t("Proceed to checkout · {total}", { total: formatPrice(total) })}</Text>
       </Pressable>
@@ -101,6 +103,7 @@ export default function CartScreen() {
       {orderShop.mixed ? (
         <Text nativeID="cart-mixed" style={styles.shopMixed}>🚚 {t("Items from different shops - Kadai Veedhi collects them and delivers everything together.")}</Text>
       ) : null}
+      {notOnline ? <Text style={styles.shopWarn} nativeID="not-online">⚠️ {t(NOT_ONLINE)}</Text> : null}
       {orderShop.unavailable || orderShop.closed ? (
         <Text style={styles.shopWarn}>
           ⚠️ {t("{shop} is not taking orders right now. Please try again later or order from another shop.", { shop: (orderShop.notTakingNames.length ? orderShop.notTakingNames.join(", ") : orderShop.shopName) || t("This shop") })}

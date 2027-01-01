@@ -29,3 +29,12 @@ test("D5: Kadai Veedhi's credit book cannot pay another shop's order", { todo: "
   const status = await placeOrder("buyer1", "c1", orderOf("buyer1", "shopx", { paymentMethod: "Credit book" }));
   assert.ok(status === 403, "today this order is accepted");
 });
+
+test("0.3 part 2: a partner shop's UPI order cannot carry Kadai Veedhi's UPI ID", { todo: "step 0.3 part 2, a week after the website" }, async () => {
+  await seed("shops/shopx", { ...(await peek("shops/shopx")), upiId: "shopx@okaxis" });
+  const upi = (id, payUpi, more) => placeOrder("buyer1", id, orderOf("buyer1", "shopx", { paymentMethod: "UPI (pay now)", payUpi, paymentStatus: "unpaid", ...more }));
+  assert.equal(await upi("u1", "shopx@okaxis"), 200, "the shop's own ID");
+  assert.equal(await upi("u2", "kadaiveedhi@okaxis", { mode: "products", deliveryBy: "kadai" }), 200, "All shops, Kadai Veedhi delivers");
+  assert.ok((await upi("u3", "kadaiveedhi@okaxis")) === 403, "today Kadai Veedhi's ID is accepted for a shop's order");
+  assert.equal(await upi("u4", "kadaiveedhi@okaxis", { mode: "products", fulfilment: "pickup" }), 403, "All shops, Tick & Pick");
+});

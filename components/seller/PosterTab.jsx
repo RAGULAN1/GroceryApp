@@ -31,7 +31,7 @@ h1{font-size:38pt;margin:0 0 4mm}.ar{font-size:15pt;color:#555;margin-bottom:8mm
 <div class="big">📲 Scan &amp; order online</div><div class="ta">ஸ்கேன் செய்து ஆன்லைனில் ஆர்டர் செய்யுங்கள்</div>
 <div class="row"><div><img class="q" src="${orderQr}"><div class="l">${esc(shopLink(shop))}</div></div>
 ${upiQr ? `<div><img class="u" src="${upiQr}"><div class="s">💳 Pay by UPI<br>UPI மூலம் பணம் செலுத்த<br>${esc(shop.upiId)}</div></div>` : ""}</div>
-<div class="f">${delivers(shop) ? "🛵 Home delivery · 🛍️ Tick &amp; Pick<br>வீட்டு டெலிவரி · டிக் &amp; பிக் (கடையில் எடுத்துக்கொள்ளுங்கள்)" : "🛍️ Tick &amp; Pick - order online, collect from our shop<br>டிக் &amp; பிக் - ஆன்லைனில் ஆர்டர் செய்து கடையில் எடுத்துக்கொள்ளுங்கள்"}</div>
+<div class="f">${!validUpiId(shop.upiId) ? (delivers(shop) ? "🛵 Home delivery<br>வீட்டு டெலிவரி" : "") : delivers(shop) ? "🛵 Home delivery · 🛍️ Tick &amp; Pick<br>வீட்டு டெலிவரி · டிக் &amp; பிக் (கடையில் எடுத்துக்கொள்ளுங்கள்)" : "🛍️ Tick &amp; Pick - order online, collect from our shop<br>டிக் &amp; பிக் - ஆன்லைனில் ஆர்டர் செய்து கடையில் எடுத்துக்கொள்ளுங்கள்"}</div>
 <div class="s">Kadai <span>Veedhi</span> · kadaiveedhistore.com</div>
 </div><script>window.onload=function(){print()}</script></body></html>`;
 }
@@ -68,7 +68,7 @@ export default function PosterTab({ shop }) {
       showAlert(t("Your shop link"), link);
     }
   };
-  const share = `${shop.shopName}\n${t(delivers(shop) ? "Order online from our shop - home delivery or Tick & Pick:" : "Order online and collect from our shop (Tick & Pick):")}\n${link}`;
+  const share = `${shop.shopName}\n${t(!hasUpi ? (delivers(shop) ? "Order online from our shop - home delivery:" : "See our products online:") : delivers(shop) ? "Order online from our shop - home delivery or Tick & Pick:" : "Order online and collect from our shop (Tick & Pick):")}\n${link}`;
 
   return (
     <View style={{ gap: 12 }}>

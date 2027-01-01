@@ -7,6 +7,7 @@ import { DISTRICT_AREAS, TN_DISTRICTS } from "../../lib/deliveryAreas";
 import RolePicker from "./RolePicker";
 import { ALL_SHOP, SHOP_PAGES, expandShopPerms } from "../../lib/roles";
 import { CLOSE_TIMES, SHOP_DELIVERY, DEFAULT_CLOSE_AT, adminUpdateShop, shopAreas, timeLabel } from "../../lib/shops";
+import { badNewUpiId } from "../../lib/upi";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
@@ -44,6 +45,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
   const save = async () => {
     if (f.shopName.trim().length < 2) return showAlert("Shop name", "Please type the shop name.");
     if (f.fssai && !/^\d{14}$/.test(f.fssai)) return showAlert("FSSAI", "FSSAI number has 14 digits (or leave it empty).");
+    if (badNewUpiId(f.upiId, shop.upiId)) return showAlert("Shop UPI ID", "This UPI ID is not correct. It looks like shopname@okaxis (or leave it empty).");
     if (!f.perms.some((k) => SHOP_PAGES.some((p) => p.key === k))) return showAlert("Choose access", "Tick at least one page this shop can open.");
     setBusy(true);
     try {

@@ -100,6 +100,16 @@ export const HELP = [
     ],
   },
   {
+    id: "upi", icon: "📱", tab: "shop",
+    en: "Your UPI ID: take UPI and Tick & Pick", ta: "உங்கள் UPI ID: UPI மற்றும் டிக் & பிக்",
+    steps: [
+      ["Open Settings → Shop settings, type your UPI ID (like shopname@okaxis) and save.", "அமைப்புகள் → கடை அமைப்புகள் திறந்து, உங்கள் UPI ID-ஐ (shopname@okaxis போல) டைப் செய்து சேமிக்கவும்."],
+      ["Customers' UPI money goes straight to your own UPI ID.", "வாடிக்கையாளர்களின் UPI பணம் நேராக உங்கள் UPI ID-க்கே வரும்."],
+      ["No UPI ID = no UPI button in billing, no UPI online and no Tick & Pick. Cash on delivery still works.", "UPI ID இல்லையென்றால் பில்லிங்கில் UPI பொத்தான், ஆன்லைன் UPI, டிக் & பிக் இருக்காது. டெலிவரியில் பணம் வழக்கம்போல் வேலை செய்யும்."],
+      ["Billing Pack shops need a UPI ID to get online orders.", "பில்லிங் திட்டக் கடைகளுக்கு ஆன்லைன் ஆர்டர் வர UPI ID தேவை."],
+    ],
+  },
+  {
     id: "poster", icon: "📲", tab: "poster",
     en: "QR poster for the shop wall", ta: "கடைச் சுவருக்கு QR போஸ்டர்",
     steps: [

@@ -7,6 +7,7 @@ import { useLang } from "../../lib/i18n";
 import { formatPrice } from "../../lib/price";
 import { shopCan, shopDelivers } from "../../lib/roles";
 import { fetchListings, stockOf } from "../../lib/shops";
+import UpiNotice from "./UpiNotice";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 const LOW_AT = 5; // same as My products -> "items low on stock"
@@ -88,6 +89,7 @@ export default function DashboardTab({ shop, orders, onOpen }) {
   return (
     <View nativeID="shop-dashboard" style={{ gap: 12 }}>
       <Text style={styles.h1}>🏠 {t("Dashboard")}</Text>
+      <UpiNotice shop={shop} onOpen={shopCan(shop, "settings") ? () => onOpen("shop") : undefined} />
       {monthStart ? (
         <Pressable nativeID="dash-last-month" onPress={() => onOpen("profit-last")} style={[styles.card, { borderColor: "#FFE08A", backgroundColor: "#FFF8E1" }]}>
           <Text style={styles.cardTitle}>📊 {t("Last month's report is ready")}</Text>

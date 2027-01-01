@@ -9,6 +9,7 @@ import { useCatalog } from "../../lib/catalog";
 import { useCart } from "../../lib/CartContext";
 import { freshCartItems } from "../../lib/reorder";
 import UpiPayBox from "../../components/store/UpiPayBox";
+import { upiAmountOf } from "../../lib/upi";
 import RateShop from "../../components/store/RateShop";
 import { fetchMyShop } from "../../lib/shops";
 import { billText, orderBill, printBill, shopHeader } from "../../lib/billPrint";
@@ -136,6 +137,7 @@ export default function AccountScreen() {
         payUpi: d.fields?.payUpi?.stringValue || "",
         payName: d.fields?.payName?.stringValue || "",
         paymentStatus: d.fields?.paymentStatus?.stringValue || "",
+        advanceAmount: Number(d.fields?.advanceAmount?.integerValue || 0),
         fulfilment: d.fields?.fulfilment?.stringValue || "delivery",
         hasCode: d.fields?.hasCode?.booleanValue === true,
         phone: d.fields?.phone?.stringValue || "",
@@ -438,8 +440,11 @@ export default function AccountScreen() {
                         <Text style={styles.billText}>💬 {t("Share bill on WhatsApp")}</Text>
                       </Pressable>
                       {order.hasCode && !["Delivered", "Cancelled"].includes(order.status) ? <DeliveryCode orderId={order.id} /> : null}
+                      {order.payUpi && order.status !== "Cancelled" && upiAmountOf(order) < Number(order.total) ? (
+                        <Text style={styles.orderMeta} nativeID="my-advance">🌓 {t("Pay now: {a} · At the shop: {b}", { a: formatPrice(upiAmountOf(order)), b: formatPrice(Number(order.total) - upiAmountOf(order)) })}</Text>
+                      ) : null}
                       {order.payUpi && order.status !== "Cancelled" ? (
-                        <UpiPayBox upiId={order.payUpi} payee={order.payName} amount={Number(order.total)} orderNo={`#${order.id.slice(-6).toUpperCase()}`} paid={order.paymentStatus === "paid"} style={{ marginTop: 8 }} />
+                        <UpiPayBox upiId={order.payUpi} payee={order.payName} amount={upiAmountOf(order)} orderNo={`#${order.id.slice(-6).toUpperCase()}`} paid={order.paymentStatus === "paid"} style={{ marginTop: 8 }} />
                       ) : null}
                       {order.status === "Delivered" && order.shopId ? <RateShop order={order} customerName={order.name} /> : null}
                       {order.status === "Placed" ? (

@@ -8,7 +8,7 @@ import AsyncStorage from "./stubs.mjs";
 const HOST = process.env.KV_EMULATOR;
 if (!/^127\.0\.0\.1:\d+$/.test(HOST || "")) throw new Error("Run these tests with: npm run test:rules");
 
-const PROJECT = `kv-${basename(process.argv[1], ".test.mjs").replace(/[^a-z0-9]/g, "")}`;
+export const PROJECT = `kv-${basename(process.argv[1], ".test.mjs").replace(/[^a-z0-9]/g, "")}`;
 const LIVE = "projects/kadai-veedhi/";
 const realFetch = globalThis.fetch;
 const toTest = (s) => s.replaceAll(LIVE, `projects/${PROJECT}/`);
@@ -27,7 +27,7 @@ globalThis.fetch = (url, options = {}) => {
 // ---------- logins ----------
 export const OWNER = { uid: "kvowner", email: "kadaiveedhi.admin@gmail.com" };
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-function tokenOf(user) {
+export function tokenOf(user) {
   const now = Math.floor(Date.now() / 1000);
   const claims = { sub: user.uid, user_id: user.uid, email: user.email || `${user.uid}@test.local`, iat: now, auth_time: now, exp: now + 3600, aud: PROJECT, iss: `https://securetoken.google.com/${PROJECT}` };
   return `${b64({ alg: "none", typ: "JWT" })}.${b64(claims)}.`;
@@ -91,3 +91,9 @@ export const tryDelete = async (user, path) => (await call(`/${path}`, { method:
 /** Every shop's records of one kind at once (a "collection group" question). */
 export const tryListEverywhere = async (user, collection) =>
   (await call(":runQuery", { method: "POST", body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection, allDescendants: true }] } }) }, auth(user))).status;
+
+/** Every record of one collection, past the rules: [{ id, ...fields }]. */
+export async function peekAll(collection) {
+  const r = await call(`/${collection}?pageSize=300`, {}, "owner");
+  return (r.json.documents || []).map((d) => ({ id: d.name.split("/").pop(), ...Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, dec(v)])) }));
+}

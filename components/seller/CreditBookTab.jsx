@@ -7,6 +7,7 @@ import { whatsappLink } from "../../lib/orderText";
 import { formatPrice } from "../../lib/price";
 import { shopCan } from "../../lib/roles";
 import { addCredit, addPayment, cleanMobile, loadCreditBook, loadCreditEntries } from "../../lib/shopBooks";
+import { shopUpiId } from "../../lib/upi";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
 const when = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -86,7 +87,7 @@ function Customer({ shop, c, canWrite, t, onBack }) {
   useEffect(reload, [reload]);
   const remind = () => {
     const msg = [`வணக்கம் ${book.name || ""},`, `${shop.shopName} - உங்கள் கடன் பாக்கி ${rs(book.balance)}.`, "தயவுசெய்து செலுத்தவும். நன்றி!", "", `Hello ${book.name || ""}, your balance at ${shop.shopName} is ${rs(book.balance)}. Please pay. Thank you!`];
-    if (shop.upiId) msg.push(`UPI: ${shop.upiId}`);
+    if (shopUpiId(shop)) msg.push(`UPI: ${shopUpiId(shop)}`);
     Linking.openURL(whatsappLink(msg.join("\n"), book.phone));
   };
   const LABEL = { credit: t("Credit bill"), payment: t("Paid"), void: t("Bill cancelled") };
@@ -171,7 +172,7 @@ function EntryForm({ shop, kind, phone = "", max = 0, t, onDone }) {
       <TextInput nativeID="cf-amount" value={amount} onChangeText={(v) => setAmount(v.replace(/[^\d.]/g, ""))} placeholder={`${t("Amount")} ₹`} keyboardType="numeric" placeholderTextColor="#9AA096" style={styles.input} />
       {kind === "payment" ? (
         <View style={styles.row}>
-          {[["cash", "💵 Cash"], ["upi", "📱 UPI"]].map(([k, l]) => (
+          {[["cash", "💵 Cash"], ...(shopUpiId(shop) ? [["upi", "📱 UPI"]] : [])].map(([k, l]) => (
             <Pressable key={k} nativeID={`cf-mode-${k}`} onPress={() => setMode(k)} style={[styles.chip, mode === k && styles.chipOn]}>
               <Text style={[styles.chipText, mode === k && { color: "#fff" }]}>{t(l)}</Text>
             </Pressable>
