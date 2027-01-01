@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tax Invoice #123456</title>
+<style>
+  @page { size: 80mm auto; margin: 2mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; color: #000; }
+  .bill { width: 72mm; margin: 0 auto; }
+  .c { text-align: center; } .r { text-align: right; white-space: nowrap; } .mu { color: #444; font-size: 0.9em; }
+  h1 { font-size: 1.45em; margin: 0 0 2px; } .hd { border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; } td { padding: 1px 0; vertical-align: top; }
+  
+  .nm { font-weight: 600; padding-top: 4px; }
+  .sep td { border-top: 1px dashed #000; padding-top: 4px; }
+  .tot td { font-size: 1.25em; font-weight: 800; border-top: 1px solid #000; padding-top: 4px; }
+  .void { color: #b00; font-size: 1.4em; font-weight: 800; border: 2px solid #b00; padding: 4px; margin: 6px 0; }
+  .ft { border-top: 1px dashed #000; margin-top: 8px; padding-top: 6px; }
+</style></head><body><div class="bill">
+  <div class="hd c">
+    <h1>Sri Murugan Stores</h1>
+    <div>12 Bazaar Street, Pallipalayam, Namakkal - 638008</div>
+    <div>📞 9876543210</div>
+    <div>GSTIN: 33AAAAA0000A1Z5</div>
+    <div>FSSAI: 12345678901234</div>
+  </div>
+  <table>
+    <tr><td><b>Tax Invoice #123456</b></td><td class="r">20 Dec 2026, 11:00 am</td></tr>
+    <tr><td colspan="2">Customer: Kumar · 9000000001</td></tr>
+    <tr><td colspan="2" class="mu">5 Car Street, Pallipalayam</td></tr>
+    
+    
+  </table>
+  <div class="void c">CANCELLED</div>
+  <table style="margin-top:6px">
+    
+    <tr><td colspan="3" class="nm">Ponni Rice <span class="mu">(per kg)</span> <span class="mu">HSN 1006 · GST 5%</span></td></tr>
+           <tr><td class="mu">2 × ₹60</td><td></td><td class="r">₹120</td></tr><tr><td colspan="3" class="nm">Floor Cleaner &lt;1 L&gt; <span class="mu">(1 L)</span> <span class="mu">HSN 3402 · GST 18%</span></td></tr>
+           <tr><td class="mu">1 × ₹118</td><td></td><td class="r">₹118</td></tr><tr><td colspan="3" class="nm">Soap <span class="mu">(1 piece)</span></td></tr>
+           <tr><td class="mu">3 × ₹35</td><td></td><td class="r">₹105</td></tr>
+    <tr class="sep"><td colspan="2">Items: 6</td><td class="r">₹343</td></tr>
+    
+    <tr class=""><td colspan="2">Delivery</td><td class="r">₹30</td></tr>
+    <tr class="tot"><td colspan="2">TOTAL</td><td class="r">₹373</td></tr>
+    <tr class=""><td colspan="2">Paid by</td><td class="r">Cash on Delivery</td></tr>
+    
+  </table>
+  <table style="margin-top:6px" class="mu">
+        <tr><td><b>GST %</b></td><td class="r"><b>Taxable</b></td><td class="r"><b>CGST</b></td><td class="r"><b>SGST</b></td></tr>
+        <tr><td>5%</td><td class="r">₹114.29</td><td class="r">₹2.86</td><td class="r">₹2.86</td></tr><tr><td>18%</td><td class="r">₹100</td><td class="r">₹9</td><td class="r">₹9</td></tr>
+        <tr><td colspan="4">Prices include GST. Total GST: ₹23.71</td></tr>
+      </table>
+  <div class="mu" style="margin-top:6px">Delivery slot: 9 AM - 12 PM · Tomorrow 21 Dec</div>
+  <div class="ft c">Thank you! Visit again 🙏<br><span class="mu">Order online: kadaiveedhistore.com/shop?id=shop1</span></div>
+</div></body></html>

@@ -1,0 +1,362 @@
+# Kadai Veedhi: common app plan for all shop types
+
+Written 1 January 2027 from a read of the code at commit `ffe1823`. The app was not run and live data was not opened.
+
+**This app is live with real customers.** Do one step at a time. Show the result and wait for the owner's OK before the next step. Never deploy without a clear OK. `C:\Users\RAGULAN\hotelkadai` is for reading only.
+
+## 1. What is already done
+
+### MASTER_CRUD.md
+
+| Step | Status in the code today |
+|---|---|
+| 1. GST rate master | **Done.** Rates 0, 5, 18, 40 in Admin > Master. Owner only. Old-rate warning and Bin label are there |
+| 2. Supplier master | **Done.** Private `suppliers` and `shops/<id>/suppliers` |
+| 3. Safe names | **Done.** Names locked in the rules. Remove is refused while products use the name |
+| 4. GST on Kadai Veedhi's own products | **Not needed**, decided 31 December 2026. Each shop fills its own GST, with a suggested rate per category |
+| 6. Wrong price in an order | **Warning only.** Checked on the shop screen and by the server every 30 minutes. Nothing is blocked |
+
+MASTER_CRUD.md still says "Owner and Admins". The Admin level was removed later, so only the owner (Super Admin) is Admin now.
+
+### The four parts of this plan
+
+| Part | Already there | Missing |
+|---|---|---|
+| Shop types | Nothing. Every shop is treated as grocery | All of it |
+| GST | GSTIN box, item rate and HSN, CGST/SGST on bills, monthly summary | On/off button, Regular or Composition, GSTIN check, GST kept on each bill |
+| Tick & Pick | Full or half UPI, pickup time, "Ready for pickup", "Collected", Billing Pack is Tick & Pick only | Pickup code, credit book payment, "cash at the shop" setting |
+| Shop credit book | Balance, entries, payments, WhatsApp reminder, counter credit bill | Shop-admin-only control, limit, open/close, corrections, buyer's view, online use |
+
+Kadai Veedhi's own credit book (`credit/<uid>`) is separate. It stays as it is.
+
+### Problems found that this plan fixes
+
+| # | Problem | Fixed in |
+|---|---|---|
+| 1 | Bills do not keep the shop's GST details. If a shop adds, changes or removes its GSTIN, **old bills print differently** | A1 |
+| 2 | A team member with the billing tick can change any credit balance to any number. The rules do not compare the balance with the entry | D1 |
+| 3 | The "Credit book" order rule checks Kadai Veedhi's book even when the order is for another shop. Accepting it in Admin would add the amount to the wrong book | D5, D6 |
+| 4 | `purchaseOrders` is missing from the nightly backup list | 0.2 |
+| 5 | Notifications for Tick & Pick orders say "on the way" and "We will deliver" | C3 |
+| 6 | There are no automatic tests in the project | 0.1 |
+| 7 | Cancelling an accepted order or a counter bill does not put the stock back | S1 |
+
+Seen but not in this plan; the owner decides:
+- If a shop has no UPI ID, its customers' UPI payments go to Kadai Veedhi's UPI ID.
+
+## 2. Decisions
+
+**Made by the owner (1 January 2027)**
+- The shop admin is the shop owner's login. Kadai Veedhi's Super Admin can also act.
+- Only the shop admin opens or closes a credit book, sets the limit, records payments and corrects entries. A billing person can only make a credit bill within the limit.
+- Old credit customers with no limit keep counter credit. The shop sees a "Set a limit" list. Online credit stays off until a limit is set.
+- When an accepted order or a counter bill is cancelled, the stock goes back once, only for items whose stock is counted.
+
+**Used in this plan unless the owner changes them**
+- A shop with no type is grocery.
+- One cart and one order per shop. "Kadai Veedhi - All shops" stays grocery only, so food and wires do not mix with groceries.
+- No payment gateway and no new package. All free tools.
+- Hotel Kadai is not merged. Its `PLAN.md` says to keep the apps separate; this plan replaces that idea by building hotel here. Its data and logins are not moved.
+
+**Must be answered before the step that needs it.** Free GST helpline: 1800-103-4786, or ask a CA.
+
+| Question | Needed before |
+|---|---|
+| Who pays GST on hotel food ordered through an app: the hotel or Kadai Veedhi? The law has a special rule for restaurant food sold through apps | Any hotel goes live (E7) |
+| Exact Composition wording on the bill, and can a Composition shop sell through this app? | A4 |
+| Bill title when a Regular shop sells only 0% items | A4 |
+| Sales to another state (IGST). Bills always show CGST + SGST today | A4 |
+| Does an electrical or plumbing shop need any licence number on the bill? | F1 |
+
+## 3. Shop types
+
+| Part | Grocery (default) | Hotel | Electrical and plumbing | Others |
+|---|---|---|---|---|
+| Units | kg, g, litre, piece | plate, piece | piece, metre, roll | any |
+| Stock | Counted if the shop wants | Not counted; "Sold out today" | Counted | Counted if the shop wants |
+| Extra item details | Expiry date | Veg or non-veg | Size, warranty | None |
+| Order steps | Same as today | Adds Cooking and Ready | Same as today | Same as today |
+| Delivery time | Slot | As soon as possible | Slot | Slot |
+| Licence | FSSAI | FSSAI | None; ask | Ask the shop |
+| In "All shops" list | Yes (Full Pack) | No | No | No |
+
+**Design**
+- New `lib/shopTypes.js` holds what each type can do, under four fixed keys: `grocery`, `hotel`, `electrical`, `other`. Screens ask this file, for example `typeOf(shop).stock`. They never check for "hotel" directly.
+- Names live in `masters`, kind `shoptype`: name, Tamil name, emoji, on/off. `parent` holds the fixed key. The owner can add "Bakery" that behaves like `other` without new code.
+- The shop keeps `shopType`. It is **not** in `shopOwnerFields()`, so a shop cannot change it.
+
+**From Hotel Kadai: use the idea, not the code**
+
+| Use | Do not use |
+|---|---|
+| Steps: cooking, then ready | Its separate logins, riders, Admin and Firebase project |
+| Veg / non-veg mark | GST added on top of the price. Here prices include GST |
+| "Sold out" button on each dish | One GST rate for all hotels |
+| Menu sections: Tiffin, Meals and rice, Biryani, Parotta, Side dishes, Tea/coffee/sweets | Limit of 10 dishes in an order |
+| "About 30 min" on the hotel page | The menu saved inside the hotel record |
+
+## 4. GST on/off process
+
+New shop fields: `gstMode` (`off`, `regular`, `composition`) and `legacyGstin`. `gstin` stays.
+
+| | Off | Regular | Composition |
+|---|---|---|---|
+| GSTIN needed | No | Yes | Yes |
+| Rate and HSN on items | Hidden | Shown | Hidden |
+| Bill title | Bill | Tax Invoice, if it has taxable items | Bill of Supply |
+| GST lines on the bill | None | Taxable value, CGST, SGST | None; GSTIN and the confirmed wording |
+| Customer's total | Same | Same; prices include GST | Same |
+
+**Turn on:** type the GSTIN (15 characters, correct format) > choose Regular or Composition > for Regular, fill items with no rate > see a sample bill > confirm.
+**Turn off:** confirm. The GSTIN and item rates are kept. New bills have no GST.
+**Shops that exist now:** no `gstMode` saved. With a GSTIN they work as Regular, and without one as Off, which is today's behaviour. The shop sees "Please confirm your GST".
+**Old bills:** every new bill keeps its own `gstMode` and `shopGstin`. A bill without them uses `legacyGstin`, the GSTIN saved once at the shop's first GST change. If the shop never changed it, today's `gstin` is used.
+**Who:** only the shop owner and the Super Admin. Each change is written to a private log that nobody can edit.
+
+## 5. Tick & Pick process
+
+1. The buyer chooses products, a pickup time and a payment: full UPI, half UPI, credit book (if opened for them), or cash at the shop (if that shop allows it; off by default).
+2. The shop accepts and packs, then taps Ready. The buyer gets "Ready to pick".
+3. The buyer shows a 4-digit pickup code. The shop types it and taps Collected.
+
+The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`, `Delivered`). About 10 screens, the reports and the server use them, and phones may still have an older version open. Only the words shown to people change.
+
+## 6. Credit book process
+
+| Action | Shop owner | Billing person | Buyer |
+|---|---|---|---|
+| Open, close, set the limit | Yes | No | No |
+| Add old balance, record payment, correct | Yes | No | No |
+| Credit bill within the limit | Yes | Yes | No |
+| Cancel a credit bill | Yes | No | No |
+| See balance and entries | All | All | Only their own |
+
+- The book stays at `shops/<id>/creditBook/<mobile>`. New fields: `limit` (empty = not set), `buyerUid`, `lastEntryId`.
+- **A mobile number alone does not prove who the buyer is**, because sign-up has no OTP. To allow online credit, the buyer shows the shop owner a short code from My account. The owner checks it and links the login.
+- The amount is added once, when the shop accepts, and taken off on cancel. Entries are never changed or deleted. A mistake is corrected with a new `adjust` entry and a reason.
+
+## 7. Steps
+
+**For every step:** commit first. Then run `npm run lint` (no new errors), the rules tests and the bill tests, and check English and Tamil. "Rules" below means `firestore.rules`.
+
+### Stage 0: Safety first
+
+**0.1 Test kit**
+- Files: new `tests/`, `firebase.json` (emulator ports), `package.json` (`test:rules`, `test:bills`).
+- Uses Node, Java 17 and the Firestore emulator already on this PC. No new package.
+- Test: covers today's behaviour first. A grocery shop can bill, sell and deliver; shop A cannot read shop B's bills, credit or suppliers. Saves sample prints of today's bills to compare later.
+
+**0.2 Backup gap**
+- Files: `push-worker/src/jobs.js` (add `purchaseOrders` to `SUB`).
+- Test: run the backup against the emulator. `purchaseOrders` is in the result.
+
+### Stage A: GST on/off, with two urgent fixes
+
+D1 and S1 come right after A1 because they correct wrong money and stock in the live app. D1 keeps its name; the rest of the credit book is in Stage D.
+
+**A1 Keep GST details on every bill**
+- Files: `lib/bills.js`, `lib/billPrint.js`, `app/checkout.jsx`, `lib/shops.js`, `components/seller/BillingTab.jsx`, `app/(tabs)/login.jsx`, `app/admin.jsx`.
+- Data: `gstMode` and `shopGstin` on new bills and orders. An offline bill saves them when it is made, not when it uploads.
+- Rules: on an order, these two must match the shop if they are sent. Counter bills are not matched, so an offline bill still uploads after a GST change.
+- Test: make a bill, change the GSTIN, print again. It is the same. Old sample bills print exactly as before.
+
+**D1 Safe credit book rules** (publish in three parts, so open phones do not break)
+1. Rules accept both the old and the new way.
+2. Publish the website.
+3. After about a week, rules accept only the new way. S1 can be built while waiting.
+- Files: `firestore.rules`, `lib/shopBooks.js`, `lib/bills.js`, `BillingTab.jsx`, `CreditBookTab.jsx`.
+- Rules: the balance must change by exactly the amount of the new entry. A billing person can add only a `credit` entry with a bill number, on an open book, within the limit. Everything else is shop owner only, including cancelling a credit bill. Entry IDs come from the bill or order number, so nothing is added twice.
+- Build: save the credit bill and its entry together, and do the same when it is cancelled. Stop a credit bill from reopening a closed book. Hide the buttons a billing person can no longer use.
+- Until D2 is built: no customer has a limit yet, so counter credit has no upper limit, as today. For a new customer, the shop owner opens the book by making the first credit bill or adding the old balance.
+- Test: a billing person cannot record a payment, go over a limit, open a book, set a balance or cancel a credit bill. An old customer with no limit still gets counter credit.
+
+**S1 Put stock back on cancel**
+- Today: stock goes down when a shop accepts an order or makes a counter bill. Nothing puts it back.
+- Files: `lib/bills.js`, `lib/shops.js`, `lib/kvStock.js`, `OrdersTab` in `app/seller.jsx`, `BillingTab.jsx`, `app/admin.jsx`, `PickupsPanel.jsx`.
+- Data: on an order, `stockTaken` (which items and how many were taken off at accept) and `stockBack` (true once returned). Counter bills need no new field: each counted item is already marked `tracked`.
+- Build, orders: save the accept, the stock change and `stockTaken` together. On cancel, save the cancel, the returned stock and `stockBack` together. An order cancelled before it was accepted returns nothing.
+- Build, counter bills: save the bill and its stock change together, so `tracked` is always true to what was taken. If a product was removed meanwhile, save the bill without counting that item. On cancel, return the `tracked` items in the same save, with the credit entry from D1 if there is one.
+- Return an item only if the product still exists and its stock is still counted. Otherwise skip it, so an uncounted item does not start being counted.
+- If the person who cancels may not change that stock (Kadai Veedhi staff, or an older open phone), the order is still cancelled and a "Put stock back" button shows for someone who may.
+- Orders accepted before this step have no `stockTaken`. Do not guess: show "Check the stock of these items".
+- Rules: the shop may write `stockTaken` only when accepting a "Placed" order, and `stockBack` only on a cancelled order, once. A cancelled order cannot be opened again by the shop. A cancelled bill cannot be cancelled again.
+- Test: 10 in stock, sell 3, cancel: back to 10. Cancel again, or from two phones together: still 10. Two phones accept together: taken once. Loose rice 0.75 kg comes back as 0.75. An item without stock count stays uncounted. An uploaded offline bill also returns its stock. An order cancelled while "Placed" changes nothing.
+
+**A2 The GST button**
+- Files: new `lib/gstMode.js` and `components/seller/GstSettings.jsx`; `app/seller.jsx`, `AddShopForm.jsx`, `EditShopForm.jsx`, `lib/shops.js`.
+- Data: `gstMode`, `legacyGstin`; new `shops/<id>/gstLog`. Add `gstLog` to the backup list.
+- Rules: GST fields change only by the shop owner or Super Admin, not the team. On needs a correct GSTIN. Check this **only when a GST field changes**, so a shop with an old wrong GSTIN can still open and close. `legacyGstin` is written once. `gstLog` is add-only.
+- Test: a wrong GSTIN is refused. Team member, buyer and another shop are refused. Turn off and on again: GSTIN and rates are still there.
+
+**A3 Regular shops: rates**
+- Files: `app/seller.jsx`, `BillingTab.jsx`, `lib/orderCheck.js`. Reuse `lib/gstSuggest.js`, `lib/gst.js` and "Fill suggested GST".
+- Build: list of items with no rate, sample bill, and a warning on the billing screen. No rate is never treated as 0%. Warn if an online order's rate differs from the shop's own.
+- Test: one bill with 5%, 0% and no-rate items. The warning shows, the total is unchanged, CGST + SGST is correct with a discount.
+
+**A4 Composition and bill titles** (needs the answers in section 2)
+- Files: `lib/billPrint.js`, `GstSettings.jsx`, `BillingTab.jsx`.
+- Test: Off, Regular and Composition each print the right bill on 58 mm, 80 mm, A4 and WhatsApp.
+
+**A5 Reports and "Please confirm"**
+- Files: `ProfitTab.jsx`, `DashboardTab.jsx`, `HelpTab.jsx`, `lib/demo.js`.
+- Build: the GST summary uses each bill's own details, not today's shop setting.
+- Test: a month with GST off for half of it counts only the GST half. An existing GSTIN shop sees the confirm message once.
+
+### Stage B: Shop types
+
+**B1 Shop type master**
+- Files: new `lib/shopTypes.js` and `components/admin/ShopTypePanel.jsx`; `MasterPanel.jsx`, `BinPanel.jsx`.
+- Rules: add `shoptype` beside `role` and `gst` in create, update and delete.
+- Test: owner adds, edits, removes and restores. Staff and shops are refused. If the list cannot load, the four types still work.
+
+**B2 Type on the shop**
+- Files: `AddShopForm.jsx`, `EditShopForm.jsx`, `ShopsManager.jsx`, `lib/shops.js`, `lib/sellerAccounts.js`, `lib/selfSignup.js`, `app/shop-login.jsx`.
+- Rules: only the Super Admin changes `shopType`. A new shop may send it once at sign-up, while "pending"; the owner checks it before approving.
+- Test: a shop with no type behaves as today. An approved shop cannot change its type.
+
+**B3 Separate masters for each type**
+- Files: `lib/masters.js`, `MasterPanel.jsx`, `OwnItemForm` in `app/seller.jsx`, `ImportProducts.jsx`, `ProductBrowser.jsx`, `app/(tabs)/index.jsx`.
+- Data: `shopTypes` on categories and brands; missing = grocery. Types and quantities follow their category. Names stay unique across all types, because products save the name.
+- Rules: a shop can add only for its own type.
+- Test: a "Biryani" category does not show on the grocery home page or in a grocery shop's forms.
+
+**B4 Buyer chooses the shop type**
+- Files: `NearbyShops.jsx`, `app/shops.jsx`, `app/shop.jsx`, `lib/market.js`.
+- Build: type buttons, shown only when more than one type is live in that place.
+- Rules: an "All shops" order (`mode: products`) only for grocery shops.
+- Test: with only grocery shops live, the page looks the same as today. A hotel item never enters the All shops cart.
+
+"Others" works after B4: a normal shop with no extras.
+
+### Stage C: Tick & Pick
+
+**C1 Pickup code**
+- Files: `app/checkout.jsx`, `lib/deliveryProof.js` (reuse), `DeliveryCode.jsx`, `OrdersTab` in `app/seller.jsx`.
+- Rules: for a pickup order with a code, "Delivered" needs the same code as `users/<uid>/codes/<orderId>`. The shop cannot read the code. The shop owner can finish without it by writing a reason.
+- Test: wrong code refused, right code accepted. Orders placed before this step still finish.
+
+**C2 Cash at the shop**
+- Files: `lib/storeSettings.js`, `app/checkout.jsx`, `ShopTab` in `app/seller.jsx`, `DayCloseTab.jsx`.
+- Data: `pickupCash`, off by default.
+- Rules: refuse a pickup cash order if the shop has it off.
+- Test: off = not shown and refused. On = order works and the cash is counted in Day closing.
+
+**C3 Correct words**
+- Files: `push-worker/src/index.js`, `lib/statusMessage.js`, `app/(tabs)/login.jsx`, `app/seller.jsx`.
+- Test: a pickup order says "Ready to pick" and "Collected". A delivery order reads as before.
+
+### Stage D: Credit book
+
+D1 is built earlier, right after A1. See Stage A.
+
+**D2 Shop owner's screen**
+- Files: `CreditBookTab.jsx`, `HelpTab.jsx`.
+- Build: open, close, limit, correct with a reason, "Set a limit" list.
+- Test: after opening, bill, payment, correction and cancel, the balance equals the sum of the entries.
+
+**D3 Link the buyer's login**
+- Files: `CreditBookTab.jsx`, `MyCreditBook.jsx`, `lib/shopBooks.js`. Reuse `phoneIndex`.
+- Build: the owner types the mobile and compares the short code with the one on the buyer's phone.
+- Test: a login using someone else's number shows a different code and is not linked.
+
+**D4 Buyer sees their own book**
+- Files: `MyCreditBook.jsx`, `firebase.json`, new `firestore.indexes.json`.
+- Data: `buyerUid` also on entries.
+- Rules: a buyer reads only records with their own `buyerUid`, and writes nothing.
+- Test: buyer A cannot read buyer B's book. A buyer with books in two shops sees both.
+
+**D5 Pay with the credit book at checkout**
+- Files: `app/checkout.jsx`, `lib/storeSettings.js`.
+- Rules: for a shop's order, check **that shop's** book: open, linked to this buyer, limit set, balance + total within the limit. Orders for Kadai Veedhi itself keep the old check.
+- Test: a buyer with only Kadai Veedhi credit is refused at another shop. Over the limit is refused.
+
+**D6 Add on accept, take off on cancel**
+- Files: `OrdersTab` in `app/seller.jsx`, `lib/shops.js`, `app/admin.jsx`, `PickupsPanel.jsx`, `app/rider.jsx`.
+- Rules: a shop credit order cannot leave "Placed", except to be cancelled, unless the credit entry is saved with it. Cancelling an accepted one needs the reverse entry. A shop team member with the Orders tick can do both, because the amount comes from the order.
+- Build: add the credit entry to the same save as the stock change from S1, for both accept and cancel.
+- Test: two phones accept together: added once. Two waiting orders that together pass the limit: the second cannot be accepted. Accepting in Admin does not touch Kadai Veedhi's book.
+
+### Stage E: Hotel
+
+**E1 Dishes**
+- Files: `lib/shops.js`, `OwnItemForm` and `ListingRow` in `app/seller.jsx`, `ProductCard.jsx`, `BillingTab.jsx`.
+- Data: `food` (`veg`, `nonveg`) and `soldOutOn` (a date). Save new fields only when known, as `code` is today, so an older screen cannot clear them.
+- Rules: the people who may change stock may also change `soldOutOn`.
+- Test: "Sold out today" stops online orders and comes back by itself the next day.
+
+**E2 Cooking and Ready**
+- Files: `lib/shops.js`, `OrdersTab`, `app/rider.jsx`, `app/(tabs)/login.jsx`, `lib/statusMessage.js`, `push-worker/src/index.js`.
+- Data: `prep` (`cooking`, `ready`) on the order, while `status` stays `Processing`.
+- Rules: the shop may change `prep`, hotel orders only. A rider cannot pick up before `ready`.
+- Test: a full hotel order for delivery and for pickup. A grocery order has no new steps.
+
+**E3 As soon as possible**
+- Files: `app/checkout.jsx`, `lib/deliveryDay.js`, `app/shop.jsx`.
+- Build: no slot for delivery, "about N min" shown, only while the hotel is open. Tick & Pick can also choose a later time today.
+- Test: order at 9 PM from an open hotel works. A closed hotel refuses. Grocery slots are unchanged.
+
+**E4 Hotel's shop screen**
+- Files: menu in `app/seller.jsx`, `DashboardTab.jsx`, `HelpTab.jsx`.
+- Build: hide stock, labels and expiry pages. Keep suppliers and dues. Billing shows dishes by section.
+- Test: a hotel makes a counter bill online and offline. A grocery menu is unchanged.
+
+**E5 Hotel starting list**
+- Files: `lib/masterSeed.js`, `lib/gstSuggest.js` (only after the GST answer).
+- Test: six menu sections in English and Tamil. Running it twice makes no doubles.
+
+**E6 Demo hotel**
+- Files: `lib/demo.js`, `app/shop-demo.jsx`.
+- Test: the demo works and sends nothing to Firebase.
+
+**E7 One real hotel**
+- Needs: the GST answer, the hotel's FSSAI number, and the owner's OK.
+- Test: one week with one hotel. List the problems and fix them before adding another.
+
+### Stage F: Electrical and plumbing
+
+**F1 Items**
+- Files: `lib/shops.js`, `app/seller.jsx`, `ProductDetailView.jsx`, `lib/billPrint.js`.
+- Data: `size` (such as "1.5 sq mm") and `warranty` (such as "1 year"), copied to the bill item.
+- Test: both show to the buyer and on the bill. Grocery bills do not change.
+
+**F2 Sell by metre**
+- Files: `lib/variants.js` (`parseUnit` knows only weight and volume today), `BillingTab.jsx`, `lib/bills.js`.
+- Test: 2.5 metres of wire gives the right price and takes 2.5 off the stock. Loose rice still works.
+
+**F3 Starting list and one real shop**
+- Files: `lib/masterSeed.js`, `lib/gstSuggest.js`.
+- Test: one shop for one week, as in E7.
+
+Electrician and plumber visits are a service, not a product. Plan them separately.
+
+## 8. Full test before each publish
+
+- [ ] An existing grocery shop can sell, bill and deliver as before
+- [ ] Each new type: add a product, take an order, counter bill online and offline
+- [ ] Cancelling an accepted order or a counter bill puts counted stock back once
+- [ ] GST Off, Regular and Composition print the correct bill; an old bill prints exactly as before
+- [ ] Tick & Pick works with each payment; the credit balance equals its entries
+- [ ] One shop cannot read or change another shop's private data
+- [ ] A buyer cannot change a credit limit, shop type or GST setting, and a changed price shows the price warning
+- [ ] English and Tamil both show correctly
+
+A buyer changing a price is **warned about, not blocked**, as today. Blocking needs a server to work out the total. That must be done before online payment is added.
+
+## 9. Publishing each stage
+
+1. Show the changes and the test results. Say what was not tested.
+2. Wait for the owner's OK.
+3. Take a Firestore backup.
+4. Publish the rules (`npm run deploy:rules`), then the website (`npm run deploy:web`), then the server if it changed. New rules must also accept the old website, because phones may still have it open.
+5. Place one test order, then cancel it.
+6. Push to GitHub, merge into main, and update `PENDING.md`.
+
+**If something goes wrong:** publish the previous commit's website and rules. New fields are extra, so the older version ignores them. From A2 on, check first: the older version would print GST for a shop that turned it off.
+
+## 10. Order of work
+
+**0.1 > 0.2 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
+
+A1 comes first because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. Publish A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
+
+**Start here:** "Read COMMON_APP_PLAN.md. Do step 0.1 only. Show me the result and wait for my OK."

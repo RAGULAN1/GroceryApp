@@ -20,7 +20,9 @@
     "build:web": "node scripts/gen-product-images.js && node scripts/gen-brand-images.js && node scripts/gen-sitemap.js && expo export --platform web && node scripts/postbuild-web.js",
     "deploy:web": "npm run build:web && firebase deploy --only hosting",
     "deploy:rules": "firebase deploy --only firestore:rules",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test:rules": "node tests/run-rules.mjs",
+    "test:bills": "node tests/run-bills.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
