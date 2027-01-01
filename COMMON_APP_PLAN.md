@@ -192,7 +192,7 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 - Rules: no change. Only the Super Admin can see, run or download a backup, as today.
 
 **Small runs**
-- Change the 10 PM timer to six short runs, every 10 minutes from 10:30 PM to 11:20 PM India time. The number of timers stays at 4 (the free limit is 5).
+- Change the 10 PM timer to six short runs, every 10 minutes from **11:30 AM to 12:20 PM India time** (see "Backup time and reads"). The number of timers stays at 4 (the free limit is 5).
 - Each run makes at most **25** database requests, plus the Google login and up to 5 notifications. That is about 31 of 50.
 - Data goes first. Photos go in their own runs, on Sundays only, and never share a run with data.
 - Each run continues where the last one stopped. A part that failed is tried again in the next run, and it does not stop the other parts.
@@ -206,16 +206,26 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 
 **Status and warnings**
 - The day's status is `complete` only when every collection, and every photo part on a Sunday, is saved. It keeps the number of records and the size of each collection, and what is missing.
-- Notify the Super Admin when the last run ends with something failed or missing. At 8 AM the existing 30-minute timer checks the night before, so a night when nothing ran is also noticed. One message for each problem night, in English and Tamil.
+- Notify the Super Admin when the last run ends with something failed or missing. At 1 PM the existing 30-minute timer checks that day's backup, so a day when nothing ran is also noticed. One message for each problem day, in English and Tamil.
 - Admin > Settings > Server & backups: green "Complete", or red with the reason and what is missing. Also a red bar at the top of Admin. The page works out "No good backup for over 26 hours" itself, so it shows even if the server has stopped.
 - If no phone has Admin notifications turned on, this page says so.
 - Correct the old text "9:30 PM" on this page.
 
-**Free plan limits to watch.** Show these on the page and warn at half of the first and at 80% of the others:
+**Backup time and reads**
+- The Firestore free limit is 50,000 reads a day. It resets at midnight Pacific time: about **1:30 PM India time in winter and 12:30 PM in summer**.
+- A backup at 10:30 PM would use reads that the shops still need the next morning. A backup just before the reset uses what is left of that day. If the limit is reached anyway, the app waits about an hour or two for the reset, not until the next afternoon. So the last run is at 12:20 PM, before the reset in both seasons.
+- The server cannot see how many reads the app itself has used. So the backup has its own limit: **20,000 reads between two resets**, counting "Back up now" too. Warn from 15,000.
+- Before each page, check the reads used so far. If the next page could pass 20,000, stop. Use the last backup's counts to warn before starting.
+- If Firestore answers that the limit is reached, stop at once and do not try again before the reset.
+- Save the most important data first: orders, bills, credit books, users, shops and products. Photos are last.
+- A backup that stopped early is **not** complete. Keep what was saved, name what is missing, and send the warning. Never delete the last complete backup because of it.
+- "Back up now" first shows about how many reads it will use, and asks.
+
+**Free plan limits to watch.** Show these on the page and warn at 15,000 reads for the first and at 80% for the others:
 
 | Free limit | Why it matters |
 |---|---|
-| Firestore: 50,000 record reads a day | A backup reads every record once. At the limit the **live app also stops loading data** until the next day |
+| Firestore: 50,000 record reads a day | A backup reads every record once. At the limit the **live app also stops loading data** until the reset |
 | Cloudflare storage: 1 GB | 14 days of data and 2 copies of photos |
 | Cloudflare storage: 1,000 saves a day | Shared with notifications |
 
@@ -236,13 +246,17 @@ If a limit gets close, ask the owner before changing how often or how long backu
   5. A page over 24 MB is saved in smaller parts.
   6. One request fails once: the next run saves that part, and there is no warning.
   7. One collection fails every time: the others are saved, the status names the missing one, and the Super Admin gets one message.
-  8. No run at all in the night: the 8 AM check sends the message, and Admin shows red.
+  8. No run at all that day: the 1 PM check sends the message, and Admin shows red.
   9. "Back up now" finishes in several runs, also while the timer is running.
   10. Staff, a shop and a buyer cannot see, run or download a backup.
   11. After the restore, every record is the same: text, numbers, yes/no, empty values, lists and dates.
   12. The restore tool refuses any address other than `127.0.0.1`.
   13. A backup file made before this step can also be put back.
   14. With the owner's one real file: the counts match the day's status, or the file itself if it is from before this step.
+  15. The next page would pass 20,000 reads: the backup stops, keeps what it saved, names what is missing and sends one message.
+  16. Firestore answers "limit reached": no more requests are made before the reset.
+  17. Two backups between the same two resets share the 20,000 reads. After the reset the count starts again, tested for a winter and a summer date.
+  18. After several early stops, the last complete backup is still there.
 - Publish: the server first, then the website. The website that is open now must still list and download backups.
 
 ### Stage A: GST on/off, with two urgent fixes
