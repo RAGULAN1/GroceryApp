@@ -107,6 +107,7 @@ export const HELP = [
       ["Customers' UPI money goes straight to your own UPI ID.", "வாடிக்கையாளர்களின் UPI பணம் நேராக உங்கள் UPI ID-க்கே வரும்."],
       ["No UPI ID = no UPI button in billing and no UPI online. Cash on delivery still works.", "UPI ID இல்லையென்றால் பில்லிங்கில் UPI பொத்தான், ஆன்லைன் UPI இருக்காது. டெலிவரியில் பணம் வழக்கம்போல் வேலை செய்யும்."],
       ["Tick & Pick needs a UPI ID, or turn on full payment at the shop (Shop settings → Tick & Pick). Only the shop admin can turn it on.", "டிக் & பிக்-க்கு UPI ID தேவை, அல்லது முழுப் பணத்தையும் கடையில் பெறுவதை இயக்கவும் (கடை அமைப்புகள் → டிக் & பிக்). கடை உரிமையாளர் மட்டுமே இயக்க முடியும்."],
+      ["Half now, goods taken, rest not paid: the Dashboard asks you at closing time. Ask to pay online (the bill goes by WhatsApp) or tap Rest paid in cash.", "பாதி செலுத்தி, பொருளை எடுத்து, மீதி செலுத்தவில்லை என்றால்: மூடும் நேரத்தில் டாஷ்போர்டு கேட்கும். ஆன்லைனில் செலுத்தக் கேளுங்கள் (பில் WhatsApp-ல் செல்லும்) அல்லது 'மீதி பணமாகப் பெற்றேன்' அழுத்தவும்."],
       ["Billing Pack shops need one of these two to get online orders.", "பில்லிங் திட்டக் கடைகளுக்கு ஆன்லைன் ஆர்டர் வர இந்த இரண்டில் ஒன்று தேவை."],
     ],
   },

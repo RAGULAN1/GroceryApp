@@ -5,6 +5,7 @@ import { fetchBills, periodRange } from "../../lib/bills";
 import { useLang } from "../../lib/i18n";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice } from "../../lib/price";
+import { balanceOf } from "../../lib/pickupBalance";
 import { shopCan } from "../../lib/roles";
 import { loadCreditMonth, loadExpenses, loadSupplierDues, ymd } from "../../lib/shopBooks";
 
@@ -74,12 +75,16 @@ export default function DayCloseTab({ shop, orders }) {
   const backUpi = sum(paidBack.filter((e) => e.mode === "upi"), "amount");
   // online orders delivered (made on this day); the shop's own boy collects cash on delivery
   const online = canOrders ? (orders || []).filter((o) => o.status === "Delivered" && o.createdAt >= from && o.createdAt < to) : [];
-  const onlineCash = sum(online.filter((o) => isCash(o.paymentMethod) && o.deliveryBy !== "kadai" && o.paymentStatus !== "paid"));
+  // Tick & Pick "half now": the rest paid in cash, counted on the day it was received
+  const balCash = canOrders ? (orders || []).filter((o) => o.balanceStatus === "cash" && o.balanceAt >= from && o.balanceAt < to) : [];
+  const balSum = (list) => list.reduce((s, o) => s + balanceOf(o), 0);
+  const balEarlier = balSum(balCash.filter((o) => !online.includes(o)));
+  const onlineCash = sum(online.filter((o) => isCash(o.paymentMethod) && o.deliveryBy !== "kadai" && o.paymentStatus !== "paid")) + balSum(balCash.filter((o) => online.includes(o)));
   const onlineOther = sum(online) - onlineCash;
   const spent = sum(data.exps, "amount");
   const supCash = sum(data.dues.filter((d) => d.type === "payment" && d.mode === "cash"), "amount");
   const supOther = sum(data.dues.filter((d) => d.type === "payment" && d.mode !== "cash"), "amount");
-  const cashIn = billCash + backCash + onlineCash;
+  const cashIn = billCash + backCash + onlineCash + balEarlier;
   const cashOut = spent + supCash;
   const drawer = (Number(opening) || 0) + cashIn - cashOut;
   const diff = counted === "" ? null : Math.round((Number(counted) - drawer) * 100) / 100;
@@ -92,6 +97,7 @@ export default function DayCloseTab({ shop, orders }) {
     [`  📒 ${t("Credit (pay later)")}`, billCredit],
     [`📒 ${t("Credit paid back")} (💵 ${rs(backCash)} · 📱 ${rs(backUpi)})`, backCash + backUpi],
     ...(canOrders ? [[`🛵 ${t("Online orders delivered")} (💵 ${rs(onlineCash)} · ${t("other")} ${rs(onlineOther)})`, sum(online), `${online.length} ${t("orders")}`]] : []),
+    ...(balEarlier ? [[`🛍️ ${t("Tick & Pick balance paid in cash")} (${t("other days' orders")})`, balEarlier]] : []),
     [`🧾 ${t("Expenses (cash)")}`, -spent],
     [`🏭 ${t("Paid to suppliers")} (💵 ${rs(supCash)} · ${t("other")} ${rs(supOther)})`, -(supCash + supOther)],
   ];

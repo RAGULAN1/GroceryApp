@@ -14,7 +14,9 @@ import TeamTab from "../components/seller/TeamTab";
 import DashboardTab from "../components/seller/DashboardTab";
 import UpiNotice from "../components/seller/UpiNotice";
 import { PAY_AT_SHOP } from "../lib/storeSettings";
-import { badNewUpiId } from "../lib/upi";
+import { askBalanceText, balanceOf, balanceOpen, balanceUnpaid, collectedChanges, notCollected } from "../lib/pickupBalance";
+import { whatsappLink } from "../lib/orderText";
+import { badNewUpiId, shopUpiId } from "../lib/upi";
 import CreditBookTab from "../components/seller/CreditBookTab";
 import ProfitTab from "../components/seller/ProfitTab";
 import SupplierDues from "../components/seller/SupplierDues";
@@ -118,6 +120,7 @@ export function SellerScreen({ viewShopId = "" }) {
   const [supKey, setSupKey] = useState(0); // Supplier dues reloads after a supplier is added / changed
   const [error, setError] = useState("");
   const feed = useShopOrderFeed(shop?.status === "approved" ? shop.id : null);
+  const [orderShow, setOrderShow] = useState("Placed"); // the order list a Dashboard card opens
   const newCount = (feed.orders || []).filter((o) => o.status === "Placed").length;
 
   useEffect(() => {
@@ -209,8 +212,8 @@ export function SellerScreen({ viewShopId = "" }) {
         {!shop.team || shopCan(shop, "orders") ? <OpenCloseBar shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} /> : null}
         <PlanNotice shop={shop} full={curTab === "dashboard"} />
         {!curTab ? <Text style={styles.muted}>{t("Your shop plan does not include this page. Please contact Kadai Veedhi.")}</Text> : null}
-        {curTab === "dashboard" && <DashboardTab shop={shop} orders={feed.orders} onOpen={(k) => (k === "profit-last" ? (setProfitBack(-1), setTab("profit")) : setTab(k))} />}
-        {curTab === "orders" && <OrdersTab shop={shop} feed={feed} canEdit={shopCan(shop, "orders:edit")} />}
+        {curTab === "dashboard" && <DashboardTab shop={shop} orders={feed.orders} onOpen={(k) => (k === "profit-last" ? (setProfitBack(-1), setTab("profit")) : k.startsWith("orders-") ? (setOrderShow(k.slice(7)), setTab("orders")) : setTab(k))} />}
+        {curTab === "orders" && <OrdersTab shop={shop} feed={feed} startShow={orderShow} canEdit={shopCan(shop, "orders:edit")} />}
         {curTab === "billing" && <BillingTab shop={shop} />}
         {curTab === "credit" && <CreditBookTab shop={shop} />}
         {curTab === "stock" && <StockInTab shop={shop} />}
@@ -527,10 +530,10 @@ function OpenCloseBar({ shop, onSaved }) {
   );
 }
 
-function OrdersTab({ shop, feed, canEdit = true }) {
+function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
   const { t } = useLang();
   const { orders, setOrders, error, load } = feed;
-  const [show, setShow] = useState("Placed");
+  const [show, setShow] = useState(startShow);
   const [busy, setBusy] = useState("");
   const [prices, setPrices] = useState(null); // the shop's own price list, for the instant price check
   useEffect(() => {
@@ -539,7 +542,7 @@ function OrdersTab({ shop, feed, canEdit = true }) {
 
   if (orders === null) return <ActivityIndicator color={COLORS.green} style={{ marginVertical: 30 }} />;
 
-  const change = async (o, changes, confirmText) => {
+  const change = async (o, changes, confirmText, then) => {
     const run = async () => {
       setBusy(o.id);
       try {
@@ -553,6 +556,7 @@ function OrdersTab({ shop, feed, canEdit = true }) {
           reduceStock(shop.id, sold).catch(() => {});
         }
         setOrders((list) => list.map((x) => (x.id === o.id ? { ...x, ...changes } : x)));
+        then?.();
       } catch (e) {
         showAlert(t("Could not update"), e.message);
       } finally {
@@ -564,7 +568,14 @@ function OrdersTab({ shop, feed, canEdit = true }) {
   };
 
   const count = (k) => orders.filter((o) => o.status === k).length;
-  const shown = orders.filter((o) => show === "all" || o.status === show);
+  // Tick & Pick, pickup day over (shown only when there are some): the rest not paid / not collected
+  const late = { balance: orders.filter((o) => balanceUnpaid(o, shop.closeAt)), left: orders.filter((o) => notCollected(o, shop.closeAt)) };
+  const filters = [...FILTERS, ["balance", "⏳ Balance not paid"], ["left", "📦 Not collected"]].filter(([k]) => !late[k] || late[k].length || show === k);
+  const shown = late[show] || orders.filter((o) => show === "all" || o.status === show);
+  // the rest of a half-now order is paid
+  const gotBalance = (o, how) =>
+    change(o, { balanceStatus: how, balanceAt: new Date().toISOString(), paymentStatus: "paid", paidAt: new Date().toISOString() }, how === "cash" ? "Did you get the rest in cash? This cannot be changed later." : "Has the rest reached your UPI? This cannot be changed later.");
+  const sendBalance = (o) => Linking.openURL(whatsappLink(askBalanceText(o, shop), o.phone));
 
   return (
     <View style={{ gap: 12 }}>
@@ -574,10 +585,10 @@ function OrdersTab({ shop, feed, canEdit = true }) {
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <View style={styles.chips}>
-        {FILTERS.map(([k, l]) => (
-          <Pressable key={k} onPress={() => setShow(k)} style={[styles.chip, show === k && styles.chipOn]}>
+        {filters.map(([k, l]) => (
+          <Pressable key={k} nativeID={`orders-show-${k}`} onPress={() => setShow(k)} style={[styles.chip, show === k && styles.chipOn]}>
             <Text style={[styles.chipText, show === k && { color: "#fff" }]}>
-              {t(l)} ({k === "all" ? orders.length : count(k)})
+              {t(l)} ({late[k] ? late[k].length : k === "all" ? orders.length : count(k)})
             </Text>
           </Pressable>
         ))}
@@ -634,6 +645,27 @@ function OrdersTab({ shop, feed, canEdit = true }) {
               </Text>
             ) : null}
             {payAtShop && live && o.paymentStatus !== "paid" ? <Text style={styles.hint} nativeID={`collect-${o.id}`}>🏪 {t("Collect {a} at the shop. Nothing is paid yet.", { a: formatPrice(o.total) })}</Text> : null}
+            {balanceOpen(o) && canEdit ? (
+              <View style={styles.balanceBox} nativeID={`balance-${o.id}`}>
+                <Text style={styles.balanceTitle}>
+                  {o.status !== "Delivered" ? `🌓 ${t("{a} to collect at the shop", { a: formatPrice(balanceOf(o)) })}`
+                    : o.balanceStatus === "asked" ? `⏳ ${t("You asked to pay {a} online. Check that it has reached your UPI.", { a: formatPrice(balanceOf(o)) })}`
+                    : `⏳ ${t("Balance not paid: {a}. What do you want to do?", { a: formatPrice(balanceOf(o)) })}`}
+                </Text>
+                <View style={styles.chips}>
+                  {o.balanceStatus === "due" && shopUpiId(shop) ? <Btn solid busy={busy === o.id} label="💬 Ask to pay online now" nativeID={`bal-ask-${o.id}`} onPress={() => change(o, { balanceStatus: "asked", balanceUpi: shopUpiId(shop), balanceAt: new Date().toISOString() }, "", () => sendBalance(o))} /> : null}
+                  {o.balanceStatus === "asked" ? <Btn label="💬 Send the bill again" nativeID={`bal-send-${o.id}`} onPress={() => sendBalance(o)} /> : null}
+                  <Btn label="💵 Rest paid in cash" nativeID={`bal-cash-${o.id}`} onPress={() => gotBalance(o, "cash")} />
+                  {shopUpiId(shop) || o.balanceStatus === "asked" ? <Btn label="📱 Rest received by UPI" nativeID={`bal-upi-${o.id}`} onPress={() => gotBalance(o, "upi")} /> : null}
+                </View>
+              </View>
+            ) : null}
+            {notCollected(o, shop.closeAt) ? (
+              <Text style={styles.priceWarn} nativeID={`notcollected-${o.id}`}>
+                📦 {t("Not collected. The pickup day is over. Call the customer or cancel.")}
+                {o.paymentStatus === "advance" ? ` ${t("You have their advance of {a}. Tell them if you return it.", { a: formatPrice(o.advanceAmount) })}` : ""}
+              </Text>
+            ) : null}
             {o.riderName ? (
               <Text style={styles.line}>
                 🛵 {t("Kadai Veedhi delivery person")}: {o.riderName} · {o.riderPhone}
@@ -667,7 +699,7 @@ function OrdersTab({ shop, feed, canEdit = true }) {
 
             <View style={styles.chips}>
               {canEdit && o.advanceAmount > 0 && !o.paymentStatus?.match(/^(advance|paid)$/) && o.status !== "Cancelled" ? <Btn label="✅ Advance received" nativeID={`adv-${o.id}`} onPress={() => change(o, { paymentStatus: "advance", paidAt: new Date().toISOString() })} /> : null}
-              {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" ? <Btn label={payAtShop ? "📱 Paid by UPI, not cash" : "✅ Mark as paid"} nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
+              {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" && !balanceOpen(o) ? <Btn label={payAtShop ? "📱 Paid by UPI, not cash" : "✅ Mark as paid"} nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
               <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop)))} />
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
               {phone ? <Btn label="💬 Status on WhatsApp" nativeID={`wa-status-${o.id}`} onPress={() => Linking.openURL(statusWhatsApp(o, shop.shopName))} /> : null}
@@ -676,9 +708,9 @@ function OrdersTab({ shop, feed, canEdit = true }) {
               {canEdit && o.status === "Processing" ? (
                 <Btn solid busy={busy === o.id} label={selfPickup ? "📦 Ready for pickup" : pickup ? "🚚 Picked up by Kadai Veedhi" : "🛵 Sent for delivery"} onPress={() => change(o, { status: "Out for Delivery" })} />
               ) : null}
-              {canEdit && o.status === "Out for Delivery" ? <Btn solid busy={busy === o.id} label={selfPickup ? "✅ Collected by customer" : "✅ Delivered"} onPress={() => change(o, { status: "Delivered" })} /> : null}
-              {canEdit && (o.status === "Placed" || o.status === "Processing") ? (
-                <Btn danger label="✕ Cancel" onPress={() => change(o, { status: "Cancelled" }, "Cancel this order? Please call the customer first.")} />
+              {canEdit && o.status === "Out for Delivery" ? <Btn solid busy={busy === o.id} label={selfPickup ? "✅ Collected by customer" : "✅ Delivered"} onPress={() => change(o, collectedChanges(o))} /> : null}
+              {canEdit && (o.status === "Placed" || o.status === "Processing" || notCollected(o, shop.closeAt)) ? (
+                <Btn danger label="✕ Cancel" nativeID={`cancel-${o.id}`} onPress={() => change(o, { status: "Cancelled" }, "Cancel this order? Please call the customer first.")} />
               ) : null}
             </View>
           </View>
@@ -1361,6 +1393,8 @@ const styles = StyleSheet.create({
   openText: { color: COLORS.text, lineHeight: 19 },
   alertBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, backgroundColor: "#FFF3CD", borderWidth: 1, borderColor: "#F0D78C", borderRadius: 12, padding: 12 },
   alertText: { flex: 1, minWidth: 220, color: COLORS.text, lineHeight: 19 },
+  balanceBox: { backgroundColor: "#FFF8E1", borderColor: "#FFE08A", borderWidth: 1, borderRadius: 10, padding: 10, gap: 8, marginTop: 6 },
+  balanceTitle: { fontWeight: "800", color: "#1A2E1A" },
   pickupTag: { backgroundColor: "#FFF3CD", color: "#8A5A00", fontWeight: "800", borderRadius: 8, padding: 8 },
   moreBox: { backgroundColor: COLORS.cream, borderRadius: 10, padding: 10, gap: 8 },
   chipSm: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: "#fff" },

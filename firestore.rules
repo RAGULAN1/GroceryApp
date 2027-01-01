@@ -121,6 +121,20 @@ service cloud.firestore {
                 && get(/databases/$(database)/documents/shops/$(order.shopId)).data.get('pickupCash', false) == true))
         : order.get('paymentMethod', '') != 'Cash at the shop';
     }
+    // Tick & Pick "half now": how the rest of the money was paid (lib/pickupBalance.js).
+    // due (goods taken) -> asked (to pay online, to the shop's own UPI ID) -> cash / upi (paid, final).
+    function balanceAllowed(old, order) {
+      return !order.diff(old).affectedKeys().hasAny(['balanceStatus', 'balanceAt', 'balanceUpi'])
+        || (old.get('fulfilment', '') == 'pickup' && old.get('advanceAmount', 0) > 0
+            && !(old.get('balanceStatus', '') in ['cash', 'upi'])
+            && ((order.balanceStatus == 'due' && old.get('balanceStatus', '') == '' && order.status == 'Delivered'
+                  && order.get('balanceUpi', '') == old.get('balanceUpi', ''))
+                || (order.balanceStatus == 'asked' && order.status == 'Delivered' && order.paymentStatus == 'advance'
+                    && order.balanceUpi != ''
+                    && order.balanceUpi == get(/databases/$(database)/documents/shops/$(old.shopId)).data.get('upiId', ''))
+                || (order.balanceStatus in ['cash', 'upi'] && order.paymentStatus == 'paid' && order.status != 'Cancelled'
+                    && order.get('balanceUpi', '') == old.get('balanceUpi', ''))));
+    }
     match /orders/{orderId} {
       allow read: if isAdmin()
                   || isStaff('orders') || isStaff('dashboard') || isStaff('report')
@@ -172,7 +186,8 @@ service cloud.firestore {
                     || (signedIn()
                         && (resource.data.get('shopId', '') == request.auth.uid || isTeamOf(resource.data.get('shopId', '')))
                         && shopUserAct(resource.data.shopId, 'orders', 'edit')
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt', 'paymentStatus', 'paidAt'])
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt', 'paymentStatus', 'paidAt', 'balanceStatus', 'balanceAt', 'balanceUpi'])
+                        && balanceAllowed(resource.data, request.resource.data)
                         && request.resource.data.status in ['Placed', 'Processing', 'Out for Delivery', 'Delivered', 'Cancelled']
                         && request.resource.data.get('deliveryBy', 'self') in ['self', 'kadai']
                         // orders placed through Kadai Veedhi's all-products list are always delivered by Kadai Veedhi

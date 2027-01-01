@@ -138,6 +138,8 @@ export default function AccountScreen() {
         payName: d.fields?.payName?.stringValue || "",
         paymentStatus: d.fields?.paymentStatus?.stringValue || "",
         advanceAmount: Number(d.fields?.advanceAmount?.integerValue || 0),
+        balanceStatus: d.fields?.balanceStatus?.stringValue || "",
+        balanceUpi: d.fields?.balanceUpi?.stringValue || "",
         fulfilment: d.fields?.fulfilment?.stringValue || "delivery",
         hasCode: d.fields?.hasCode?.booleanValue === true,
         phone: d.fields?.phone?.stringValue || "",
@@ -446,7 +448,14 @@ export default function AccountScreen() {
                       {waitingBalance(order) ? (
                         <Text style={styles.orderMeta} nativeID="my-balance">✅ {t("Advance received")} · {t("{b} to pay at the shop", { b: formatPrice(Number(order.total) - order.advanceAmount) })}</Text>
                       ) : null}
-                      {order.payUpi && order.status !== "Cancelled" && !advancePaid(order) ? (
+                      {balanceAsked(order) ? (
+                        <>
+                          <Text style={styles.orderMeta} nativeID="my-balance">⏳ {t("Advance received")} · {t("{b} still to pay. You can pay it now by UPI.", { b: formatPrice(Number(order.total) - order.advanceAmount) })}</Text>
+                          <UpiPayBox upiId={order.balanceUpi} payee={order.shopName} amount={Number(order.total) - order.advanceAmount} orderNo={`#${order.id.slice(-6).toUpperCase()}`} style={{ marginTop: 8 }} />
+                        </>
+                      ) : null}
+                      {order.balanceStatus === "cash" ? <Text style={styles.orderMeta}>✅ {t("Paid - thank you!")}</Text> : null}
+                      {order.payUpi && order.status !== "Cancelled" && !advancePaid(order) && order.balanceStatus !== "cash" ? (
                         <UpiPayBox upiId={order.payUpi} payee={order.payName} amount={upiAmountOf(order)} orderNo={`#${order.id.slice(-6).toUpperCase()}`} paid={order.paymentStatus === "paid"} style={{ marginTop: 8 }} />
                       ) : null}
                       {order.status === "Delivered" && order.shopId ? <RateShop order={order} customerName={order.name} /> : null}
@@ -471,6 +480,8 @@ export default function AccountScreen() {
 
 // Tick & Pick "half now" after the shop got the advance: no more UPI payment, the rest is paid at the shop
 const advancePaid = (o) => o.advanceAmount > 0 && o.paymentStatus === "advance";
+// ... unless the goods are taken and the shop asks for the rest online (lib/pickupBalance.js)
+const balanceAsked = (o) => advancePaid(o) && o.balanceStatus === "asked" && o.status === "Delivered";
 const waitingBalance = (o) => advancePaid(o) && !["Delivered", "Cancelled"].includes(o.status);
 
 const styles = StyleSheet.create({

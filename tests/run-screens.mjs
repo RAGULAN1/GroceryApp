@@ -47,7 +47,7 @@ await until("The website", async () => {
 
 const only = process.argv.slice(2);
 const files = readdirSync(join(root, "tests", "screens")).filter((f) => f.endsWith(".test.mjs") && (!only.length || only.some((o) => f.includes(o)))).map((f) => `tests/screens/${f}`);
-const tests = spawn(process.execPath, ["--import", "./tests/setup/register.mjs", "--test", ...files], { cwd: root, stdio: "inherit", env: { ...process.env, TZ: "Asia/Kolkata", NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} --disable-warning=MODULE_TYPELESS_PACKAGE_JSON`, KV_EMULATOR: emulatorHost, KV_SITE: site, KV_CDP: cdp } });
+const tests = spawn(process.execPath, ["--import", "./tests/setup/register.mjs", "--test", "--test-concurrency=1", ...files], { cwd: root, stdio: "inherit", env: { ...process.env, TZ: "Asia/Kolkata", NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} --disable-warning=MODULE_TYPELESS_PACKAGE_JSON`, KV_EMULATOR: emulatorHost, KV_SITE: site, KV_CDP: cdp } });
 const code = await new Promise((r) => tests.once("exit", (c) => r(c ?? 1)));
 children.splice(0).forEach(close);
 await stopEmulator();

@@ -2,6 +2,7 @@
 // In the page, calls to Firestore go to the emulator; logins and notifications get a ready answer; all else is refused.
 import { Buffer } from "node:buffer";
 import { writeFileSync } from "node:fs";
+import { afterEach } from "node:test";
 import { PROJECT, tokenOf } from "./emulator.mjs";
 
 const SITE = process.env.KV_SITE;
@@ -43,6 +44,7 @@ const inPage = (project, emulator) => {
 
 const pages = new Set();
 export const closeAll = () => Promise.all([...pages].map((p) => p.close()));
+afterEach(closeAll); // pages left open would fill the computer's memory
 
 /**
  * open("/checkout", { user, admin, storage: { kadai_cart: {...} }, lang: "ta" })

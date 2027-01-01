@@ -53,6 +53,7 @@ Kadai Veedhi's own credit book (`credit/<uid>`) is separate. It stays as it is.
 - A partner shop's UPI payments go only to that shop's own UPI ID. With no valid UPI ID, the shop has no UPI choices. Kadai Veedhi's own orders, and "All shops" orders that Kadai Veedhi delivers, keep Kadai Veedhi's UPI ID. An "All shops" cart with items from one partner shop and Tick & Pick uses **that shop's own** UPI ID.
 - Tick & Pick keeps the half-now advance. The shop admin may also allow the **full payment at the shop**. It is off by default, and only the shop admin or the Super Admin can turn it on or off.
 - After the shop taps "Advance received", My orders shows the amount left to pay at the shop and no longer asks for a UPI payment.
+- Half now, goods taken, and the rest not paid by the end of the pickup day: the shop is asked what to do. It can ask the buyer to pay online now (with the bill on WhatsApp), add the rest to the credit book (shop admin only, with D1), or mark it paid in cash. If the buyer did not come, nothing goes to credit: the shop sees "Not collected".
 
 **Used in this plan unless the owner changes them**
 - A shop with no type is grocery.
@@ -205,6 +206,18 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 - Risk: a buyer may not come after the shop has packed the order. That is why it is off by default.
 - Test: off = not shown and refused. On = the order works and is counted as cash. A team member cannot change the setting but can still save other shop settings. The old website's orders still work.
 
+**C2b Half-now balance not paid** (part 1: now; part 2: "Add to credit book", with D1)
+- Files: new `lib/pickupBalance.js`; `firestore.rules`, `lib/shops.js`, `OrdersTab` in `app/seller.jsx`, `DashboardTab.jsx`, `DayCloseTab.jsx`, `HelpTab.jsx`, `app/(tabs)/login.jsx`, `lib/i18nSeller.js`, `lib/i18nPlan.js`.
+- Data, on the order: `balanceStatus` (`due`, `asked`, `cash`, `upi`; `credit` with D1), `balanceAt` (when), and `balanceUpi` (the shop's own UPI ID when it asked for the payment).
+- `due` is saved when the shop taps Collected. Orders collected before this step have no `balanceStatus`, so they are left alone.
+- On the order, once the advance is received: "Paid in cash" and "Balance received by UPI". After the goods are taken, also "Ask to pay online now". The Dashboard shows the question from the shop's closing time on the pickup day.
+- "Ask to pay online now" opens WhatsApp with the bill, the advance and the rest. The buyer then sees the UPI payment for the rest in My orders. Hidden if the shop has no valid UPI ID. The shop taps Send itself.
+- Not collected: a Tick & Pick order that is still packed after its pickup day is listed, and the shop can call the buyer or cancel it.
+- Day closing counts a balance paid in cash on the day it was received.
+- Rules: only on a half-now Tick & Pick order, by the shop owner or a team member who may change orders. `asked` needs the shop's own UPI ID. `cash` and `upi` also mark the order paid, and cannot be changed afterwards.
+- Part 2, with D1: the amount is added to the buyer's open book in that shop, once, with an entry ID from the order number. Shop admin only.
+- Test: each button; twice is refused; another shop, the buyer and a team member without the tick are refused; old collected orders are not asked about; an order not collected never offers credit or online payment of the rest.
+
 **0.4 Backup health**
 - Today: one run copies everything. On a Sunday it needs up to 47 of the 50 requests Cloudflare allows free in one run, or 48 from the "Back up now" button.
 - Files: `push-worker/src/jobs.js`, `push-worker/src/index.js`, `push-worker/wrangler.toml`, `lib/push.js`, `ServerPanel.jsx`, `app/admin.jsx`, `package.json`, new `tests/restore.mjs` and tests in `tests/rules/`.
@@ -295,7 +308,7 @@ D1 and S1 come right after A1 because they correct wrong money and stock in the 
 3. After about a week, rules accept only the new way. S1 can be built while waiting.
 - Files: `firestore.rules`, `lib/shopBooks.js`, `lib/bills.js`, `BillingTab.jsx`, `CreditBookTab.jsx`.
 - Rules: the balance must change by exactly the amount of the new entry. A billing person can add only a `credit` entry with a bill number, on an open book, within the limit. Everything else is shop owner only, including cancelling a credit bill. Entry IDs come from the bill or order number, so nothing is added twice.
-- Build: save the credit bill and its entry together, and do the same when it is cancelled. Stop a credit bill from reopening a closed book. Hide the buttons a billing person can no longer use.
+- Build: save the credit bill and its entry together, and do the same when it is cancelled. Stop a credit bill from reopening a closed book. Hide the buttons a billing person can no longer use. Add C2b part 2, "Add to credit book", for an unpaid Tick & Pick balance.
 - Until D2 is built: no customer has a limit yet, so counter credit has no upper limit, as today. For a new customer, the shop owner opens the book by making the first credit bill or adding the old balance.
 - Test: a billing person cannot record a payment, go over a limit, open a book, set a balance or cancel a credit bill. An old customer with no limit still gets counter credit.
 
@@ -482,8 +495,8 @@ A buyer changing a price is **warned about, not blocked**, as today. Blocking ne
 
 ## 10. Order of work
 
-**0.1 > 0.2 > 0.3 > C2 > 0.4 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
+**0.1 > 0.2 > 0.3 > C2 > C2b > 0.4 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
 
-0.3 comes before Stage A because customers' money can go to the wrong UPI ID today. C2 follows, so a shop with no UPI ID can still offer Tick & Pick. 0.4 is next, so a failed backup is noticed before the larger changes start. A1 follows because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. Publish 0.3 and C2 together, then 0.4, A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
+0.3 comes before Stage A because customers' money can go to the wrong UPI ID today. C2 follows, so a shop with no UPI ID can still offer Tick & Pick. 0.4 is next, so a failed backup is noticed before the larger changes start. A1 follows because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. C2b closes a gap in half-now payments. Publish 0.3, C2 and C2b together, then 0.4, A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
 
 **Start here:** "Read COMMON_APP_PLAN.md. Do step 0.1 only. Show me the result and wait for my OK."

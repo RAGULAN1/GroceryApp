@@ -7,6 +7,7 @@ import { useLang } from "../../lib/i18n";
 import { formatPrice } from "../../lib/price";
 import { shopCan, shopDelivers } from "../../lib/roles";
 import { fetchListings, stockOf } from "../../lib/shops";
+import { balanceOf, balanceUnpaid, notCollected } from "../../lib/pickupBalance";
 import UpiNotice from "./UpiNotice";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
@@ -57,6 +58,10 @@ export default function DashboardTab({ shop, orders, onOpen }) {
   const sum = (list) => list.reduce((s, x) => s + (Number(x.total) || 0), 0);
   const waiting = online.filter((o) => o.status === "Placed");
   const going = online.filter((o) => ["Processing", "Out for Delivery"].includes(o.status));
+  // Tick & Pick, pickup day over: half paid but the rest not, and packed orders nobody collected
+  const unpaid = canOrders ? online.filter((o) => balanceUnpaid(o, shop.closeAt)) : [];
+  const left = canOrders ? online.filter((o) => notCollected(o, shop.closeAt)) : [];
+  const names = (list) => list.slice(0, 3).map((o) => o.name).join(", ");
   const low = (items || []).filter((x) => stockOf(x) !== null && stockOf(x) <= LOW_AT);
   const expiring = expiringSoon(items || []);
 
@@ -90,8 +95,22 @@ export default function DashboardTab({ shop, orders, onOpen }) {
     <View nativeID="shop-dashboard" style={{ gap: 12 }}>
       <Text style={styles.h1}>🏠 {t("Dashboard")}</Text>
       <UpiNotice shop={shop} onOpen={shopCan(shop, "settings") ? () => onOpen("shop") : undefined} />
+      {unpaid.length ? (
+        <Pressable nativeID="dash-balance" onPress={() => onOpen("orders-balance")} style={[styles.card, styles.wide, styles.cardWarn]}>
+          <Text style={styles.alertTitle}>⏳ {t("Balance not paid: {a}. What do you want to do?", { a: rs(unpaid.reduce((s, o) => s + balanceOf(o), 0)) })}</Text>
+          <Text style={styles.cardSub}>{t("{n} Tick & Pick orders", { n: unpaid.length })} · {names(unpaid)}</Text>
+          <Text style={styles.cardLink}>{t("Open")} ›</Text>
+        </Pressable>
+      ) : null}
+      {left.length ? (
+        <Pressable nativeID="dash-notcollected" onPress={() => onOpen("orders-left")} style={[styles.card, styles.wide, styles.cardWarn]}>
+          <Text style={styles.alertTitle}>📦 {t("Not collected ({n})", { n: left.length })}</Text>
+          <Text style={styles.cardSub}>{t("The pickup day is over. Call the customer or cancel.")} · {names(left)}</Text>
+          <Text style={styles.cardLink}>{t("Open")} ›</Text>
+        </Pressable>
+      ) : null}
       {monthStart ? (
-        <Pressable nativeID="dash-last-month" onPress={() => onOpen("profit-last")} style={[styles.card, { borderColor: "#FFE08A", backgroundColor: "#FFF8E1" }]}>
+        <Pressable nativeID="dash-last-month" onPress={() => onOpen("profit-last")} style={[styles.card, styles.wide, { borderColor: "#FFE08A", backgroundColor: "#FFF8E1" }]}>
           <Text style={styles.cardTitle}>📊 {t("Last month's report is ready")}</Text>
           <Text style={styles.cardSub}>{t("Sales, expenses, profit and credit - open it and send it to your WhatsApp.")}</Text>
           <Text style={styles.cardLink}>{t("Open")} ›</Text>
@@ -149,7 +168,9 @@ const styles = StyleSheet.create({
   h1: { fontSize: 20, fontWeight: "800", color: COLORS.text },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   card: { flexGrow: 1, flexBasis: 220, backgroundColor: COLORS.white || "#fff", borderRadius: 14, borderWidth: 1, borderColor: COLORS.border || "#e5e5e5", padding: 14, gap: 4 },
+  wide: { flexGrow: 0, flexBasis: "auto" }, // a full-width box, only as tall as its text
   cardWarn: { backgroundColor: "#FFF8EC", borderColor: "#F0D78C" },
+  alertTitle: { fontSize: 15, fontWeight: "800", color: COLORS.text },
   cardTitle: { fontSize: 13, fontWeight: "700", color: COLORS.muted || "#666" },
   cardValue: { fontSize: 26, fontWeight: "900", color: COLORS.green },
   cardSub: { fontSize: 12, color: COLORS.muted || "#666" },
