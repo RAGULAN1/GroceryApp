@@ -1,6 +1,14 @@
 # Kadai Veedhi - pending list
 
-Updated: 18 Dec 2026. All five PLAN.md build groups (A to E) are live on kadaiveedhistore.com, plus the four apps (/admin, /shop, /delivery and the main site), Tick & Pick, product codes and Add stock.
+Updated: 1 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaiveedhistore.com, plus the four apps (/admin, /shop, /delivery and the main site), Tick & Pick, product codes and Add stock.
+
+## 0. COMMON_APP_PLAN.md (common app for all shop types)
+
+- [x] 0.1 test kit, 0.2 backup gap
+- [x] Published 1 Jan 2027: 0.3 part 1 (a shop's UPI goes only to its own UPI ID), C2 (full payment at the shop, off by default), C2b part 1 (half-now balance not paid)
+- [ ] Thirumurugan stores has no UPI ID: add it, or allow full payment at the shop. Until then its buyers can only use cash on delivery
+- [ ] 0.3 part 2, the database rule for UPI orders: from about 8 Jan 2027
+- [ ] Next step: 0.4 Backup health. After it: A1, then D1 with C2b part 2 ("Add to credit book")
 
 ## 1. You do in Admin (free, needed soon)
 
