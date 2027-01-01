@@ -68,7 +68,7 @@ const HEAVY = new Set(["productImages", "comboImages", "images", "deliveryProofs
 // sub-collections (under shops, users, credit ...) - read with one "collection group" query each
 const SUB = ["products", "bills", "meta", "images", "entries", "lists", "codes",
   // each shop's own books (shops/<id>/...)
-  "expenses", "stockIns", "stockOuts", "creditBook", "creditEntries", "supplierDues", "workers", "attendance", "priceLog", "counterPoints", "counterPointEntries"];
+  "expenses", "stockIns", "stockOuts", "creditBook", "creditEntries", "suppliers", "supplierDues", "purchaseOrders", "workers", "attendance", "priceLog", "counterPoints", "counterPointEntries"];
 const KEEP_DAYS = 14;
 const KEEP_HEAVY = 2;
 

@@ -14,8 +14,11 @@ const realFetch = globalThis.fetch;
 const toTest = (s) => s.replaceAll(LIVE, `projects/${PROJECT}/`);
 const ROOT = `http://${HOST}/v1/projects/${PROJECT}/databases/(default)/documents`;
 
+/** How many calls the app's own code made (the server's free plan has a limit). */
+export const calls = { count: 0 };
 globalThis.fetch = (url, options = {}) => {
   const u = new URL(String(url));
+  calls.count++;
   if (u.hostname !== "firestore.googleapis.com") throw new Error(`Test stopped: a call to ${u.hostname} is not allowed`);
   const body = typeof options.body === "string" ? toTest(options.body) : options.body;
   return realFetch(toTest(`http://${HOST}${u.pathname}${u.search}`), { ...options, body });
