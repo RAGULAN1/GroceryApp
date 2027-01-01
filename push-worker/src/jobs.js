@@ -1,26 +1,22 @@
 // Timed jobs of the Kadai Veedhi server (Cloudflare Worker, free plan). They run without anyone logged in,
 // so they read / write Firestore with the Google service account (secrets SA_EMAIL + SA_PRIVATE_KEY,
 // which needs the "Cloud Datastore User" role in Google Cloud -> IAM).
-//   1. backup()          - every night: a copy of every collection into Workers KV, kept 14 days
+//   1. the daily backup is in backup.js
 //   2. dailySummary()    - 9:30 PM: "Today: 12 orders · ₹4,560 ..." to the owner and to each shop
 //   3. pendingReminders() - every 30 min, 6 AM - 10 PM: orders nobody accepted yet -> owner + shop
 //   4. priceChecks()     - every 30 min: new orders' prices vs the price list; a mismatch only warns
-// Free plan limits: 50 outgoing requests and little CPU per run - so raw backups are stored without
-// reading them, and each run does a limited number of orders.
+// Free plan limits: 50 outgoing requests and little CPU per run - so
+// each run does a limited number of orders.
 import { PRODUCTS_DATA } from "../../lib/products.js";
 import { customVariant, parseUnit, parseVariants, suggestedVariants } from "../../lib/variants.js";
 import { brandOf } from "../../lib/brands.js";
 import { parsePrice } from "../../lib/price.js";
+import { IST, fs, istNow } from "./firestore.js";
 
-// (FIRESTORE_URL is only set for tests against the local Firestore emulator)
-const docsUrl = (env) => env.FIRESTORE_URL || `https://firestore.googleapis.com/v1/projects/${env.PROJECT_ID}/databases/(default)/documents`;
 const docRoot = (env) => `projects/${env.PROJECT_ID}/databases/(default)/documents`;
 const BUILTIN = new Map(PRODUCTS_DATA.map((p) => [p.id, p]));
 
 // ---------- India time ----------
-const IST = 330 * 60 * 1000;
-export const istNow = () => new Date(Date.now() + IST); // read with getUTC* = India clock
-const ymd = (d) => d.toISOString().slice(0, 10);
 /** Start of today in India, as an ISO time (orders' createdAt is ISO UTC). */
 const todayStartIso = () => {
   const d = istNow();
@@ -42,16 +38,6 @@ export function flat(doc) {
   return out;
 }
 
-async function fs(env, token, path, body, method = "POST") {
-  const res = await fetch(`${docsUrl(env)}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (!res.ok) throw new Error(`Firestore ${path.split("?")[0]} ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  return res;
-}
-
 const query = (where, limit) => ({ structuredQuery: { from: [{ collectionId: "orders" }], ...(where ? { where } : {}), ...(limit ? { limit } : {}) } });
 const eq = (field, value) => ({ fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: { stringValue: value } } });
 const gte = (field, value) => ({ fieldFilter: { field: { fieldPath: field }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: value } } });
@@ -59,91 +45,6 @@ const gte = (field, value) => ({ fieldFilter: { field: { fieldPath: field }, op:
 async function ordersWhere(env, token, where) {
   const rows = await (await fs(env, token, ":runQuery", query(where))).json();
   return rows.filter((r) => r.document).map((r) => flat(r.document));
-}
-
-// ---------- 1. nightly backup into KV ----------
-
-// Photos are big: copied once a week (Sunday) and only the last 2 copies kept.
-const HEAVY = new Set(["productImages", "comboImages", "images", "deliveryProofs"]);
-// sub-collections (under shops, users, credit ...) - read with one "collection group" query each
-const SUB = ["products", "bills", "meta", "images", "entries", "lists", "codes",
-  // each shop's own books (shops/<id>/...)
-  "expenses", "stockIns", "stockOuts", "creditBook", "creditEntries", "suppliers", "supplierDues", "purchaseOrders", "workers", "attendance", "priceLog", "counterPoints", "counterPointEntries"];
-const KEEP_DAYS = 14;
-const KEEP_HEAVY = 2;
-
-export async function backup(env, token) {
-  const day = ymd(istNow());
-  const sunday = istNow().getUTCDay() === 0;
-  const roots = (await (await fs(env, token, ":listCollectionIds", { pageSize: 100 })).json()).collectionIds || [];
-  const ids = [...new Set([...roots, ...SUB])];
-  const done = [];
-  for (const id of ids) {
-    if (HEAVY.has(id) && !sunday) continue;
-    // stored as Firestore sent it (not read here - keeps the free plan's CPU limit)
-    const res = await fs(env, token, ":runQuery", { structuredQuery: { from: [{ collectionId: id, allDescendants: true }] } });
-    const text = await res.text();
-    if (text.length > 24 * 1024 * 1024) continue; // over the KV size limit (25 MB) - skipped
-    await env.SUBS.put(`bk:${day}:${id}`, text, { metadata: { size: text.length } });
-    done.push(id);
-  }
-  await env.SUBS.put(`bkday:${day}`, JSON.stringify({ day, at: new Date().toISOString(), collections: done }));
-  // keep the last 14 days (photos: the last 2 copies)
-  const days = (await env.SUBS.list({ prefix: "bkday:" })).keys.map((k) => k.name.slice(6)).sort().reverse();
-  const heavyDays = [];
-  for (const d of days) {
-    const old = days.indexOf(d) >= KEEP_DAYS;
-    const keys = (await env.SUBS.list({ prefix: `bk:${d}:` })).keys;
-    const hasHeavy = keys.some((k) => HEAVY.has(k.name.split(":")[2]));
-    if (hasHeavy) heavyDays.push(d);
-    for (const k of keys) {
-      const heavy = HEAVY.has(k.name.split(":")[2]);
-      if (old || (heavy && heavyDays.length > KEEP_HEAVY)) await env.SUBS.delete(k.name);
-    }
-    if (old) await env.SUBS.delete(`bkday:${d}`);
-  }
-  return { day, collections: done.length };
-}
-
-/** Owner: the saved backup days. */
-export async function backupList(env) {
-  const keys = (await env.SUBS.list({ prefix: "bkday:" })).keys.map((k) => k.name).sort().reverse();
-  const out = [];
-  for (const k of keys.slice(0, KEEP_DAYS + 2)) {
-    const info = JSON.parse((await env.SUBS.get(k)) || "{}");
-    if (info.day) out.push(info);
-  }
-  return { ok: true, backups: out };
-}
-
-/** Owner: one day's backup as one JSON file { "<collection>": [Firestore rows] } (streamed, not read). */
-export async function backupFile(env, day) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ""))) throw Object.assign(new Error("day needed"), { status: 400 });
-  const keys = (await env.SUBS.list({ prefix: `bk:${day}:` })).keys.map((k) => k.name);
-  if (!keys.length) throw Object.assign(new Error("No backup for that day"), { status: 404 });
-  const { readable, writable } = new TransformStream();
-  const write = async () => {
-    const w = writable.getWriter();
-    const enc = new TextEncoder();
-    await w.write(enc.encode(`{"backupDay":"${day}"`));
-    for (const k of keys) {
-      await w.write(enc.encode(`,\n"${k.split(":")[2]}":`));
-      const stream = await env.SUBS.get(k, "stream");
-      if (!stream) {
-        await w.write(enc.encode("null"));
-        continue;
-      }
-      const r = stream.getReader();
-      for (;;) {
-        const { done, value } = await r.read();
-        if (done) break;
-        await w.write(value);
-      }
-    }
-    await w.write(enc.encode("}\n"));
-    await w.close();
-  };
-  return { readable, write };
 }
 
 // ---------- 2. daily summary (9:30 PM) ----------

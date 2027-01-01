@@ -11,10 +11,11 @@
 //   VAPID_PUBLIC, VAPID_PRIVATE_JWK, FIREBASE_API_KEY, PROJECT_ID, ADMIN_EMAIL, ALLOWED_ORIGINS
 //   SA_EMAIL + SA_PRIVATE_KEY (secrets): a Google service account with only "Firebase Authentication Admin",
 //   used for the owner setting a new temporary password for a seller / staff login, and (with the
-//   "Cloud Datastore User" role) for the timed jobs in jobs.js: nightly backup, daily summary,
+//   "Cloud Datastore User" role) for the timed jobs in backup.js and jobs.js: daily backup, daily summary,
 //   reminders for orders not accepted yet, and the price check of new orders.
 import { sendPush } from "./webpush.js";
-import { backup, backupFile, backupList, dailySummary, pendingReminders, priceChecks } from "./jobs.js";
+import { backupFile, backupList, backupStep, checkBackup, timerBackup } from "./backup.js";
+import { dailySummary, pendingReminders, priceChecks } from "./jobs.js";
 
 const MAX_PUSHES = 40; // Cloudflare free plan: 50 outgoing requests per call
 
@@ -23,13 +24,15 @@ export default {
   //   "*/10 3-5 * * *"  monthly-list reminders, a few each run
   //   "0,30 0-16 * * *" every 30 min (5:30 AM - 10 PM India): orders waiting + price check
   //   "0 16 * * *"      9:30 PM India: daily summary (owner + each shop: counter bills + online orders)
-  //   "30 16 * * *"     10 PM India: nightly backup (its own run - the free plan allows 50 requests a run)
+  //   "*/10 6 * * *"    11:30 AM - 12:20 PM India: the daily backup in six short runs (backup.js)
   async scheduled(event, env) {
     if (event.cron === "*/10 3-5 * * *") return monthlyReminders(env).catch(() => {});
-    const token = await googleAccessToken(env, DATASTORE_SCOPE);
     const send = sender(env);
+    // before the Google login, so that a broken login is noticed too
+    if (event.cron === "0,30 0-16 * * *") await checkBackup(env, send).catch((e) => console.log("backup check", e.message));
+    const token = await googleAccessToken(env, DATASTORE_SCOPE);
     if (event.cron === "0 16 * * *") return dailySummary(env, token, send).catch((e) => console.log("summary", e.message));
-    if (event.cron === "30 16 * * *") return backup(env, token).catch((e) => console.log("backup", e.message));
+    if (event.cron === "*/10 6 * * *") return timerBackup(env, token, send).catch((e) => console.log("backup", e.message));
     await pendingReminders(env, token, send).catch((e) => console.log("pending", e.message));
     await priceChecks(env, token, send).catch((e) => console.log("price", e.message));
   },
@@ -45,10 +48,11 @@ export default {
       const user = await whoIs(env, token);
       if (!user) return reply({ error: "Please log in again." }, 401);
       const ctx = { env, token, user };
-      // owner only: nightly backups (list / download one day as a file) and running a job now
-      if (path === "/backup-list" || path === "/backup-file" || path === "/run-job") {
+      // owner only: daily backups (list / one run of "Back up now" / download one day as a file) and running a job now
+      if (["/backup-list", "/backup-step", "/backup-file", "/run-job"].includes(path)) {
         if (!isAdmin(ctx)) return reply({ error: "Only the owner can do this." }, 403);
         if (path === "/backup-list") return reply(await backupList(env));
+        if (path === "/backup-step") return reply(await backupStep(env, await googleAccessToken(env, DATASTORE_SCOPE), body.state || null));
         if (path === "/run-job") return reply(await runJob(env, body.job));
         const { readable, write } = await backupFile(env, body.day);
         write().catch(() => {});
@@ -340,7 +344,11 @@ const sender = (env) => async (prefix, message, limit = 5) => {
 async function runJob(env, job) {
   const token = await googleAccessToken(env, DATASTORE_SCOPE);
   const send = sender(env);
-  if (job === "backup") return { ok: true, ...(await backup(env, token)) };
+  // (only a page opened before step 0.4 still asks this way: one larger run)
+  if (job === "backup") {
+    const { mark } = await backupStep(env, token, null, { max: 45, last: true });
+    return { ok: true, day: mark.day, collections: mark.collections.length };
+  }
   if (job === "summary") return { ok: true, ...(await dailySummary(env, token, send)) };
   if (job === "pending") return { ok: true, ...(await pendingReminders(env, token, send)) };
   if (job === "price") return { ok: true, ...(await priceChecks(env, token, send)) };

@@ -29,7 +29,16 @@ const inPage = (project, emulator) => {
       const t = new URLSearchParams(String(init.body)).get("refresh_token");
       return json({ id_token: t, refresh_token: t, expires_in: "3600" });
     }
-    if (/^kadai-push\./.test(u.hostname)) return json({ ok: true });
+    if (/^kadai-push\./.test(u.hostname)) {
+      // a test may set the server's answers: storage.kvServer = { "/path": [first answer, second ...] } (the last one repeats)
+      const all = JSON.parse(localStorage.kvServer || "{}")[u.pathname];
+      if (!all) return json({ ok: true });
+      const n = ((window.kvServed ||= {})[u.pathname] = (window.kvServed[u.pathname] || 0) + 1);
+      (window.kvAsked ||= []).push([u.pathname, JSON.parse(init.body || "{}")]);
+      const a = all[Math.min(n, all.length) - 1];
+      if (a.down) throw new TypeError("Failed to fetch");
+      return json(a);
+    }
     if (u.hostname === "127.0.0.1" || u.protocol === "data:") return real(input, init);
     window.kvRefused.push(u.hostname);
     throw new TypeError(`Test stopped: a call to ${u.hostname} is not allowed`);

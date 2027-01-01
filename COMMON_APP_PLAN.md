@@ -219,8 +219,9 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 - Test: each button; twice is refused; another shop, the buyer and a team member without the tick are refused; old collected orders are not asked about; an order not collected never offers credit or online payment of the rest.
 
 **0.4 Backup health**
+- Two parts. **Part 1:** small runs, status and warnings (tests 1-10 and 15-18). **Part 2:** putting a backup back, in a test only (tests 11-14).
 - Today: one run copies everything. On a Sunday it needs up to 47 of the 50 requests Cloudflare allows free in one run, or 48 from the "Back up now" button.
-- Files: `push-worker/src/jobs.js`, `push-worker/src/index.js`, `push-worker/wrangler.toml`, `lib/push.js`, `ServerPanel.jsx`, `app/admin.jsx`, `package.json`, new `tests/restore.mjs` and tests in `tests/rules/`.
+- Files: new `push-worker/src/backup.js`, `push-worker/src/firestore.js`, `lib/backupHealth.js` and `components/admin/BackupBar.jsx`; `push-worker/src/jobs.js`, `push-worker/src/index.js`, `push-worker/wrangler.toml`, `lib/push.js`, `ServerPanel.jsx`, `app/admin.jsx`, `package.json`, new `tests/restore.mjs` and tests in `tests/rules/`.
 - Data: no Firestore change. The server's storage (Cloudflare KV) keeps the parts and one status record for each day.
 - Rules: no change. Only the Super Admin can see, run or download a backup, as today.
 
@@ -232,7 +233,7 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 - "Back up now" works the same way. The page calls the server for each run and shows the progress. It carries the place reached itself, because this storage can show an old value for a minute.
 
 **Large data in parts**
-- Read each collection in pages: at most 1,000 records, or 20 photos. Save each page as its own part. Nothing is skipped.
+- Read each collection in pages: at most 300 records, or 20 photos (a free run has very little computer time). Save each page as its own part. Nothing is skipped.
 - If a page is over 24 MB, read it again with half as many records.
 - A page that comes back full is never treated as the last one.
 - The download still gives one file for the day. Backups made before this step still download and can be put back.
@@ -275,7 +276,7 @@ If a limit gets close, ask the owner before changing how often or how long backu
   1. Full Sunday: every collection and photo is saved, photos are in separate runs, and no run makes more than 35 requests.
   2. A weekday: no photos, and the status is still complete.
   3. 2,500 records in one collection: all are saved, none twice.
-  4. Exactly 1,000 records: complete, with nothing lost.
+  4. A collection that ends exactly on a full page: complete, with nothing lost.
   5. A page over 24 MB is saved in smaller parts.
   6. One request fails once: the next run saves that part, and there is no warning.
   7. One collection fails every time: the others are saved, the status names the missing one, and the Super Admin gets one message.

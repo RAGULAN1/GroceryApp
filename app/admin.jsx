@@ -16,6 +16,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { authFetch, hasValidSession } from "../lib/session";
 import { showAlert } from "../lib/alert";
+import BackupBar from "../components/admin/BackupBar";
 import ServerPanel from "../components/admin/ServerPanel";
 import MasterPanel from "../components/admin/MasterPanel";
 import CreateProduct from "../components/admin/CreateProduct";
@@ -2158,6 +2159,7 @@ export default function AdminScreen() {
         <ActivityIndicator size="large" color="#1A2E1A" style={{ marginTop: 40 }} />
       ) : (
         <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 14 }}>
+          {isOwner ? <BackupBar tab={activeTab} onOpen={() => openMenu({ key: "server", tab: "server" })} /> : null}
           {!adminInfo ? null : !canSee(activeTab) ? renderAccount() : null}
           {adminInfo && canSee(activeTab) && activeTab === "dashboard" && renderDashboard()}
           {canSee(activeTab) && activeTab === "orders" && renderOrders()}
