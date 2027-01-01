@@ -40,9 +40,7 @@ Kadai Veedhi's own credit book (`credit/<uid>`) is separate. It stays as it is.
 | 5 | Notifications for Tick & Pick orders say "on the way" and "We will deliver" | C3 |
 | 6 | There are no automatic tests in the project | 0.1 |
 | 7 | Cancelling an accepted order or a counter bill does not put the stock back | S1 |
-
-Seen but not in this plan; the owner decides:
-- If a shop has no UPI ID, its customers' UPI payments go to Kadai Veedhi's UPI ID.
+| 8 | If a shop has no UPI ID, its customers' UPI payments go to **Kadai Veedhi's UPI ID** | 0.3 |
 
 ## 2. Decisions
 
@@ -51,6 +49,7 @@ Seen but not in this plan; the owner decides:
 - Only the shop admin opens or closes a credit book, sets the limit, records payments and corrects entries. A billing person can only make a credit bill within the limit.
 - Old credit customers with no limit keep counter credit. The shop sees a "Set a limit" list. Online credit stays off until a limit is set.
 - When an accepted order or a counter bill is cancelled, the stock goes back once, only for items whose stock is counted.
+- A partner shop's UPI payments go only to that shop's own UPI ID. With no valid UPI ID, the shop has no UPI choices. Kadai Veedhi's own orders and "All shops" orders keep Kadai Veedhi's UPI ID.
 
 **Used in this plan unless the owner changes them**
 - A shop with no type is grocery.
@@ -115,7 +114,7 @@ New shop fields: `gstMode` (`off`, `regular`, `composition`) and `legacyGstin`. 
 
 ## 5. Tick & Pick process
 
-1. The buyer chooses products, a pickup time and a payment: full UPI, half UPI, credit book (if opened for them), or cash at the shop (if that shop allows it; off by default).
+1. The buyer chooses products, a pickup time and a payment: full UPI, half UPI, credit book (if opened for them), or cash at the shop (if that shop allows it; off by default). UPI shows only if the shop has its own valid UPI ID. If no payment is left, Tick & Pick is hidden.
 2. The shop accepts and packs, then taps Ready. The buyer gets "Ready to pick".
 3. The buyer shows a 4-digit pickup code. The shop types it and taps Collected.
 
@@ -149,6 +148,41 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 **0.2 Backup gap**
 - Files: `push-worker/src/jobs.js` (add `purchaseOrders` to `SUB`).
 - Test: run the backup against the emulator. `purchaseOrders` is in the result.
+
+**0.3 UPI only to the shop's own ID**
+- Today: `shopAsSettings()` in `lib/shops.js` uses Kadai Veedhi's UPI ID when the shop has none. A wrongly typed ID is also accepted.
+- Files: `lib/shops.js`, `lib/storeSettings.js`, `app/checkout.jsx`, `BillingTab.jsx`, `CreditBookTab.jsx`, `PosterTab.jsx`, `DashboardTab.jsx`, `ShopTab` in `app/seller.jsx`, `EditShopForm.jsx`, `ShopsManager.jsx`, `HelpTab.jsx`, `lib/i18nSeller.js`, `firestore.rules`.
+- Data: no new field. Use `validUpiId()` from `lib/upi.js` everywhere, so an empty and a wrong ID are treated the same.
+
+| Place | A partner shop with no valid UPI ID |
+|---|---|
+| Checkout, delivery | "Pay now by UPI" and "UPI on delivery" are hidden. Cash on delivery works, even if Kadai Veedhi's own cash setting is off |
+| Checkout, Tick & Pick | Hidden while UPI is its only payment. Credit book (D5) and cash at the shop (C2) can bring it back later |
+| My orders | No change. Each order shows the UPI ID saved in it, so **old orders stay as they are** |
+| Pay page (`/pay`) | No change. It is only for Kadai Veedhi's own credit, function orders and pack fees. No shop message may link to it |
+| Counter billing | The UPI button is hidden. Old UPI bills still show, print and count in reports |
+| Shop credit book | No UPI line in the reminder, and no UPI button when recording a payment |
+| Shop's poster | No UPI QR and no Tick & Pick line |
+| Paying a supplier | No change. The shop is paying, not receiving |
+
+- Shop's message, in English and Tamil, on the Dashboard and in Shop settings: **"Add your UPI ID to accept UPI and Tick & Pick"**. A wrong ID cannot be saved.
+- Admin > Shops: a list "No UPI ID (n)" with each shop's name, mobile and pack, and a WhatsApp button. It includes wrong IDs and leaves out Kadai Veedhi.
+- **A Billing Pack shop with no UPI ID gets no online orders**, because it only has Tick & Pick. Contact the shops on the list before publishing.
+- Rules, published about a week after the website so open phones do not break: a new order for a partner shop that pays by UPI must carry that shop's own UPI ID. Orders with `mode: products` (All shops) are left out of this check. A shop's UPI ID must have the correct format, checked only when it changes.
+- Test, one for each case:
+  1. Shop with its own ID: UPI and Tick & Pick show, and the order saves the shop's ID.
+  2. Shop with no ID: no UPI choice, no Tick & Pick, and Kadai Veedhi's ID is nowhere in the order.
+  3. Shop with a wrong ID, such as `shop@`: same as no ID.
+  4. Shop with no ID: a cash on delivery order works.
+  5. Kadai Veedhi's own order keeps Kadai Veedhi's ID.
+  6. An "All shops" order keeps Kadai Veedhi's ID, even with items from a shop that has none.
+  7. An old order still shows the UPI ID saved in it, also after the shop changes or removes its ID.
+  8. The pay page shows Kadai Veedhi's ID, and no shop message links to it.
+  9. Counter billing with no ID has no UPI button, and an old UPI bill prints as before.
+  10. The credit reminder has the shop's own ID, or no UPI line.
+  11. The shop's message shows with no ID and goes away after a correct ID is saved.
+  12. The Admin list has shops with no ID or a wrong ID, and no others.
+  13. Rules: an order for a partner shop with Kadai Veedhi's UPI ID is refused.
 
 ### Stage A: GST on/off, with two urgent fixes
 
@@ -335,6 +369,7 @@ Electrician and plumber visits are a service, not a product. Plan them separatel
 - [ ] Each new type: add a product, take an order, counter bill online and offline
 - [ ] Cancelling an accepted order or a counter bill puts counted stock back once
 - [ ] GST Off, Regular and Composition print the correct bill; an old bill prints exactly as before
+- [ ] A partner shop's UPI goes only to its own UPI ID; a shop with none shows no UPI
 - [ ] Tick & Pick works with each payment; the credit balance equals its entries
 - [ ] One shop cannot read or change another shop's private data
 - [ ] A buyer cannot change a credit limit, shop type or GST setting, and a changed price shows the price warning
@@ -355,8 +390,8 @@ A buyer changing a price is **warned about, not blocked**, as today. Blocking ne
 
 ## 10. Order of work
 
-**0.1 > 0.2 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
+**0.1 > 0.2 > 0.3 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
 
-A1 comes first because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. Publish A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
+0.3 comes before Stage A because customers' money can go to the wrong UPI ID today. A1 is next because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. Publish 0.3, A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
 
 **Start here:** "Read COMMON_APP_PLAN.md. Do step 0.1 only. Show me the result and wait for my OK."
