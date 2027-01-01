@@ -41,6 +41,7 @@ Kadai Veedhi's own credit book (`credit/<uid>`) is separate. It stays as it is.
 | 6 | There are no automatic tests in the project | 0.1 |
 | 7 | Cancelling an accepted order or a counter bill does not put the stock back | S1 |
 | 8 | If a shop has no UPI ID, its customers' UPI payments go to **Kadai Veedhi's UPI ID** | 0.3 |
+| 9 | If one part of the nightly backup fails, the rest of that night is not saved. A collection over 24 MB is left out. **Nobody is told** in either case | 0.4 |
 
 ## 2. Decisions
 
@@ -183,6 +184,66 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
   11. The shop's message shows with no ID and goes away after a correct ID is saved.
   12. The Admin list has shops with no ID or a wrong ID, and no others.
   13. Rules: an order for a partner shop with Kadai Veedhi's UPI ID is refused.
+
+**0.4 Backup health**
+- Today: one run copies everything. On a Sunday it needs up to 47 of the 50 requests Cloudflare allows free in one run, or 48 from the "Back up now" button.
+- Files: `push-worker/src/jobs.js`, `push-worker/src/index.js`, `push-worker/wrangler.toml`, `lib/push.js`, `ServerPanel.jsx`, `app/admin.jsx`, `package.json`, new `tests/restore.mjs` and tests in `tests/rules/`.
+- Data: no Firestore change. The server's storage (Cloudflare KV) keeps the parts and one status record for each day.
+- Rules: no change. Only the Super Admin can see, run or download a backup, as today.
+
+**Small runs**
+- Change the 10 PM timer to six short runs, every 10 minutes from 10:30 PM to 11:20 PM India time. The number of timers stays at 4 (the free limit is 5).
+- Each run makes at most **25** database requests, plus the Google login and up to 5 notifications. That is about 31 of 50.
+- Data goes first. Photos go in their own runs, on Sundays only, and never share a run with data.
+- Each run continues where the last one stopped. A part that failed is tried again in the next run, and it does not stop the other parts.
+- "Back up now" works the same way. The page calls the server for each run and shows the progress. It carries the place reached itself, because this storage can show an old value for a minute.
+
+**Large data in parts**
+- Read each collection in pages: at most 1,000 records, or 20 photos. Save each page as its own part. Nothing is skipped.
+- If a page is over 24 MB, read it again with half as many records.
+- A page that comes back full is never treated as the last one.
+- The download still gives one file for the day. Backups made before this step still download and can be put back.
+
+**Status and warnings**
+- The day's status is `complete` only when every collection, and every photo part on a Sunday, is saved. It keeps the number of records and the size of each collection, and what is missing.
+- Notify the Super Admin when the last run ends with something failed or missing. At 8 AM the existing 30-minute timer checks the night before, so a night when nothing ran is also noticed. One message for each problem night, in English and Tamil.
+- Admin > Settings > Server & backups: green "Complete", or red with the reason and what is missing. Also a red bar at the top of Admin. The page works out "No good backup for over 26 hours" itself, so it shows even if the server has stopped.
+- If no phone has Admin notifications turned on, this page says so.
+- Correct the old text "9:30 PM" on this page.
+
+**Free plan limits to watch.** Show these on the page and warn at half of the first and at 80% of the others:
+
+| Free limit | Why it matters |
+|---|---|
+| Firestore: 50,000 record reads a day | A backup reads every record once. At the limit the **live app also stops loading data** until the next day |
+| Cloudflare storage: 1 GB | 14 days of data and 2 copies of photos |
+| Cloudflare storage: 1,000 saves a day | Shared with notifications |
+
+If a limit gets close, ask the owner before changing how often or how long backups are kept. Do not move to a paid plan.
+
+**Putting a backup back (test only)**
+- `npm run test:restore` makes sample data, backs it up, empties the emulator, puts the backup back and compares every record.
+- `npm run test:restore -- <file>` does the same with one day's file downloaded from Admin. It prints only collection names and counts, never customer details.
+- The tool accepts only `127.0.0.1` and uses a test project name. **It has no way to write to the live database.** Putting data back into the live app is separate work, with the owner's OK.
+- The real file has customers' private details. Keep it outside the project folder, never commit it, and delete the test copy afterwards.
+- Login accounts and passwords are in Firebase Login, not in Firestore, so they are **not** in these backups.
+
+**Test, one for each case**
+  1. Full Sunday: every collection and photo is saved, photos are in separate runs, and no run makes more than 35 requests.
+  2. A weekday: no photos, and the status is still complete.
+  3. 2,500 records in one collection: all are saved, none twice.
+  4. Exactly 1,000 records: complete, with nothing lost.
+  5. A page over 24 MB is saved in smaller parts.
+  6. One request fails once: the next run saves that part, and there is no warning.
+  7. One collection fails every time: the others are saved, the status names the missing one, and the Super Admin gets one message.
+  8. No run at all in the night: the 8 AM check sends the message, and Admin shows red.
+  9. "Back up now" finishes in several runs, also while the timer is running.
+  10. Staff, a shop and a buyer cannot see, run or download a backup.
+  11. After the restore, every record is the same: text, numbers, yes/no, empty values, lists and dates.
+  12. The restore tool refuses any address other than `127.0.0.1`.
+  13. A backup file made before this step can also be put back.
+  14. With the owner's one real file: the counts match the day's status, or the file itself if it is from before this step.
+- Publish: the server first, then the website. The website that is open now must still list and download backups.
 
 ### Stage A: GST on/off, with two urgent fixes
 
@@ -373,6 +434,7 @@ Electrician and plumber visits are a service, not a product. Plan them separatel
 - [ ] Tick & Pick works with each payment; the credit balance equals its entries
 - [ ] One shop cannot read or change another shop's private data
 - [ ] A buyer cannot change a credit limit, shop type or GST setting, and a changed price shows the price warning
+- [ ] The last backup shows "Complete" in Admin
 - [ ] English and Tamil both show correctly
 
 A buyer changing a price is **warned about, not blocked**, as today. Blocking needs a server to work out the total. That must be done before online payment is added.
@@ -381,7 +443,7 @@ A buyer changing a price is **warned about, not blocked**, as today. Blocking ne
 
 1. Show the changes and the test results. Say what was not tested.
 2. Wait for the owner's OK.
-3. Take a Firestore backup.
+3. Take a Firestore backup. From step 0.4 on, check that Admin shows it as complete.
 4. Publish the rules (`npm run deploy:rules`), then the website (`npm run deploy:web`), then the server if it changed. New rules must also accept the old website, because phones may still have it open.
 5. Place one test order, then cancel it.
 6. Push to GitHub, merge into main, and update `PENDING.md`.
@@ -390,8 +452,8 @@ A buyer changing a price is **warned about, not blocked**, as today. Blocking ne
 
 ## 10. Order of work
 
-**0.1 > 0.2 > 0.3 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
+**0.1 > 0.2 > 0.3 > 0.4 > A1 > D1 > S1 > A2 to A5 > B > C > D2 to D6 > E > F**
 
-0.3 comes before Stage A because customers' money can go to the wrong UPI ID today. A1 is next because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. Publish 0.3, A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
+0.3 comes before Stage A because customers' money can go to the wrong UPI ID today. 0.4 is next, so a failed backup is noticed before the larger changes start. A1 follows because changing a GSTIN alters old bills today. D1 and S1 follow because they fix credit balances and stock in the live app. Publish 0.3, 0.4, A1, D1 and S1 one at a time, each with its own OK. Hotel comes after Tick & Pick and credit, so it gets both ready-made.
 
 **Start here:** "Read COMMON_APP_PLAN.md. Do step 0.1 only. Show me the result and wait for my OK."
