@@ -1,6 +1,6 @@
 # Kadai Veedhi - pending list
 
-Updated: 1 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaiveedhistore.com, plus the four apps (/admin, /shop, /delivery and the main site), Tick & Pick, product codes and Add stock.
+Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaiveedhistore.com, plus the four apps (/admin, /shop, /delivery and the main site), Tick & Pick, product codes and Add stock.
 
 ## 0. COMMON_APP_PLAN.md (common app for all shop types)
 
@@ -14,7 +14,8 @@ Updated: 1 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [ ] Sunday 3 Jan 2027 after 12:30 PM: check that the first automatic daily backup, with photos, is complete
 - [x] Published 2 Jan 2027: 0.4 part 2 (test of putting a backup back). Still to do: the same test with one real downloaded file
 - [ ] Agreed 2 Jan 2027: coupons, then combos, for each shop, after A1. The shop pays its own discount, only the shop admin changes them, only for orders from that shop's own page
-- [ ] Next step: A1, then D1 with C2b part 2 ("Add to credit book")
+- [x] Published 2 Jan 2027: A1 (each bill and order keeps its own GST details)
+- [ ] Next step: shop coupons, then shop combos. After them: D1 with C2b part 2 ("Add to credit book")
 
 ## 1. You do in Admin (free, needed soon)
 
