@@ -6,7 +6,7 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 
 ### Next
 
-- [ ] C1, the pickup code for Tick & Pick
+- [ ] C3, correct words for Tick & Pick orders ("Ready to pick", "Collected")
 
 ### With a date
 
@@ -35,7 +35,6 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 ### Later steps
 
 - [ ] A4, Composition bills: waits for the GST answers
-- [ ] C3, correct words for Tick & Pick orders
 - [ ] D2 to D6, credit book: the shop owner's screen, link the buyer's login, the buyer sees their own book, pay with it at checkout
 - [ ] E1 to E7, hotel
 - [ ] F1 to F3, electrical and plumbing. First ask if these shops need a licence number on the bill
@@ -61,6 +60,7 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] B2 published 2 Jan 2027: the type on each shop (sign-up, Add shop, Edit shop), only the Super Admin changes it later
 - [x] B3 published 2 Jan 2027: categories and brands for each shop type; a shop sees and changes only its own type's lists
 - [x] B4 published 2 Jan 2027: buyers choose the shop type; "All shops" is groceries only. Stage B is finished
+- [x] C1 published 2 Jan 2027: pickup code for Tick & Pick; the shop types the buyer's 4-digit code
 
 ## 1. You do in Admin (free, needed soon)
 
