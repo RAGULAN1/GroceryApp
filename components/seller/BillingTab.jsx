@@ -9,7 +9,8 @@ import { PAYMENT_MODES, billLabel, billTotals, fetchBills, offlineBills, payment
 import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
 import { cleanCode, ensureCodes, findByCode, linkBarcode, showCode } from "../../lib/productCodes";
 import { PAPERS, billText, getPaper, printBill, setPaper, shopHeader } from "../../lib/billPrint";
-import { gstModeOf, gstStamp } from "../../lib/gstMode";
+import { useGstRates } from "../../lib/gst";
+import { gstModeOf, gstStamp, hasRate } from "../../lib/gstMode";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
 import { fetchListings, stockOf } from "../../lib/shops";
@@ -123,6 +124,9 @@ export default function BillingTab({ shop }) {
   const [history, setHistory] = useState(null);
   const [unknown, setUnknown] = useState(""); // a scanned barcode no product has yet
   const [linkQ, setLinkQ] = useState("");
+  const gstOn = gstModeOf(shop) === "regular";
+  const gstRates = useGstRates();
+  const noRate = gstOn ? lines.filter((l) => !hasRate(l.gstRate)) : []; // a warning only: the bill can be saved
   const canLink = shopCan(shop, "products:edit");
   const [pts, setPts] = useState(null); // the customer's loyalty points (null = none / off)
   const [usePts, setUsePts] = useState(false);
@@ -507,6 +511,18 @@ export default function BillingTab({ shop }) {
             <View key={l.key} style={styles.line}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.lineName}>{l.name}</Text>
+                {gstOn && !hasRate(l.gstRate) ? <Text nativeID={`no-gst-${l.key}`} style={styles.noGst}>⚠️ {t("No GST rate")}</Text> : null}
+                {gstOn && !l.listingId ? (
+                  // a typed item has no product to take the rate from
+                  <View style={styles.row}>
+                    <Text style={styles.mu}>GST</Text>
+                    {gstRates.map((r) => (
+                      <Pressable key={r} nativeID={`line-gst-${r}`} onPress={() => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, gstRate: r } : x)))} style={[styles.rate, l.gstRate === r && styles.chipOn]}>
+                        <Text style={[styles.chipText, l.gstRate === r && { color: "#fff" }]}>{r}%</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
                 <View style={styles.row}>
                   <Text style={styles.mu}>₹</Text>
                   <TextInput value={String(l.price)} onChangeText={(v) => setLinePrice(l.key, v.replace(/[^\d.]/g, ""))} keyboardType="numeric" style={styles.priceInput} />
@@ -560,6 +576,12 @@ export default function BillingTab({ shop }) {
             );
           })}
 
+          {noRate.length ? (
+            <Text nativeID="bill-no-gst" style={styles.noGstBox}>
+              ⚠️ {t("Items with no GST rate: {n}. The bill will show no GST for them.", { n: noRate.length })}{" "}
+              {noRate.some((l) => l.listingId) ? t("The shop admin can add the rate in My products.") : ""}
+            </Text>
+          ) : null}
           <View style={styles.sumRow}>
             <Text>{t("Subtotal")}</Text>
             <Text>{rs(tot.subtotal)}</Text>
@@ -598,7 +620,7 @@ export default function BillingTab({ shop }) {
           <View style={styles.row}>
             <TextInput nativeID="bill-phone" value={custPhone} onChangeText={setCustPhone} placeholder={t("Customer mobile (optional)")} keyboardType="phone-pad" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 140 }]} />
             <TextInput nativeID="bill-name" value={custName} onChangeText={setCustName} placeholder={t("Name (optional)")} placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 120 }]} />
-            {gstModeOf(shop) === "regular" ? (
+            {gstOn ? (
               <TextInput value={custGstin} onChangeText={(v) => setCustGstin(v.toUpperCase())} placeholder={t("Customer GSTIN (optional)")} placeholderTextColor="#9AA096" maxLength={15} style={[styles.input, { flex: 1, minWidth: 160 }]} />
             ) : null}
           </View>
@@ -683,6 +705,9 @@ function Btn({ label, onPress, solid, danger, busy, nativeID }) {
 }
 
 const styles = StyleSheet.create({
+  noGst: { color: "#8A5A00", fontSize: 12, fontWeight: "700" },
+  noGstBox: { color: "#856404", backgroundColor: "#FFF3CD", borderRadius: 8, padding: 8, fontWeight: "600", lineHeight: 19 },
+  rate: { borderWidth: 1, borderColor: COLORS.green, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3 },
   unknown: { backgroundColor: "#FFF8EC", borderWidth: 1, borderColor: "#F0D78C", borderRadius: 12, padding: 12, gap: 8, marginTop: 10 },
   unknownTitle: { fontWeight: "800", color: COLORS.text },
   unknownClose: { color: COLORS.muted, fontWeight: "700", paddingVertical: 4 },

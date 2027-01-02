@@ -31,6 +31,7 @@ import HelpTab from "../components/seller/HelpTab";
 import PosterTab from "../components/seller/PosterTab";
 import ImportProducts from "../components/seller/ImportProducts";
 import { gstModeOf } from "../lib/gstMode";
+import GstRatesBox from "../components/seller/GstRatesBox";
 import GstSettings from "../components/seller/GstSettings";
 import { gstSuggestion } from "../lib/gstSuggest";
 import { exitDemo, isDemo } from "../lib/demo";
@@ -51,7 +52,7 @@ import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
 import { changeMyPassword } from "../lib/sellerAccounts";
 import { scanBarcode } from "../lib/barcode";
 import { cleanCode, ensureCodes, nextCode, showCode } from "../lib/productCodes";
-import { checkShopOrder } from "../lib/orderCheck";
+import { checkOrderGst, checkShopOrder } from "../lib/orderCheck";
 import { acceptShopOrder, cancelShopOrder, needsStockBack } from "../lib/orderStock";
 import { balanceToCredit, cleanMobile, creditBookOf } from "../lib/shopBooks";
 import { fetchShopCombos } from "../lib/shopCombos";
@@ -637,6 +638,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
         const payAtShop = o.paymentMethod === PAY_AT_SHOP; // counted as cash in Day closing, unless marked as paid by UPI
         // price check: at once against the shop's price list + the Kadai Veedhi server's check (MASTER_CRUD section 6)
         const quick = live && prices ? checkShopOrder(o, prices, combos) : { ok: true, notes: [] };
+        const gstNotes = live && prices ? checkOrderGst(o, prices) : [];
         const priceNotes = [...quick.notes, ...(o.priceCheck === "warn" && o.priceNote ? [o.priceNote] : [])];
         return (
           <View key={o.id} style={styles.card} nativeID={`order-${o.id}`}>
@@ -671,6 +673,12 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
             ) : live && prices ? (
               <Text nativeID={`shop-price-ok-${o.id}`} style={styles.priceOk}>
                 ✓ {t("Prices checked")}
+              </Text>
+            ) : null}
+            {gstNotes.length ? (
+              <Text nativeID={`shop-gst-warn-${o.id}`} style={styles.gstWarn}>
+                🧾 {t("Check the GST rate. The bill shows the rate saved in the order.")}{" "}
+                {gstNotes.map((x) => `${x.name}: ${x.got ? `${x.got}%` : t("no rate")}${x.got === x.want ? "" : ` (${t("your rate now")}: ${x.want ? `${x.want}%` : t("no rate")})`}`).join(" | ")}
               </Text>
             ) : null}
             {selfPickup ? <Text style={styles.pickupTag}>🛍️ {t("Tick & Pick - the customer collects from your shop. Pack it before the pickup time.")}</Text> : null}
@@ -825,33 +833,7 @@ function ProductsTab({ shop, can = () => true }) {
   const added = new Set(list.map((x) => x.productId).filter(Boolean));
   // stock 5 or less (only items whose stock is counted) -> purchase list for the distributor
   const lowItems = list.filter((x) => x.active !== false && stockOf(x) !== null && stockOf(x) <= 5);
-  // products with no GST rate whose category has a suggestion (lib/gstSuggest.js) - only for shops with GST on
   const gstOn = gstModeOf(shop) === "regular";
-  const noGst = list.filter((x) => x.active !== false && !x.gstRate && gstSuggestion(x.category));
-  const fillGst = () =>
-    showAlert(t("Fill suggested GST?"), t("{n} products get the suggested GST rate and HSN of their category. Please check them after.", { n: noGst.length }), [
-      { text: t("Cancel"), style: "cancel" },
-      {
-        text: t("Fill suggested GST"),
-        onPress: async () => {
-          setBusy("gst");
-          let done = 0;
-          try {
-            for (const x of noGst) {
-              const g = gstSuggestion(x.category);
-              const saved = await saveListing(shop.id, { ...x, gstRate: g.rate, hsn: x.hsn || g.hsn });
-              setList((l) => l.map((y) => (y.id === saved.id ? saved : y)));
-              done++;
-            }
-            showAlert(t("Saved"), t("{n} products got a GST rate.", { n: done }));
-          } catch (e) {
-            showAlert(t("Could not save"), `${done} / ${noGst.length} · ${e.message}`);
-          } finally {
-            setBusy("");
-          }
-        },
-      },
-    ]);
 
   return (
     <View style={{ gap: 12 }}>
@@ -906,15 +888,7 @@ function ProductsTab({ shop, can = () => true }) {
               ))}
             </View>
           ) : null}
-          {gstOn && can("edit") && noGst.length ? (
-            <View style={styles.lowBox} nativeID="gst-fill">
-              <Text style={styles.expiryTitle}>🧾 {t("{n} products have no GST rate", { n: noGst.length })}</Text>
-              <Text style={styles.expiryLine}>{t("Fill the suggested GST rate and HSN for their category. You can change any product later in ⋯ More. Please check the rates on gst.gov.in.")}</Text>
-              <Pressable nativeID="gst-fill-btn" disabled={!!busy} onPress={fillGst} style={[styles.chip, styles.chipOn, { alignSelf: "flex-start" }]}>
-                <Text style={[styles.chipText, { color: "#fff" }]}>{busy === "gst" ? "…" : t("Fill suggested GST")}</Text>
-              </Pressable>
-            </View>
-          ) : null}
+          {gstOn && can("edit") ? <GstRatesBox shop={shop} list={list} onSaved={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} /> : null}
           {list.length === 0 ? <Text style={styles.muted}>{t("No products yet. Tap \"＋ Add from our list\" to add products with photos in one tap.")}</Text> : null}
           {mine.map((x) => (
             <ListingRow key={x.id} shopId={shop.id} item={x} gstOn={gstOn} busy={busy === x.id} canEdit={can("edit")} canRemove={can("remove")} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
@@ -949,6 +923,12 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
   const gstRates = useGstRates();
   const oldGst = item.gstRate && !gstRates.includes(cleanRate(item.gstRate)) ? String(item.gstRate) : "";
   const gstChips = ["", ...gstRates, ...(oldGst ? [oldGst] : [])];
+  // changed outside this row (the "no GST rate" box, a bill): show the new values, or Save would bring back the old ones
+  useEffect(() => {
+    setGstRate(String(item.gstRate || ""));
+    setHsn(String(item.hsn || ""));
+  }, [item.gstRate, item.hsn]);
+  useEffect(() => setStockQty(item.stockQty === "" || item.stockQty == null ? "" : String(item.stockQty)), [item.stockQty]);
   const showDate = (d) => (d ? d.split("-").reverse().join("-") : "");
   const [expiry, setExpiry] = useState(showDate(item.expiry));
   const expLeft = daysLeft(item.expiry);

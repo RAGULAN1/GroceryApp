@@ -5,6 +5,7 @@ import { showAlert } from "../../lib/alert";
 import { gstModeOf, validGstin } from "../../lib/gstMode";
 import { useLang } from "../../lib/i18n";
 import { fetchGstLog, saveGst } from "../../lib/shops";
+import GstSample from "./GstSample";
 
 const when = (at) => new Date(at).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -20,10 +21,12 @@ export default function GstSettings({ shop, onSaved, canEdit, by = "shop" }) {
   const [type, setType] = useState("");
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState(null);
+  const [sample, setSample] = useState(false);
 
   const start = () => {
     setGstin(shop.gstin || "");
     setType(on ? "regular" : "");
+    setSample(false);
     setForm(true);
   };
   const store = async (next) => {
@@ -31,6 +34,7 @@ export default function GstSettings({ shop, onSaved, canEdit, by = "shop" }) {
     try {
       const saved = await saveGst(shop.id, next, by);
       setForm(false);
+      setSample(false);
       setLog(null);
       onSaved({ ...shop, ...saved });
       const text = next.gstMode === "off" ? "GST is off. New bills have no GST." : on ? "Your new GSTIN is saved." : "GST is on. Next: open My products and give each product its GST rate.";
@@ -85,6 +89,7 @@ export default function GstSettings({ shop, onSaved, canEdit, by = "shop" }) {
         <View style={styles.row}>
           {on ? button("gst-change", "Change GSTIN", start) : button("gst-on", "Turn on GST", start, true)}
           {on ? button("gst-off", "Turn off GST", turnOff) : null}
+          {on ? button("gst-sample-btn", sample ? "Hide the sample bill" : "See a sample bill", () => setSample(!sample)) : null}
           <Pressable nativeID="gst-log" onPress={showLog}>
             <Text style={styles.link}>{t("Past GST changes")} {log ? "▴" : "▾"}</Text>
           </Pressable>
@@ -109,10 +114,13 @@ export default function GstSettings({ shop, onSaved, canEdit, by = "shop" }) {
           ) : null}
           <View style={styles.row}>
             {type === "composition" ? null : button("gst-save", on ? "Save the new GSTIN" : "Turn on GST", turnOn, true)}
-            {button("gst-cancel", "Cancel", () => setForm(false))}
+            {type === "regular" && validGstin(gstin) ? button("gst-sample-btn", sample ? "Hide the sample bill" : "See a sample bill", () => setSample(!sample)) : null}
+            {button("gst-cancel", "Cancel", () => { setForm(false); setSample(false); })}
           </View>
         </View>
       ) : null}
+
+      {canEdit && sample && (form ? type === "regular" && validGstin(gstin) : on) ? <GstSample shop={shop} gstin={form ? gstin : shop.gstin} /> : null}
 
       {canEdit && log ? (
         <View nativeID="gst-log-list" style={{ gap: 3 }}>
