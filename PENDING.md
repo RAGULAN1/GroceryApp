@@ -20,7 +20,8 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] Published 2 Jan 2027: D1 parts 1 and 2, with C2b part 2 ("Add to credit book"). Only the shop owner opens a book, records payments and cancels credit bills
 - [ ] D1 part 3, rules accept only the new way: from about 9 Jan 2027, with the owner's OK
 - [ ] Owner: tell the shops that a billing person can no longer open a credit book or record a payment
-- [ ] Next step: S1, put the stock back when an order or bill is cancelled
+- [x] Published 2 Jan 2027: S1, cancelling a counter bill or an accepted order puts the stock back once, only for products whose stock is counted
+- [ ] Next step: A2, the GST on/off button in Shop settings
 
 ## 1. You do in Admin (free, needed soon)
 
