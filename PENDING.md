@@ -15,7 +15,9 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] Published 2 Jan 2027: 0.4 part 2 (test of putting a backup back). Still to do: the same test with one real downloaded file
 - [x] Published 2 Jan 2027: K1, coupons for each shop (shop screen > Coupons). The shop pays its own discount, only the shop admin changes them, only for orders from that shop's own page
 - [x] Published 2 Jan 2027: A1 (each bill and order keeps its own GST details)
-- [ ] Next step: K2, combos for each shop (same rules as K1). After them: D1 with C2b part 2 ("Add to credit book")
+- [x] Published 2 Jan 2027: K2, combos for each shop (shop screen > Combos), on that shop's own page, online orders only
+- [ ] Owner: ask the GST helpline 1800-103-4786 about a combo of products with different GST rates. Until then a GST shop should use products with the same rate
+- [ ] Next step: D1 (safe credit book rules) with C2b part 2 ("Add to credit book")
 
 ## 1. You do in Admin (free, needed soon)
 
