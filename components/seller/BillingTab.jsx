@@ -357,7 +357,9 @@ export default function BillingTab({ shop }) {
         text: t("Cancel bill"),
         onPress: async () => {
           try {
-            await voidBill(shop.id, b, shop.team?.name || ""); // a credit bill also comes off the customer's balance
+            // the stock comes back; a credit bill also comes off the customer's balance
+            const back = await voidBill(shop.id, b, shop.team?.name || "");
+            if (back.length) setProducts((ps) => (ps || []).map((p) => { const x = back.find((i) => i.listingId === p.id); return x ? { ...p, stockQty: String(Math.round(((Number(p.stockQty) || 0) + x.qty) * 1000) / 1000) } : p; }));
             if (b.payment === "credit") setBooks(null);
             // a cancelled bill gives back the points it used and takes off the points it earned
             if ((b.pointsUsed || b.pointsEarned) && cleanMobile(b.customerPhone))

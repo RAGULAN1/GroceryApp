@@ -14,6 +14,7 @@ export const HELP = [
       ["Scan the barcode, or type the product code (#MA01) or name.", "பார்கோடு ஸ்கேன் செய்யவும், அல்லது பொருள் குறியீடு (#MA01) / பெயரை டைப் செய்யவும்."],
       ["Change how many with + and −. Loose items: type the weight.", "+ / − மூலம் எண்ணிக்கையை மாற்றவும். உதிரிப் பொருட்களுக்கு எடையை டைப் செய்யவும்."],
       ["Choose Cash, UPI, Card or Credit, then Save. Print or send the bill on WhatsApp.", "ரொக்கம், UPI, கார்டு அல்லது கடன் தேர்ந்தெடுத்து சேமிக்கவும். பில்லை அச்சிடலாம் அல்லது WhatsApp-ல் அனுப்பலாம்."],
+      ["Cancelled a bill or an accepted order? The stock comes back by itself, for products whose stock you count.", "பில் அல்லது ஏற்ற ஆர்டரை ரத்து செய்தீர்களா? இருப்பு எண்ணப்படும் பொருட்களுக்கு, இருப்பு தானாகத் திரும்பச் சேரும்."],
       ["No internet? Bills are saved on the phone and go up by themselves later.", "இணையம் இல்லையா? பில்கள் போனில் சேமிக்கப்பட்டு பிறகு தானாக ஏறும்."],
       ["Type the customer's mobile to see them in Counter customers and give loyalty points.", "வாடிக்கையாளர் மொபைலை டைப் செய்தால் கவுண்டர் வாடிக்கையாளர்களில் தெரியும், லாயல்டி புள்ளிகளும் கிடைக்கும்."],
     ],

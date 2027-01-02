@@ -142,6 +142,16 @@ service cloud.firestore {
                 || (order.balanceStatus in ['cash', 'upi'] && order.paymentStatus == 'paid' && order.status != 'Cancelled'
                     && order.get('balanceUpi', '') == old.get('balanceUpi', ''))));
     }
+    // Stock (lib/orderStock.js): the shop writes what it took off only when it accepts, and "put back" once, on a cancelled order.
+    // A cancelled order is not opened again by the shop.
+    function stockAllowed(old, order) {
+      return (old.status != 'Cancelled' || order.status == 'Cancelled')
+        && (!order.diff(old).affectedKeys().hasAny(['stockTaken'])
+            || (old.status == 'Placed' && order.status == 'Processing' && !('stockTaken' in old)
+                && order.stockTaken is string && order.stockTaken.size() <= 50000))
+        && (!order.diff(old).affectedKeys().hasAny(['stockBack'])
+            || (order.status == 'Cancelled' && 'stockTaken' in old && old.get('stockBack', false) == false && order.stockBack == true));
+    }
     // The GST details kept on an order for its bill (lib/gstMode.js) must be the shop's own. An older open page sends none.
     function gstAllowed(order) {
       return !order.keys().hasAny(['gstMode', 'shopGstin'])
@@ -190,6 +200,7 @@ service cloud.firestore {
       allow create: if signedIn()
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.status == 'Placed'
+                    && !request.resource.data.keys().hasAny(['stockTaken', 'stockBack'])
                     && payAllowed(request.resource.data)
                     && gstAllowed(request.resource.data)
                     // a coupon on an order must be a real, active coupon
@@ -227,7 +238,8 @@ service cloud.firestore {
                     || (signedIn()
                         && (resource.data.get('shopId', '') == request.auth.uid || isTeamOf(resource.data.get('shopId', '')))
                         && shopUserAct(resource.data.shopId, 'orders', 'edit')
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt', 'paymentStatus', 'paidAt', 'balanceStatus', 'balanceAt', 'balanceUpi'])
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt', 'paymentStatus', 'paidAt', 'balanceStatus', 'balanceAt', 'balanceUpi', 'stockTaken', 'stockBack'])
+                        && stockAllowed(resource.data, request.resource.data)
                         && balanceAllowed(resource.data, request.resource.data, orderId)
                         && request.resource.data.status in ['Placed', 'Processing', 'Out for Delivery', 'Delivered', 'Cancelled']
                         && request.resource.data.get('deliveryBy', 'self') in ['self', 'kadai']
@@ -550,12 +562,13 @@ service cloud.firestore {
       // The Super Admin (owner) may also read / make / cancel bills when opening the shop's screen (/admin-shop).
       match /bills/{billId} {
         allow read, create: if isOwner();
-        allow update: if isOwner()
+        // cancelled once only: its stock and credit come back in the same save
+        allow update: if isOwner() && resource.data.status != 'void'
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidedAt'])
                       && request.resource.data.status == 'void';
         allow read: if isApprovedOwner() && (shopUserCan(shopId, 'billing') || shopUserCan(shopId, 'sales'));
         allow create: if isApprovedOwner() && shopUserAct(shopId, 'billing', 'add');
-        allow update: if isApprovedOwner() && shopUserAct(shopId, 'billing', 'edit')
+        allow update: if isApprovedOwner() && shopUserAct(shopId, 'billing', 'edit') && resource.data.status != 'void'
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidedAt'])
                       && request.resource.data.status == 'void';
       }

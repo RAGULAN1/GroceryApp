@@ -1,7 +1,8 @@
 // A grocery shop can bill, sell and deliver as it does today. Uses the app's own functions.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { fetchBills, reduceStock, saveBill, voidBill } from "../../lib/bills.js";
+import { fetchBills, saveBill, voidBill } from "../../lib/bills.js";
+import { acceptShopOrder } from "../../lib/orderStock.js";
 import { setDeliveryStatus } from "../../lib/riders.js";
 import { loadCreditBook, loadCreditEntries } from "../../lib/shopBooks.js";
 import { fetchListings, fetchMyShop, fetchShopOrders, saveListing, updateMyShop, updateShopOrder } from "../../lib/shops.js";
@@ -54,8 +55,7 @@ test("shop: changes a product and its settings", async () => {
 
 test("online order, the shop's own boy: placed, accepted, sent, delivered", async () => {
   assert.equal(await placeOrder("buyer1", "order1", orderOf("buyer1", "deliver")), 200);
-  await steps("deliver", "order1", ["Processing"]);
-  await as("deliver", () => reduceStock("deliver", [rice(2)]));
+  await as("deliver", async () => acceptShopOrder("deliver", (await fetchShopOrders("deliver")).find((o) => o.id === "order1")));
   await steps("deliver", "order1", ["Out for Delivery", "Delivered"]);
   assert.equal((await peek("orders/order1")).status, "Delivered");
   assert.equal((await peek("shops/deliver/products/rice")).stockQty, 8);

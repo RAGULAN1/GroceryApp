@@ -66,7 +66,7 @@ test("cancelling a credit bill: the shop owner only, and an older bill that was 
   await as("crv", () => voidBill("crv", bill));
   assert.equal((await book("crv")).balance, 500);
   // an older credit bill: its entry has a random ID
-  const old = { ...(await peek(`shops/crv/bills/${bill.id}`)), status: "paid" };
+  const old = { ...(await peek(`shops/crv/bills/${bill.id}`)), status: "paid", items: [] };
   await seed("shops/crv/bills/B-00900", old);
   await seed("shops/crv/creditEntries/lx3k9a", { phone: P, type: "credit", amount: 60, billId: "B-00900", mode: "", note: "", at: AT, by: "" });
   await as("crv", () => voidBill("crv", { ...old, id: "B-00900" }));

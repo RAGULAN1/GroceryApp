@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { checkOrder, sourceOf } from "../../push-worker/src/jobs.js";
-import { reduceStock } from "../../lib/bills.js";
 import { billHtml, gstSummary, orderBill, shopHeader } from "../../lib/billPrint.js";
 import { comboOf, linesOf } from "../../lib/comboLines.js";
+import { acceptShopOrder } from "../../lib/orderStock.js";
 import { checkShopOrder } from "../../lib/orderCheck.js";
 import { freshCartItems } from "../../lib/reorder.js";
 import { comboToProduct, deleteShopCombo, fetchActiveCombos, fetchShopCombos, saveShopCombo } from "../../lib/shopCombos.js";
-import { fetchListings } from "../../lib/shops.js";
+import { fetchListings, fetchShopOrders } from "../../lib/shops.js";
 import { OWNER, as, peek, peekAll, seed, tryCreate, tryDelete, tryRead, tryUpdate } from "../setup/emulator.mjs";
 import { FULL, makeShop, makeTeam, orderOf, placeOrder } from "../setup/shops.mjs";
 
@@ -71,7 +71,7 @@ test("an order with a combo: accepted, and the stock goes down for each counted 
   const items = JSON.parse((await peek("orders/c1")).items);
   const sold = linesOf(items);
   assert.deepEqual(sold.map((i) => [i.listingId, i.qty]), [["rice", 4], ["soap", 2], ["rice", 1]]);
-  await as("s1", () => reduceStock("s1", sold.filter((i) => i.listingId === "rice").map((i) => ({ ...i, tracked: true }))));
+  await as("s1", async () => acceptShopOrder("s1", (await fetchShopOrders("s1")).find((o) => o.id === "c1")));
   assert.equal((await peek("shops/s1/products/rice")).stockQty, 5);
 });
 

@@ -43,7 +43,8 @@ import { pickPhotoWeb, removeProductPhoto, saveProductPhoto, useProductPhoto } f
 import { orderCopyText, whatsappLink } from "../lib/orderText";
 import { billText, orderBill, orderHeader, printBill } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
-import { reduceKvStock } from "../lib/kvStock";
+import { kvSold } from "../lib/kvStock";
+import { giveStockBack, needsStockBack, takeStock, takenOf } from "../lib/orderStock";
 import { CREDIT_METHOD, addEntry, fetchBooks, fetchEntries } from "../lib/credit";
 import UserTabs from "../components/admin/UserTabs";
 import SalesBreakdown, { MonthTopSellers } from "../components/admin/SalesBreakdown";
@@ -385,8 +386,18 @@ export default function AdminScreen() {
   const updateOrderStatus = async (orderPath, newStatus) => {
     try {
       // accepting one of our own orders counts its products' stock down (once - "stockCounted")
-      const ord = orders.find((o) => o.name === orderPath);
-      const countStock = newStatus === "Processing" && ord && !ord.fields?.shopId?.stringValue && !ord.fields?.stockCounted?.booleanValue;
+      // (read fresh: it may have been accepted or cancelled on another phone)
+      const now = await authFetch(`https://firestore.googleapis.com/v1/${orderPath}?key=${FIREBASE_API_KEY}`);
+      if (!now.ok) throw new Error(`Error ${now.status}`);
+      const ord = await now.json();
+      const back = ord.fields?.stockBack?.booleanValue === true;
+      const taken = takenOf({ stockTaken: ord.fields?.stockTaken?.stringValue });
+      const ours = !ord.fields?.shopId?.stringValue;
+      // opened again after a cancel: what was put back is taken again (also for a shop's order)
+      const again = newStatus !== "Cancelled" && back && taken.length > 0;
+      const countStock = again || (newStatus === "Processing" && ours && !ord.fields?.stockCounted?.booleanValue);
+      const giveBack = newStatus === "Cancelled" && taken.length > 0 && !back;
+      const items = (() => { try { return JSON.parse(ord.fields?.items?.stringValue || "[]"); } catch { return []; } })();
       // accepting a "Credit book" order adds it to the family's credit book (once - "creditRecorded")
       const addCredit = newStatus === "Processing" && ord && ord.fields?.paymentMethod?.stringValue === CREDIT_METHOD && !ord.fields?.creditRecorded?.booleanValue;
       // ⭐ loyalty: points earned (and points used) settle when we accept our own order; a cancel gives them back
@@ -398,20 +409,28 @@ export default function AdminScreen() {
       const used = parseInt(ord?.fields?.pointsUsed?.integerValue) || 0;
       const fields = {
         status: { stringValue: newStatus },
-        ...(countStock ? { stockCounted: { booleanValue: true } } : {}),
+        ...(countStock && ours ? { stockCounted: { booleanValue: true } } : {}),
         ...(addCredit ? { creditRecorded: { booleanValue: true } } : {}),
         ...(settlePoints ? { pointsDone: { booleanValue: true }, pointsEarned: { integerValue: String(earned) } } : {}),
         ...(undoPoints ? { pointsDone: { booleanValue: false } } : {}),
       };
-      const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
-      const res = await authFetch(
-        `https://firestore.googleapis.com/v1/${orderPath}?${mask}&key=${FIREBASE_API_KEY}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fields }),
-        }
-      );
+      // the status and the stock are saved together; staff who may not change that stock: only the status
+      let stockDone = countStock || giveBack;
+      const plainSave = async (f) => {
+        const mask = [...Object.keys(f).map((k) => `updateMask.fieldPaths=${k}`), `currentDocument.updateTime=${encodeURIComponent(ord.updateTime)}`].join("&");
+        const r = await authFetch(`https://firestore.googleapis.com/v1/${orderPath}?${mask}&key=${FIREBASE_API_KEY}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: f }) });
+        if (!r.ok) throw Object.assign(new Error(`Error ${r.status}`), { status: r.status });
+      };
+      try {
+        if (countStock) await takeStock(orderPath, { ...fields, ...(again ? { stockBack: { booleanValue: false } } : {}) }, again ? taken : kvSold(items, everyProduct), ord.updateTime);
+        else if (giveBack) await giveStockBack(orderPath, fields, taken, ord.updateTime);
+        else await plainSave(fields);
+      } catch (e) {
+        if (e.status !== 403 || !stockDone || ord.fields?.status?.stringValue === newStatus) throw e;
+        stockDone = false;
+        await plainSave({ ...fields, ...(countStock && !again ? { stockTaken: { stringValue: "[]" } } : {}) });
+      }
+      const res = { ok: true };
       if (res.ok && settlePoints && earned - used !== 0) await changePoints(uidOf, earned - used).catch(() => {});
       if (res.ok && undoPoints) {
         const back = used - (parseInt(ord.fields?.pointsEarned?.integerValue) || 0);
@@ -420,10 +439,8 @@ export default function AdminScreen() {
       if (res.ok && addCredit) {
         await addEntry(ord.fields.userId.stringValue, { type: "purchase", amount: parseInt(ord.fields?.total?.integerValue) || 0, orderId: orderPath.split("/").pop() }).catch((e) => showAlert("Credit book", `Could not add to the credit book: ${e.message}`));
       }
-      if (res.ok && countStock) {
-        let items = [];
-        try { items = JSON.parse(ord.fields?.items?.stringValue || "[]"); } catch {}
-        await reduceKvStock(items, everyProduct).catch(() => {});
+      if (giveBack && stockDone && ours) refreshCatalog();
+      if (countStock && stockDone && ours) {
         refreshCatalog();
         // ⚠️ low-stock alert: items of this order that are now at or below their alert level
         const byId = new Map(everyProduct.map((p) => [p.id, p]));
@@ -434,8 +451,15 @@ export default function AdminScreen() {
           .filter(({ p, left }) => p?.adminPath && left <= lowLevelOf(p));
         if (low.length) showAlert("⚠️ Low stock", low.map(({ p, left }) => `${p.name}: ${left} left`).join("\n"));
       }
-      if (res.ok) { pushOrderStatus(orderPath); showAlert("Updated!", `Status: ${newStatus}`); fetchOrders(); }
-    } catch { showAlert("Error", "Failed!"); }
+      if (ord.fields?.status?.stringValue !== newStatus) pushOrderStatus(orderPath);
+      // accepted before the stock was kept on the order: nobody knows what was taken off
+      const check = newStatus === "Cancelled" && !["Placed", "Cancelled"].includes(ord.fields?.status?.stringValue) && !ord.fields?.stockTaken;
+      showAlert("Updated!", `Status: ${newStatus}${giveBack ? (stockDone ? "\nThe stock was put back." : "\nThe stock was NOT put back. Ask the owner to tap 'Put stock back' on this order.") : ""}${check ? `\nCheck the stock of these items:\n${items.map((i) => `${i.qty} × ${i.name}`).join("\n")}` : ""}`);
+      fetchOrders();
+    } catch (e) {
+      showAlert("Error", [400, 409].includes(e.status) ? "This order was changed by someone else just now. Please try again." : "Could not update the order. Please try again.");
+      fetchOrders();
+    }
   };
 
   const addProduct = async () => {
@@ -1091,11 +1115,17 @@ export default function AdminScreen() {
                     </View>
                   )}
 
+                  {canEdit && needsStockBack({ status, stockBack: fields.stockBack?.booleanValue, stockTaken: fields.stockTaken?.stringValue }) ? (
+                    <TouchableOpacity nativeID={`admin-stock-back-${order.name.split("/").pop()}`} style={[styles.actionBtn, styles.actionBtnActive]} onPress={() => updateOrderStatus(order.name, "Cancelled")}>
+                      <Text style={[styles.actionBtnText, styles.actionBtnTextActive]}>📦 Put stock back</Text>
+                    </TouchableOpacity>
+                  ) : null}
                   {canEdit ? (
                   <View style={styles.actionRow}>
                     {["Processing", "Out for Delivery", "Delivered", "Cancelled"].map((s) => (
                       <TouchableOpacity
                         key={s}
+                        nativeID={`admin-${s.split(" ")[0]}-${order.name.split("/").pop()}`}
                         style={[styles.actionBtn, status === s && styles.actionBtnActive]}
                         onPress={() => updateOrderStatus(order.name, s)}
                       >

@@ -49,9 +49,8 @@ import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
 import { changeMyPassword } from "../lib/sellerAccounts";
 import { scanBarcode } from "../lib/barcode";
 import { cleanCode, ensureCodes, nextCode, showCode } from "../lib/productCodes";
-import { reduceStock } from "../lib/bills";
 import { checkShopOrder } from "../lib/orderCheck";
-import { linesOf } from "../lib/comboLines";
+import { acceptShopOrder, cancelShopOrder, needsStockBack } from "../lib/orderStock";
 import { balanceToCredit, cleanMobile, creditBookOf } from "../lib/shopBooks";
 import { fetchShopCombos } from "../lib/shopCombos";
 import CombosTab from "../components/seller/CombosTab";
@@ -557,20 +556,17 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
     const run = async () => {
       setBusy(o.id);
       try {
-        await updateShopOrder(o.path, changes);
-        if (changes.status) pushOrderStatus(o.id);
-        // accepted: count stock down for counted items (item ids are "<shop>~<listing>" or "kv~<shop>~<listing>")
-        if (changes.status === "Processing") {
-          const listings = await fetchListings(shop.id, { signedIn: true }).catch(() => []);
-          const counted = new Set(listings.filter((l) => stockOf(l) !== null).map((l) => l.id));
-          // (a combo: each product inside)
-          const sold = linesOf(o.items).filter((i) => counted.has(i.listingId)).map((i) => ({ listingId: i.listingId, qty: i.qty, tracked: true }));
-          reduceStock(shop.id, sold).catch(() => {});
-        }
+        // accept: the stock goes down; cancel: it comes back - in the same save, once (lib/orderStock.js)
+        const saved = changes.status === "Processing" ? await acceptShopOrder(shop.id, o) : changes.status === "Cancelled" ? await cancelShopOrder(o) : await updateShopOrder(o.path, changes);
+        changes = { ...changes, ...saved };
+        if (changes.status && o.status !== changes.status) pushOrderStatus(o.id);
+        // accepted before this was built: nobody knows what was taken off
+        if (changes.status === "Cancelled" && o.status !== "Placed" && !o.stockTaken) showAlert(t("Check the stock of these items"), o.items.map((i) => `${i.qty} × ${i.name}`).join("\n"));
         setOrders((list) => list.map((x) => (x.id === o.id ? { ...x, ...changes } : x)));
         then?.();
       } catch (e) {
-        showAlert(t("Could not update"), e.message);
+        showAlert(t("Could not update"), e.status === 403 ? t("This order was changed on another phone. Please look at it again.") : e.message);
+        if (e.status === 403) load();
       } finally {
         setBusy("");
       }
@@ -738,7 +734,9 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
               </>
             ) : null}
 
+            {o.status === "Cancelled" && o.stockBack ? <Text style={styles.hint} nativeID={`stock-is-back-${o.id}`}>📦 {t("The stock was put back.")}</Text> : null}
             <View style={styles.chips}>
+              {canEdit && needsStockBack(o) ? <Btn solid busy={busy === o.id} label="📦 Put stock back" nativeID={`stock-back-${o.id}`} onPress={() => change(o, { status: "Cancelled" })} /> : null}
               {canEdit && o.advanceAmount > 0 && !o.paymentStatus?.match(/^(advance|paid)$/) && o.status !== "Cancelled" ? <Btn label="✅ Advance received" nativeID={`adv-${o.id}`} onPress={() => change(o, { paymentStatus: "advance", paidAt: new Date().toISOString() })} /> : null}
               {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" && !balanceOpen(o) && o.balanceStatus !== "credit" ? <Btn label={payAtShop ? "📱 Paid by UPI, not cash" : "✅ Mark as paid"} nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
               <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop, null, o)))} />
