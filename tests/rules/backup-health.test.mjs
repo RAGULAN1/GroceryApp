@@ -123,6 +123,36 @@ test("Back up now early in the morning: the timer still makes the day's backup",
   assert.equal(names(saved, "masters").length, 700);
 });
 
+test("a collection with quote marks in its name (the live database has one) is saved and downloaded", async (t) => {
+  const odd = '"products"';
+  const at = (n) => `projects/p/databases/(default)/documents/${odd}/r${String(n).padStart(6, "0")}`;
+  const starts = [];
+  const answer = (id, q) => {
+    if (!id) return new Response(JSON.stringify({ collectionIds: [odd, "orders", "odd:name", ...Array.from({ length: 10 }, (_, i) => `more${i}`)] }));
+    if (id !== odd) return null;
+    const from = q.startAt ? Number(q.startAt.values[0].referenceValue.split("/r").pop()) + 1 : 0;
+    if (q.startAt) starts.push(q.startAt.values[0].referenceValue);
+    return new Response(JSON.stringify(Array.from({ length: Math.min(q.limit, 700 - from) }, (_, i) => ({ document: { name: at(from + i), fields: {} } }))));
+  };
+  const { mark, saved, runs } = await night(t, MONDAY, { answer });
+  assert.ok(runs.length > 1, "it must continue in a second run");
+  assert.equal(mark.status, "complete");
+  assert.equal(new Set(names(saved, odd)).size, 700);
+  assert.deepEqual(starts, [at(299), at(599)]);
+  assert.deepEqual(saved["odd:name"], []);
+  // the same by hand
+  const env = newEnv();
+  let s = null;
+  do s = JSON.parse(JSON.stringify((await watch(() => backupStep(env, "owner", s), answer)).result));
+  while (!s.finished);
+  assert.equal(s.mark.status, "complete");
+  // and a backup from before step 0.4 can be read too
+  const old = newEnv();
+  await old.SUBS.put("bkday:2026-12-31", JSON.stringify({ day: "2026-12-31", at: "2026-12-31T16:30:00Z", collections: [odd] }));
+  await old.SUBS.put(`bk:2026-12-31:${odd}`, '[{"document":{"name":"a"}}]');
+  assert.equal((await fileOf(old, "2026-12-31"))[odd].length, 1);
+});
+
 test("20,000 reads: it stops before, keeps what it saved, names what is missing, one message", async (t) => {
   const { mark, sent, saved, env } = await night(t, MONDAY, { answer: big("masters", 30000) });
   assert.equal(mark.status, "partial");

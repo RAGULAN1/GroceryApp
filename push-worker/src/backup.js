@@ -67,9 +67,12 @@ async function readCapped(res, max) {
 
 const newState = () => ({ day: ymd(istNow()), set: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, photos: istNow().getUTCDay() === 0, todo: null, done: {}, window: resetDay(), reads: 0, allReads: 0, size: 0, tries: 0, stopped: "", error: "", finished: false });
 
+// A collection can have any name without "/" (the live database has one with quote marks in it).
+const idOk = (id) => typeof id === "string" && id.length > 0 && !id.includes("/");
+
 /** "Back up now": the page carries the place reached, so check that it is one of ours. */
 function checkState(s) {
-  const ok = /^\d{4}-\d{2}-\d{2}$/.test(s.day) && /^[a-z0-9]{4,20}$/.test(s.set) && (s.todo === null || (Array.isArray(s.todo) && s.todo.every((i) => /^[\w-]+$/.test(i.id)))) && Object.keys(s.done || {}).every((id) => /^[\w-]+$/.test(id)) && s.reads >= 0;
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(s.day) && /^[a-z0-9]{4,20}$/.test(s.set) && (s.todo === null || (Array.isArray(s.todo) && s.todo.every((i) => idOk(i?.id)))) && Object.keys(s.done || {}).every(idOk) && s.reads >= 0;
   if (!ok) throw Object.assign(new Error("Wrong backup place. Please start again."), { status: 400 });
   return s;
 }
@@ -137,13 +140,13 @@ export async function backupStep(env, token, state, { max = RUN_REQUESTS, last =
           continue;
         }
         // (the records are counted without opening them: that would need too much computer time)
-        const found = [...page.text.matchAll(/"document":\s*\{\s*"name":\s*"([^"]+)"/g)];
+        const found = [...page.text.matchAll(/"document":\s*\{\s*"name":\s*("(?:[^"\\]|\\.)+")/g)];
         addReads(s, Math.max(1, found.length));
         if (found.length) {
-          await env.SUBS.put(`bkp:${s.day}:${s.set}:${item.id}:${String(item.part).padStart(4, "0")}`, page.text.trim().slice(1, -1), { metadata: { size: page.size } });
+          await env.SUBS.put(`bkp:${s.day}:${s.set}:${encodeURIComponent(item.id)}:${String(item.part).padStart(4, "0")}`, page.text.trim().slice(1, -1), { metadata: { size: page.size } });
           item.part++;
           item.n += found.length;
-          item.at = found.at(-1)[1];
+          item.at = JSON.parse(found.at(-1)[1]);
           s.size += page.size;
         }
         if (found.length < item.limit) {
@@ -299,7 +302,7 @@ export async function backupFile(env, day) {
   const mark = await readJson(env, `bkday:${day}`);
   const files = new Map((mark?.set ? mark.collections : []).map((id) => [id, []]));
   for (const { name } of await listKeys(env, mark?.set ? `bkp:${day}:${mark.set}:` : `bk:${day}:`)) {
-    const id = name.split(":")[mark?.set ? 3 : 2];
+    const id = mark?.set ? decodeURIComponent(name.split(":")[3]) : name.split(":").slice(2).join(":");
     files.set(id, [...(files.get(id) || []), name]);
   }
   if (!files.size) throw Object.assign(new Error("No backup for that day"), { status: 404 });
@@ -309,7 +312,7 @@ export async function backupFile(env, day) {
     const enc = new TextEncoder();
     await w.write(enc.encode(`{"backupDay":"${day}"${mark?.set ? `,\n"backupInfo":${JSON.stringify(mark)}` : ""}`));
     for (const [id, keys] of files) {
-      await w.write(enc.encode(`,\n"${id}":${mark?.set ? "[" : ""}`));
+      await w.write(enc.encode(`,\n${JSON.stringify(id)}:${mark?.set ? "[" : ""}`));
       for (const [i, k] of keys.entries()) {
         if (i) await w.write(enc.encode(","));
         const stream = await env.SUBS.get(k, "stream");
