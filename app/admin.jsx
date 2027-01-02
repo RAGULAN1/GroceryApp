@@ -27,6 +27,7 @@ import ComboManager from "../components/admin/ComboManager";
 import StaffManager from "../components/admin/StaffManager";
 import RolesPanel from "../components/admin/RolesPanel";
 import GstPanel from "../components/admin/GstPanel";
+import ShopTypePanel from "../components/admin/ShopTypePanel";
 import SupplierPanel from "../components/admin/SupplierPanel";
 import ShopsDashboard from "../components/admin/ShopsDashboard";
 import BinPanel from "../components/admin/BinPanel";
@@ -770,6 +771,7 @@ export default function AdminScreen() {
     { key: "staff", emoji: "🧑‍💼", label: "Staff", ownerOnly: true },
     { key: "riders", emoji: "🛵", label: "Riders", ownerOnly: true },
     { key: "gst", emoji: "🧾", label: "GST rates", ownerOnly: true },
+    { key: "shoptypes", emoji: "🏬", label: "Shop types", ownerOnly: true },
     { key: "suppliers", emoji: "📇", label: "Suppliers", perm: "products" },
     { key: "roles", emoji: "🔑", label: "User roles", ownerOnly: true },
     { key: "bin", emoji: "🗑", label: "Bin", ownerOnly: true, superOnly: true },
@@ -2136,6 +2138,7 @@ export default function AdminScreen() {
         { key: "master-product", tab: "master", label: "Products", icon: "cube-outline" },
         { key: "master-brand", tab: "master", label: "Brands", icon: "star-outline" },
         { key: "master-size", tab: "master", label: "Quantities", icon: "scale-outline" },
+        { key: "master-shoptype", tab: "shoptypes", label: "Shop types", icon: "storefront-outline" },
         { key: "master-gst", tab: "gst", label: "GST rates", icon: "receipt-outline" },
         { key: "master-supplier", tab: "suppliers", label: "Suppliers", icon: "call-outline" },
         { key: "master-role", tab: "roles", label: "User roles", icon: "key-outline" },
@@ -2285,6 +2288,11 @@ export default function AdminScreen() {
           {canSee(activeTab) && activeTab === "gst" && (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <GstPanel />
+            </ScrollView>
+          )}
+          {canSee(activeTab) && activeTab === "shoptypes" && (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <ShopTypePanel />
             </ScrollView>
           )}
           {canSee(activeTab) && activeTab === "suppliers" && (

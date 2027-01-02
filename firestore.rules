@@ -316,6 +316,8 @@ service cloud.firestore {
     // Products 'edit' add/change/remove, Products 'delete' deletes for good.
     // kind "role" (Master -> User roles: staff roles and their ticks) is owner only.
     // kind "gst" (Master -> GST rates, name = the rate as text) is owner and Admins only.
+    // kind "shoptype" (Master -> Shop types) is owner only. Its id says which fixed type it works like, so that
+    // never changes, and Grocery (every shop's default) is never removed.
     // Partner shops with the Master page ticks may add / edit / remove (hide) categories, types, brands
     // and quantities - never product names or roles, never delete for good.
     // Safe names (Step 3): products save the category / type / brand NAME, so nobody changes that
@@ -324,13 +326,19 @@ service cloud.firestore {
       return !(resource.data.kind in ['category', 'type', 'brand'])
         || request.resource.data.name == resource.data.name;
     }
+    function shopTypeOk(id) {
+      return request.resource.data.get('kind', '') != 'shoptype'
+        || (request.resource.data.parent in ['grocery', 'hotel', 'electrical', 'other']
+            && id.matches('^st-' + request.resource.data.parent + '(-[a-z0-9]+)?$')
+            && (id != 'st-grocery' || request.resource.data.get('active', true) == true));
+    }
     match /masters/{entryId} {
       allow read: if true;
-      allow create: if isAdmin() || (staffCan('products', 'edit') && !(request.resource.data.kind in ['role', 'gst']))
+      allow create: if (isAdmin() && shopTypeOk(entryId)) || (staffCan('products', 'edit') && !(request.resource.data.kind in ['role', 'gst', 'shoptype']))
                     || (shopMasterAct('add')
                         && request.resource.data.kind in ['category', 'type', 'brand', 'size']
                         && request.resource.data.get('builtin', false) == false);
-      allow update: if masterNameKept() && (isAdmin() || (staffCan('products', 'edit') && !(resource.data.kind in ['role', 'gst']) && !(request.resource.data.kind in ['role', 'gst']))
+      allow update: if masterNameKept() && ((isAdmin() && shopTypeOk(entryId) && (resource.data.get('kind', '') != 'shoptype' || request.resource.data.kind == 'shoptype')) || (staffCan('products', 'edit') && !(resource.data.kind in ['role', 'gst', 'shoptype']) && !(request.resource.data.kind in ['role', 'gst', 'shoptype']))
                     || ((isApprovedShop() || teamShopApproved())
                         && resource.data.kind in ['category', 'type', 'brand', 'size']
                         && request.resource.data.kind == resource.data.kind
@@ -340,7 +348,7 @@ service cloud.firestore {
                             || (shopMasterAct('remove')
                                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
                                 && request.resource.data.active == false))));
-      allow delete: if isAdmin() || (staffCan('products', 'delete') && !(resource.data.kind in ['role', 'gst']));
+      allow delete: if isAdmin() || (staffCan('products', 'delete') && !(resource.data.kind in ['role', 'gst', 'shoptype']));
     }
 
     // Supplier master (Admin -> Master -> Suppliers). PRIVATE - never in "masters".

@@ -5,6 +5,7 @@ import { deleteForever, fetchBin, restoreFromBin } from "../../lib/bin";
 import { KINDS, deleteMaster, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
 import { BUILTIN_COMBOS, fetchComboDocs, refreshCombos } from "../../lib/combos";
 import { BASE_URL, FIREBASE_API_KEY, authFetch } from "../../lib/session";
+import { SHOPTYPE_KIND, isStarterType } from "../../lib/shopTypes";
 import { deleteSupplier, loadSuppliers, setSupplierActive } from "../../lib/suppliers";
 
 const GREEN = "#1A2E1A";
@@ -39,7 +40,7 @@ export default function BinPanel({ removedProducts = [], onRestoreProduct, onFor
       masters
         .filter((m) => !m.active && !m.gone)
         .forEach((m) =>
-          list.push({ key: `m-${m.id}`, source: "master", id: m.id, master: m, kind: m.kind === "role" ? ROLE_KIND[m.parent || ""] || "Role" : m.kind === "gst" ? "GST rate" : KINDS.find((k) => k.key === m.kind)?.one.replace(/^./, (c) => c.toUpperCase()) || "Master entry", label: m.kind === "gst" ? `GST rate · ${m.name}%` : m.name, by: "", at: "" }),
+          list.push({ key: `m-${m.id}`, source: "master", id: m.id, master: m, kind: m.kind === "role" ? ROLE_KIND[m.parent || ""] || "Role" : m.kind === "gst" ? "GST rate" : m.kind === SHOPTYPE_KIND ? "Shop type" : KINDS.find((k) => k.key === m.kind)?.one.replace(/^./, (c) => c.toUpperCase()) || "Master entry", label: m.kind === "gst" ? `GST rate · ${m.name}%` : m.name, by: "", at: "" }),
         );
       combos
         .filter((c) => c.deleted && !c.gone && BUILTIN_COMBOS.some((b) => b.id === c.baseId))
@@ -141,9 +142,12 @@ export default function BinPanel({ removedProducts = [], onRestoreProduct, onFor
                 <Pressable nativeID={`bin-restore-${x.key}`} onPress={() => restore(x)} disabled={!!busy} style={styles.restoreBtn}>
                   {busy === x.key + "restore" ? <ActivityIndicator color="#155724" /> : <Text style={styles.restoreText}>↩ Restore</Text>}
                 </Pressable>
-                <Pressable nativeID={`bin-delete-${x.key}`} onPress={() => forget(x)} disabled={!!busy} style={styles.delBtn}>
-                  {busy === x.key + "delete" ? <ActivityIndicator color="#721C24" /> : <Text style={styles.delText}>🗑 Delete for good</Text>}
-                </Pressable>
+                {/* the four starting shop types would come back by themselves, so they only stay removed */}
+                {x.source === "master" && isStarterType(x.id) ? null : (
+                  <Pressable nativeID={`bin-delete-${x.key}`} onPress={() => forget(x)} disabled={!!busy} style={styles.delBtn}>
+                    {busy === x.key + "delete" ? <ActivityIndicator color="#721C24" /> : <Text style={styles.delText}>🗑 Delete for good</Text>}
+                  </Pressable>
+                )}
               </View>
             </View>
           ))}
