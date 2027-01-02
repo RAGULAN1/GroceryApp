@@ -23,7 +23,9 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] Published 2 Jan 2027: S1, cancelling a counter bill or an accepted order puts the stock back once, only for products whose stock is counted
 - [x] Published 2 Jan 2027: A2, "My shop has GST" on / off in Shop settings (only the shop admin and the Super Admin, with a list of past changes)
 - [ ] Owner: if a Composition shop has its GSTIN in the app, ask it to turn GST off until step A4 is ready
-- [ ] Next step: A3, products with no GST rate, a sample bill and a warning while billing
+- [x] Published 2 Jan 2027: A3, list of products with no GST rate, a sample bill, and GST rate warnings in billing and on orders
+- [ ] Next step: saving a price or In stock in My products must not change the stock number
+- [ ] Then A5, GST reports and "Please confirm your GST". A4 (Composition bills) waits for the GST helpline's answers
 
 ## 1. You do in Admin (free, needed soon)
 
