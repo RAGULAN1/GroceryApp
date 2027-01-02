@@ -19,6 +19,7 @@ import { whatsappLink } from "../lib/orderText";
 import { badNewUpiId, shopUpiId } from "../lib/upi";
 import CreditBookTab from "../components/seller/CreditBookTab";
 import ProfitTab from "../components/seller/ProfitTab";
+import PickupCodeBox from "../components/seller/PickupCodeBox";
 import SupplierDues from "../components/seller/SupplierDues";
 import DayCloseTab from "../components/seller/DayCloseTab";
 import PurchaseTab from "../components/seller/PurchaseTab";
@@ -569,7 +570,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
         setOrders((list) => list.map((x) => (x.id === o.id ? { ...x, ...changes } : x)));
         then?.();
       } catch (e) {
-        showAlert(t("Could not update"), e.status === 403 ? t("This order was changed on another phone. Please look at it again.") : e.message);
+        showAlert(t("Could not update"), e.status === 403 && changes.deliveryCode ? t("This code is not right. Look at the customer's phone again.") : e.status === 403 ? t("This order was changed on another phone. Please look at it again.") : e.message);
         if (e.status === 403) load();
       } finally {
         setBusy("");
@@ -636,6 +637,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
         const live = o.status !== "Delivered" && o.status !== "Cancelled";
         const pickup = o.deliveryBy === "kadai";
         const selfPickup = o.fulfilment === "pickup"; // the customer collects from the shop
+        const needsCode = selfPickup && o.hasCode; // orders placed before the pickup code have none
         const payAtShop = o.paymentMethod === PAY_AT_SHOP; // counted as cash in Day closing, unless marked as paid by UPI
         // price check: at once against the shop's price list + the Kadai Veedhi server's check (MASTER_CRUD section 6)
         const quick = live && prices ? checkShopOrder(o, prices, combos) : { ok: true, notes: [] };
@@ -745,6 +747,8 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
               </>
             ) : null}
 
+            {canEdit && needsCode && o.status === "Out for Delivery" ? <PickupCodeBox order={o} owner={!shop.team} busy={busy === o.id} onFinish={(proof) => change(o, { ...collectedChanges(o), ...proof })} /> : null}
+            {o.noCodeReason ? <Text style={styles.hint} nativeID={`no-code-why-${o.id}`}>🔓 {t("Given without the pickup code")}: {o.noCodeReason}</Text> : null}
             {o.status === "Cancelled" && o.stockBack ? <Text style={styles.hint} nativeID={`stock-is-back-${o.id}`}>📦 {t("The stock was put back.")}</Text> : null}
             <View style={styles.chips}>
               {canEdit && needsStockBack(o) ? <Btn solid busy={busy === o.id} label="📦 Put stock back" nativeID={`stock-back-${o.id}`} onPress={() => change(o, { status: "Cancelled" })} /> : null}
@@ -758,7 +762,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
               {canEdit && o.status === "Processing" ? (
                 <Btn solid busy={busy === o.id} label={selfPickup ? "📦 Ready for pickup" : pickup ? "🚚 Picked up by Kadai Veedhi" : "🛵 Sent for delivery"} onPress={() => change(o, { status: "Out for Delivery" })} />
               ) : null}
-              {canEdit && o.status === "Out for Delivery" ? <Btn solid busy={busy === o.id} label={selfPickup ? "✅ Collected by customer" : "✅ Delivered"} onPress={() => change(o, collectedChanges(o))} /> : null}
+              {canEdit && o.status === "Out for Delivery" && !needsCode ? <Btn solid busy={busy === o.id} label={selfPickup ? "✅ Collected by customer" : "✅ Delivered"} onPress={() => change(o, collectedChanges(o))} /> : null}
               {canEdit && (o.status === "Placed" || o.status === "Processing" || notCollected(o, shop.closeAt)) ? (
                 <Btn danger label="✕ Cancel" nativeID={`cancel-${o.id}`} onPress={() => change(o, { status: "Cancelled" }, "Cancel this order? Please call the customer first.")} />
               ) : null}

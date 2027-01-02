@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import DeliveryCode from "../components/store/DeliveryCode";
 import PushOptIn from "../components/store/PushOptIn";
 import UpiPayBox from "../components/store/UpiPayBox";
 import { useHydrated } from "../hooks/use-store-layout";
@@ -20,7 +21,7 @@ export default function OrderConfirmedScreen() {
   // The pre-built page has no ?id=... - use the address only after loading, so React does not
   // report a "hydration" mismatch.
   const hydrated = useHydrated();
-  const { id = "", total, slot, payment, items, name, parts, upi, payee, pickup, advance } = hydrated ? params : {};
+  const { id = "", total, slot, payment, items, name, parts, upi, payee, pickup, advance, code } = hydrated ? params : {};
   const orderNo = String(id).slice(-6).toUpperCase();
   const settings = useStoreSettings();
   const { t } = useLang();
@@ -69,6 +70,11 @@ export default function OrderConfirmedScreen() {
         </View>
 
         {upi ? <UpiPayBox upiId={String(upi)} payee={String(payee || "Kadai Veedhi")} amount={Number(advance) > 0 ? Number(advance) : Number(total)} orderNo={`#${orderNo}`} style={{ marginTop: 14 }} /> : null}
+        {code && id ? (
+          <View style={{ width: "100%", marginTop: 6 }}>
+            <DeliveryCode orderId={String(id)} pickup />
+          </View>
+        ) : null}
         <PushOptIn style={{ marginTop: 14, width: "100%" }} />
         <Text style={styles.note}>{t("You can follow your order status anytime under My Orders.")}</Text>
 

@@ -417,6 +417,7 @@ export default function CheckoutScreen() {
             ...Object.fromEntries(Object.entries(stamps[i]).map(([k, v]) => [k, { stringValue: v }])),
             ...(isPartnerShop(part.shopId)
               ? {
+                  ...(pickup ? { hasCode: { booleanValue: true } } : {}), // pickup code: the shop types it at the counter
                   shopId: { stringValue: part.shopId },
                   shopName: { stringValue: part.shopName },
                   // the shop's own cart: the shop's usual choice; Kadai Veedhi's cart: always Kadai Veedhi
@@ -462,8 +463,9 @@ export default function CheckoutScreen() {
           savedAddresses,
         ).catch(() => {});
         const orderId = createdIds[0] || "";
-        // delivery proof: the customer's private 4-digit code (the rider asks for it at the door)
-        if (!pickup && createdIds.length) await saveMyCodes(user.uid, createdIds, newDeliveryCode());
+        // the customer's private 4-digit code: the rider asks for it at the door, the shop when it is collected
+        const hasCode = !pickup || isPartnerShop(parts[0].shopId);
+        if (hasCode && createdIds.length) await saveMyCodes(user.uid, createdIds, newDeliveryCode());
         // phone notifications to the shop(s), the owner and the customer (free push sender; never blocks)
         pushOrderPlaced(createdIds);
         const itemCount = cartCount;
@@ -480,7 +482,7 @@ export default function CheckoutScreen() {
         clearCart();
         router.replace({
           pathname: "/order-confirmed",
-          params: { id: orderId, total: String(total), slot: slotText, ...(pickup ? { pickup: pickupPlace.name } : {}), ...(payTo ? { upi: payTo.upi, payee: payTo.name } : {}), ...(advance ? { advance: String(advance) } : {}), payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
+          params: { id: orderId, total: String(total), slot: slotText, ...(pickup ? { pickup: pickupPlace.name } : {}), ...(pickup && hasCode ? { code: "1" } : {}), ...(payTo ? { upi: payTo.upi, payee: payTo.name } : {}), ...(advance ? { advance: String(advance) } : {}), payment: paymentMethod, items: String(itemCount), name, ...(createdIds.length > 1 ? { parts: String(createdIds.length) } : {}) },
         });
       } else {
         showAlert(

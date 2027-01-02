@@ -83,6 +83,7 @@ export const HELP = [
     steps: [
       ["Keep the shop OPEN and turn on notifications to hear new orders.", "கடையை திறந்து வைத்து, அறிவிப்புகளை இயக்கினால் புதிய ஆர்டர் ஒலி கேட்கும்."],
       ["Check the price note, then Accept & pack. Mark Out for delivery and Delivered.", "விலைக் குறிப்பைப் பார்த்து ஏற்று பேக் செய்யவும். பிறகு டெலிவரிக்குப் புறப்பட்டது, டெலிவரி ஆனது என்று குறிக்கவும்."],
+      ["Tick & Pick: when the customer comes, type the 4-digit pickup code from their phone, then tap Collected.", "டிக் & பிக்: வாடிக்கையாளர் வரும்போது அவர் போனில் உள்ள 4 இலக்க பிக்கப் குறியீட்டை டைப் செய்து, 'வாடிக்கையாளர் எடுத்துச் சென்றார்' அழுத்தவும்."],
     ],
   },
   {

@@ -443,7 +443,7 @@ export default function AccountScreen() {
                       >
                         <Text style={styles.billText}>💬 {t("Share bill on WhatsApp")}</Text>
                       </Pressable>
-                      {order.hasCode && !["Delivered", "Cancelled"].includes(order.status) ? <DeliveryCode orderId={order.id} /> : null}
+                      {order.hasCode && !["Delivered", "Cancelled"].includes(order.status) ? <DeliveryCode orderId={order.id} pickup={order.fulfilment === "pickup"} /> : null}
                       {order.payUpi && order.status !== "Cancelled" && upiAmountOf(order) < Number(order.total) ? (
                         <Text style={styles.orderMeta} nativeID="my-advance">🌓 {t("Pay now: {a} · At the shop: {b}", { a: formatPrice(upiAmountOf(order)), b: formatPrice(Number(order.total) - upiAmountOf(order)) })}</Text>
                       ) : null}
