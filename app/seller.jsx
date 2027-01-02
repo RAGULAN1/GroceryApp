@@ -55,6 +55,7 @@ import { useShopRating } from "../lib/shopRatings";
 import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
 import { formatPrice, parsePrice } from "../lib/price";
+import CouponsPanel from "../components/admin/CouponsPanel";
 import DistributorOrder from "../components/admin/DistributorOrder";
 import SupplierPanel from "../components/admin/SupplierPanel";
 import MasterPanel, { withTa } from "../components/admin/MasterPanel";
@@ -140,8 +141,8 @@ export function SellerScreen({ viewShopId = "" }) {
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
   // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
   // 🏠 Dashboard: everyone (its cards follow the ticks)
-  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "products", "prices", "suppliers", "master", "shop", "team", "attendance", "poster", "help"].filter((k) =>
-    k === "dashboard" || k === "help" ? true : k === "team" ? !!shop && !shop.team : k === "customers" ? ["billing", "sales"].some((x) => shopCan(shop, x)) : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
+  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "products", "prices", "coupons", "suppliers", "master", "shop", "team", "attendance", "poster", "help"].filter((k) =>
+    k === "dashboard" || k === "help" ? true : k === "team" || k === "coupons" ? !!shop && !shop.team : k === "customers" ? ["billing", "sales"].some((x) => shopCan(shop, x)) : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
 
@@ -222,6 +223,7 @@ export function SellerScreen({ viewShopId = "" }) {
         {curTab === "customers" && <CustomersTab shop={shop} />}
         {curTab === "labels" && <LabelsTab shop={shop} />}
         {curTab === "prices" && <PricesTab shop={shop} />}
+        {curTab === "coupons" && <CouponsPanel shop={shop} />}
         {curTab === "attendance" && <AttendanceTab shop={shop} />}
         {curTab === "poster" && <PosterTab shop={shop} />}
         {curTab === "help" && <HelpTab allowed={allowedTabs} onOpen={setTab} />}
@@ -288,6 +290,7 @@ export function SellerScreen({ viewShopId = "" }) {
     },
     { key: "products", label: t("My products"), icon: "bag-handle-outline" },
     { key: "prices", label: t("Today's prices"), icon: "flash-outline" },
+    { key: "coupons", label: t("Coupons"), icon: "ticket-outline" },
     { key: "suppliers", label: t("Suppliers"), icon: "call-outline" },
     { key: "master", label: t("Master"), icon: "albums-outline" },
     {
@@ -305,7 +308,7 @@ export function SellerScreen({ viewShopId = "" }) {
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "shop", "team", "attendance", "poster"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "prices", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "shop", "team", "attendance", "poster"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "prices", "coupons", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
@@ -638,6 +641,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
               </Text>
             ) : null}
             {selfPickup ? <Text style={styles.pickupTag}>🛍️ {t("Tick & Pick - the customer collects from your shop. Pack it before the pickup time.")}</Text> : null}
+            {o.couponCode ? <Text style={styles.hint} nativeID={`coupon-${o.id}`}>🎟️ {t("Coupon {code}: {a} off", { code: o.couponCode, a: formatPrice(o.couponDiscount) })}</Text> : null}
             {o.advanceAmount > 0 ? (
               <Text style={styles.hint} nativeID={`advance-${o.id}`}>
                 🌓 {t("Advance {a} by UPI, {b} to collect at the shop.", { a: formatPrice(o.advanceAmount), b: formatPrice(o.total - o.advanceAmount) })}

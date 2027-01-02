@@ -149,6 +149,27 @@ service cloud.firestore {
       let mode = shop.get('gstMode', gstin == '' ? 'off' : 'regular');
       return order.get('gstMode', '') == mode && order.get('shopGstin', 'missing') == (mode == 'off' ? '' : gstin);
     }
+    // Kadai Veedhi's own orders: Kadai Veedhi's coupons. An order from a shop's own page: that shop's coupons, and the
+    // discount must follow the coupon (first order only is checked on the page). An All shops order has no coupon.
+    function couponAllowed(order) {
+      return order.get('couponCode', '') == ''
+        ? order.get('couponDiscount', 0) == 0
+        : 'shopId' in order
+          ? order.get('mode', 'shop') != 'products'
+            && exists(/databases/$(database)/documents/shops/$(order.shopId)/coupons/$(order.couponCode))
+            && shopCouponFits(order, get(/databases/$(database)/documents/shops/$(order.shopId)/coupons/$(order.couponCode)).data)
+          : exists(/databases/$(database)/documents/coupons/$(order.couponCode))
+            && get(/databases/$(database)/documents/coupons/$(order.couponCode)).data.active == true;
+    }
+    function shopCouponFits(order, c) {
+      let off = order.couponDiscount;
+      let goods = order.total - order.get('deliveryFee', 0) + off;
+      let day = c.validTill.split('-');
+      return c.active == true && off > 0 && goods >= c.minOrder
+        && off <= (c.type == 'percent' ? goods * c.value / 100 + 0.5 : c.value)
+        && (c.maxDiscount == 0 || off <= c.maxDiscount)
+        && (c.validTill == '' || request.time < timestamp.date(int(day[0]), int(day[1]), int(day[2])) + duration.value(1, 'd'));
+    }
     match /orders/{orderId} {
       allow read: if isAdmin()
                   || isStaff('orders') || isStaff('dashboard') || isStaff('report')
@@ -165,9 +186,7 @@ service cloud.firestore {
                     && payAllowed(request.resource.data)
                     && gstAllowed(request.resource.data)
                     // a coupon on an order must be a real, active coupon
-                    && (request.resource.data.get('couponCode', '') == ''
-                        || (exists(/databases/$(database)/documents/coupons/$(request.resource.data.couponCode))
-                            && get(/databases/$(database)/documents/coupons/$(request.resource.data.couponCode)).data.active == true))
+                    && couponAllowed(request.resource.data)
                     // points used on an order must be points the customer has
                     && (request.resource.data.get('pointsUsed', 0) == 0
                         || (exists(/databases/$(database)/documents/loyalty/$(request.auth.uid))
@@ -469,6 +488,28 @@ service cloud.firestore {
                             || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'openUntilMs', 'closeAt', 'updatedAt'])
                                 && shopUserCan(shopId, 'orders'))));
       allow delete: if isAdmin();
+
+      // The shop's own coupons (lib/coupons.js): buyers look up one code, or list those the shop shows on its page.
+      // Only the shop admin (never the team) and the Super Admin see them all and change them.
+      match /coupons/{code} {
+        function isShopAdmin() {
+          return signedIn() && request.auth.uid == shopId
+            && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved';
+        }
+        function couponOk(c) {
+          return code.matches('^[A-Z0-9]{3,20}$')
+            && c.keys().hasOnly(['type', 'value', 'maxDiscount', 'minOrder', 'firstOrderOnly', 'validTill', 'active', 'show', 'note'])
+            && c.type in ['amount', 'percent'] && c.value is int && c.value > 0 && (c.type == 'amount' || c.value <= 100)
+            && c.maxDiscount is int && c.maxDiscount >= 0 && c.minOrder is int && c.minOrder >= 0
+            && c.firstOrderOnly is bool && c.active is bool && c.show is bool
+            && (c.validTill == '' || c.validTill.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))
+            && c.note is string && c.note.size() <= 100;
+        }
+        allow get: if true;
+        allow list: if isOwner() || isShopAdmin() || (resource.data.show == true && resource.data.active == true);
+        allow create, update: if (isOwner() || isShopAdmin()) && couponOk(request.resource.data);
+        allow delete: if isOwner() || isShopAdmin();
+      }
 
       // Counter bills (walk-in customers) - private to the shop: only the approved shop itself reads / writes.
       // A bill is never deleted; it can only be cancelled (status "void").

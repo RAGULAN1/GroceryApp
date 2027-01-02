@@ -305,6 +305,16 @@ D1 and S1 come right after A1 because they correct wrong money and stock in the 
 - Rules: on an order, these two must match the shop if they are sent. Counter bills are not matched, so an offline bill still uploads after a GST change.
 - Test: make a bill, change the GSTIN, print again. It is the same. Old sample bills print exactly as before.
 
+**K1 Coupons for each shop** (added 2 January 2027)
+- The shop makes its own coupons and pays the discount. They work only on orders from that shop's own page, never in "All shops".
+- Files: `lib/coupons.js`, `CouponsPanel.jsx`, `app/seller.jsx`, `app/checkout.jsx`, `app/shop.jsx`, `push-worker/src/backup.js`.
+- Data: `shops/<id>/coupons/<CODE>`, the same fields as Kadai Veedhi's coupons, plus `show` (on the shop's page).
+- Rules: only the shop admin and the Super Admin change them, not the team. An order's discount must follow the coupon: active, last day, minimum, maximum. "First order only" is checked on the page, not in the rules.
+- Test: another shop, a team member and a buyer are refused. A bigger discount is refused. Orders with no coupon work as before.
+
+**K2 Combos for each shop** (after K1)
+- Made from the shop's own products and shown on its page. Stock goes down for each product inside, and the bill shows the correct GST.
+
 **D1 Safe credit book rules** (publish in three parts, so open phones do not break)
 1. Rules accept both the old and the new way.
 2. Publish the website.

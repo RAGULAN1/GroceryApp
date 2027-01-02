@@ -565,6 +565,7 @@ const LangContext = createContext({
   lang: "en",
   setLang: () => {},
   t: (s, vars) => fill(s, vars),
+  tIn: (to, s, vars) => fill(s, vars),
   pName: (p) => p?.name || "",
   pAltName: () => "",
   catName: (c) => c,
@@ -595,6 +596,8 @@ export function LanguageProvider({ children }) {
       lang,
       setLang,
       t: (s, vars) => fill(ta && TA[s] !== undefined ? TA[s] : s, vars),
+      /** A text in a chosen language ("ta" / "en"), e.g. for a message sent in both. */
+      tIn: (to, s, vars) => fill(to === "ta" && TA[s] !== undefined ? TA[s] : s, vars),
       /** Product name in the current language. */
       pName: (p) => (ta && p?.nameTa ? p.nameTa : p?.name || ""),
       /** The other language's name (shown small under the main name), or "". */

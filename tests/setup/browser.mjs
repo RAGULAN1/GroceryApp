@@ -59,7 +59,7 @@ afterEach(closeAll); // pages left open would fill the computer's memory
  * open("/checkout", { user, admin, storage: { kadai_cart: {...} }, lang: "ta" })
  * user = the customer / shop login, admin = the Super Admin login.
  */
-export async function open(path, { user, admin, storage = {}, lang = "en" } = {}) {
+export async function open(path, { user, admin, storage = {}, lang = "en", width = 1200 } = {}) {
   // each page gets its own empty storage, like a new phone
   const ws = new WebSocket(CDP);
   await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = no)));
@@ -81,7 +81,7 @@ export async function open(path, { user, admin, storage = {}, lang = "en" } = {}
     ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) }));
   });
   const { browserContextId } = await send("Target.createBrowserContext");
-  const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId, width: 1200, height: 1600 });
+  const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId, width, height: 1600 });
   sessionId = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
   const login = (u) => JSON.stringify({ ...(typeof u === "string" ? { uid: u } : u), idToken: tokenOf(typeof u === "string" ? { uid: u } : u), refreshToken: tokenOf(typeof u === "string" ? { uid: u } : u), expiresAt: Date.now() + 3600_000 });
   const store = { kv_welcome_seen: "1", kv_install_dismissed: String(Date.now()), ...(lang === "ta" ? { kadai_lang: "ta" } : {}), ...(user ? { kadai_user: login(user) } : {}), ...(admin ? { kadai_admin: login(admin) } : {}), ...Object.fromEntries(Object.entries(storage).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) };

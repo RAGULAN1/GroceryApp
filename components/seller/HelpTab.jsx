@@ -45,6 +45,15 @@ export const HELP = [
     ],
   },
   {
+    id: "coupons", icon: "🎟️", tab: "coupons",
+    en: "Coupons", ta: "கூப்பன்கள்",
+    steps: [
+      ["Open Coupons, type a code (like PONGAL10) and the discount, then Save coupon. Your shop gives the discount.", "கூப்பன்கள் திறந்து, குறியீடு (PONGAL10 போல) மற்றும் தள்ளுபடியை டைப் செய்து சேமிக்கவும். தள்ளுபடியை உங்கள் கடை தருகிறது."],
+      ["Set the minimum order and the last day if you want. Switch a coupon off any time.", "வேண்டுமானால் குறைந்தபட்ச ஆர்டர் மற்றும் கடைசி நாளை அமைக்கவும். எப்போது வேண்டுமானாலும் கூப்பனை நிறுத்தலாம்."],
+      ["Tap Share to send it on WhatsApp. It works only for orders from your own shop page.", "WhatsApp-ல் அனுப்ப பகிர் அழுத்தவும். உங்கள் கடை பக்கத்திலிருந்து வரும் ஆர்டர்களுக்கு மட்டுமே இது செல்லும்."],
+    ],
+  },
+  {
     id: "orders", icon: "📲", tab: "orders",
     en: "Online orders", ta: "ஆன்லைன் ஆர்டர்கள்",
     steps: [

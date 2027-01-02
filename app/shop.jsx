@@ -12,6 +12,7 @@ import { useMyLocation } from "../lib/location";
 import { useShopRating } from "../lib/shopRatings";
 import Stars from "../components/store/Stars";
 import { NOT_ONLINE, takesOnlineOrders } from "../lib/checkoutPay";
+import { couponText, fetchShopOffers } from "../lib/coupons";
 import { shopDeliveryLine, isShopOpen, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
 
 /** /shop?id=<shopId> - one partner shop and its products. */
@@ -35,6 +36,7 @@ function ShopScreen() {
   const loc = useMyLocation();
   const [shop, setShop] = useState(undefined); // undefined = loading, null = not found
   const [items, setItems] = useState([]);
+  const [offers, setOffers] = useState([]);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const rating = useShopRating(shop?.id);
@@ -47,6 +49,7 @@ function ShopScreen() {
       if (!alive) return;
       setShop(s);
       if (s) {
+        fetchShopOffers(s.id).then((l) => alive && setOffers(l), () => {});
         const list = await fetchListings(s.id).catch(() => []);
         if (alive) setItems(list.filter((l) => l.active !== false).map((l) => listingToProduct(l, s)));
       }
@@ -106,6 +109,16 @@ function ShopScreen() {
             ⚠️ {t("This shop does not deliver to {area}. It delivers to: {list}", { area: loc.area, list: shopAreas(shop).map((d) => d.areas.join(", ")).join("; ") })}
           </Text>
         ) : null}
+        {offers.length ? (
+          <View style={styles.offers} nativeID="shop-offers">
+            <Text style={styles.offerHead}>🎟️ {t("Coupons of this shop - type the code at checkout")}</Text>
+            {offers.map((c) => (
+              <Text key={c.code} style={styles.offer} nativeID={`offer-${c.code}`}>
+                <Text style={styles.offerCode}>{c.code}</Text>  {couponText(c, t)}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         <TextInput value={q} onChangeText={setQ} placeholder={t("Search in this shop")} placeholderTextColor="#9AA096" style={styles.search} />
         {cats.length > 1 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
@@ -161,6 +174,10 @@ const styles = StyleSheet.create({
   headLine: { color: "#E3EBDD", fontSize: 14 },
   about: { color: "#F7C98B", marginTop: 6 },
   warn: { backgroundColor: "#FFF3CD", color: "#856404", padding: 12, borderRadius: 10, fontWeight: "600" },
+  offers: { backgroundColor: "#FFF8E1", borderColor: "#F0D48A", borderWidth: 1, borderStyle: "dashed", borderRadius: 12, padding: 12, gap: 6 },
+  offerHead: { color: COLORS.text, fontWeight: "800" },
+  offer: { color: COLORS.text, lineHeight: 21 },
+  offerCode: { color: COLORS.terracotta, fontWeight: "800" },
   search: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: COLORS.white, fontSize: 15 },
   chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: COLORS.white },
   chipOn: { backgroundColor: COLORS.green, borderColor: COLORS.green },

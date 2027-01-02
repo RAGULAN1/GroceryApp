@@ -133,19 +133,20 @@ export default function CheckoutScreen() {
   const [usePts, setUsePts] = useState(false);
   const pts = settings.loyaltyOn !== false && !orderShop.partner && !orderShop.mixed ? pointsToUse(myPoints, cartTotal, settings) : { points: 0, discount: 0 };
   const ptsDiscount = usePts ? pts.discount : 0;
-  // 🎟️ coupon (Kadai Veedhi's own orders)
+  // 🎟️ coupon: Kadai Veedhi's own orders, or the shop's own coupon in that shop's cart (never in an All shops cart)
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState(null); // { coupon, discount }
   const [couponMsg, setCouponMsg] = useState("");
-  const couponOk = !orderShop.partner && !orderShop.mixed;
+  const couponOk = !orderShop.mixed;
+  const couponShop = orderShop.partner ? orderShop.shopId : "";
   const couponOff = coupon && couponOk ? Math.min(coupon.discount, cartTotal - ptsDiscount) : 0;
   const applyCoupon = async () => {
     setCouponMsg("");
     try {
-      setCoupon(await checkCoupon(couponInput, cartTotal));
+      setCoupon(await checkCoupon(couponInput, cartTotal, couponShop));
     } catch (e) {
       setCoupon(null);
-      setCouponMsg(e.message);
+      setCouponMsg(e.text ? t(e.text, e.vars) : e.message);
     }
   };
   const total = Math.max(0, cartTotal + delivery - ptsDiscount - couponOff);
@@ -354,6 +355,17 @@ export default function CheckoutScreen() {
     }
     setLoading(true);
     try {
+      // the coupon may have changed while the buyer was on this page
+      if (couponOff > 0) {
+        const now = await checkCoupon(coupon.coupon.code, cartTotal, couponShop).catch((e) => e);
+        if (now.discount !== coupon.discount) {
+          const why = now.text ? t(now.text, now.vars) : t("The coupon has changed. Please apply it again.");
+          setCoupon(null);
+          setCouponMsg(why);
+          showAlert(t("Coupon"), `${why}\n${t("Please check the new total, then place the order.")}`);
+          return;
+        }
+      }
 
       const common = {
           name: { stringValue: name },
@@ -825,7 +837,7 @@ export default function CheckoutScreen() {
           </TouchableOpacity>
         </View>
       ) : null}
-      {couponMsg ? <Text style={styles.badText}>{t(couponMsg)}</Text> : null}
+      {couponMsg ? <Text style={styles.badText} nativeID="coupon-msg">{couponMsg}</Text> : null}
       {couponOff > 0 ? (
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>🎟️ {coupon.coupon.code}</Text>
