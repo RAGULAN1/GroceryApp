@@ -21,6 +21,17 @@ export const HELP = [
     ],
   },
   {
+    id: "gst", icon: "🧾", tab: "shop",
+    en: "GST on bills", ta: "பில்களில் GST",
+    steps: [
+      ["Open Shop settings → My shop has GST. Type your GSTIN, choose Regular and turn it on. Only the shop admin can do this.", "கடை அமைப்புகள் → என் கடைக்கு GST உண்டு திறக்கவும். GSTIN டைப் செய்து, ரெகுலர் தேர்ந்தெடுத்து இயக்கவும். கடை நிர்வாகி மட்டுமே செய்ய முடியும்."],
+      ["Open My products and give each product its GST rate. No rate is not the same as 0%.", "என் பொருட்கள் திறந்து ஒவ்வொரு பொருளுக்கும் GST விகிதம் கொடுக்கவும். விகிதம் இல்லை என்பது 0% அல்ல."],
+      ["Your prices include GST, so the customer pays the same.", "உங்கள் விலையில் GST சேர்ந்துள்ளது, எனவே வாடிக்கையாளர் செலுத்தும் தொகை மாறாது."],
+      ["Every month: Reports → Expenses & profit shows the GST of your counter bills. Tap Download for CA.", "ஒவ்வொரு மாதமும்: அறிக்கைகள் → செலவு & லாபம் பக்கத்தில் கவுண்டர் பில்களின் GST தெரியும். CA-க்கு பதிவிறக்கு அழுத்தவும்."],
+      ["Composition shops: please keep GST off until Kadai Veedhi tells you it is ready.", "காம்போசிஷன் கடைகள்: தயாரானது என்று கடை வீதி சொல்லும் வரை GST-ஐ இயக்க வேண்டாம்."],
+    ],
+  },
+  {
     id: "credit", icon: "📒", tab: "credit",
     en: "Credit book", ta: "கடன் புத்தகம்",
     steps: [

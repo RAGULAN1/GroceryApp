@@ -8,6 +8,7 @@ import { formatPrice } from "../../lib/price";
 import { shopCan, shopDelivers } from "../../lib/roles";
 import { fetchListings, stockOf } from "../../lib/shops";
 import { balanceOf, balanceUnpaid, notCollected } from "../../lib/pickupBalance";
+import GstNotice from "./GstNotice";
 import UpiNotice from "./UpiNotice";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
@@ -95,6 +96,7 @@ export default function DashboardTab({ shop, orders, onOpen }) {
     <View nativeID="shop-dashboard" style={{ gap: 12 }}>
       <Text style={styles.h1}>🏠 {t("Dashboard")}</Text>
       <UpiNotice shop={shop} onOpen={shopCan(shop, "settings") ? () => onOpen("shop") : undefined} />
+      <GstNotice shop={shop} onOpen={() => onOpen("shop")} />
       {unpaid.length ? (
         <Pressable nativeID="dash-balance" onPress={() => onOpen("orders-balance")} style={[styles.card, styles.wide, styles.cardWarn]}>
           <Text style={styles.alertTitle}>⏳ {t("Balance not paid: {a}. What do you want to do?", { a: rs(unpaid.reduce((s, o) => s + balanceOf(o), 0)) })}</Text>

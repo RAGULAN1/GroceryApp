@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { COLORS } from "../../constants/store";
 import { showAlert } from "../../lib/alert";
-import { gstModeOf, validGstin } from "../../lib/gstMode";
+import { gstModeOf, gstToConfirm, validGstin } from "../../lib/gstMode";
 import { useLang } from "../../lib/i18n";
 import { fetchGstLog, saveGst } from "../../lib/shops";
 import GstSample from "./GstSample";
@@ -16,6 +16,7 @@ const when = (at) => new Date(at).toLocaleString("en-IN", { day: "2-digit", mont
 export default function GstSettings({ shop, onSaved, canEdit, by = "shop" }) {
   const { t } = useLang();
   const on = gstModeOf(shop) === "regular";
+  const confirm = canEdit && gstToConfirm(shop); // a GSTIN from before this box: checked once
   const [form, setForm] = useState(false); // typing the GSTIN, to turn on or to change the number
   const [gstin, setGstin] = useState("");
   const [type, setType] = useState("");
@@ -37,7 +38,7 @@ export default function GstSettings({ shop, onSaved, canEdit, by = "shop" }) {
       setSample(false);
       setLog(null);
       onSaved({ ...shop, ...saved });
-      const text = next.gstMode === "off" ? "GST is off. New bills have no GST." : on ? "Your new GSTIN is saved." : "GST is on. Next: open My products and give each product its GST rate.";
+      const text = confirm && next.gstMode === "regular" && next.gstin === shop.gstin ? "Your GST is confirmed." : next.gstMode === "off" ? "GST is off. New bills have no GST." : on ? "Your new GSTIN is saved." : "GST is on. Next: open My products and give each product its GST rate.";
       showAlert(t("Saved"), t(text));
     } catch (e) {
       showAlert(t("Could not save"), e.message);
@@ -85,6 +86,17 @@ export default function GstSettings({ shop, onSaved, canEdit, by = "shop" }) {
       </View>
       <Text style={styles.hint}>{t(on ? "GST is shown on your new bills. Your prices include GST, so the customer pays the same." : "Your new bills have no GST. Turn it on only if your shop has a GST number.")}</Text>
 
+      {confirm && !form ? (
+        <View style={styles.confirm} nativeID="gst-confirm">
+          <Text style={styles.label}>{t("Please confirm your GST")}</Text>
+          <Text style={styles.hint}>{t("Is this GSTIN right, and is your GST type Regular? It is written on your GST certificate. If your type is Composition, turn GST off for now.")}</Text>
+          {validGstin(shop.gstin) ? (
+            <View style={styles.row}>{button("gst-confirm-yes", "Yes, it is right", () => store({ gstMode: "regular", gstin: shop.gstin }), true)}</View>
+          ) : (
+            <Text nativeID="gst-confirm-bad" style={styles.warn}>{t("This GSTIN is not correct. It has 15 letters and numbers, like 33ABCDE1234F1Z5.")}</Text>
+          )}
+        </View>
+      ) : null}
       {canEdit && !form ? (
         <View style={styles.row}>
           {on ? button("gst-change", "Change GSTIN", start) : button("gst-on", "Turn on GST", start, true)}
@@ -127,7 +139,7 @@ export default function GstSettings({ shop, onSaved, canEdit, by = "shop" }) {
           {log.length ? null : <Text style={styles.hint}>{t("No changes yet.")}</Text>}
           {log.map((x) => (
             <Text key={x.id} style={styles.hint}>
-              {when(x.at)} · {state(x.oldMode, x.oldGstin)} → {state(x.newMode, x.newGstin)} · {t(x.by === "shop" ? "Shop admin" : "Kadai Veedhi")}
+              {when(x.at)} · {x.oldMode === x.newMode && x.oldGstin === x.newGstin ? `${t("Confirmed")}: ` : `${state(x.oldMode, x.oldGstin)} → `}{state(x.newMode, x.newGstin)} · {t(x.by === "shop" ? "Shop admin" : "Kadai Veedhi")}
             </Text>
           ))}
         </View>
@@ -142,6 +154,7 @@ const styles = StyleSheet.create({
   state: { backgroundColor: "#F0F0EC", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
   stateOn: { backgroundColor: "#D4EDDA" },
   stateText: { fontWeight: "800", color: "#555", fontSize: 15 },
+  confirm: { backgroundColor: "#FFF8E1", borderColor: "#FFE08A", borderWidth: 1, borderRadius: 10, padding: 10, gap: 6 },
   hint: { color: "#666", fontSize: 13, lineHeight: 19 },
   label: { fontWeight: "700", color: COLORS.text, fontSize: 13 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },

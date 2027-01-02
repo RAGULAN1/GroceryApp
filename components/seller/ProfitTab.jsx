@@ -4,8 +4,8 @@ import DateField from "../DateField";
 import { COLORS } from "../../constants/store";
 import { showAlert } from "../../lib/alert";
 import { fetchBills } from "../../lib/bills";
-import { gstSummary } from "../../lib/billPrint";
 import { gstinOn } from "../../lib/gstMode";
+import { gstMonth, gstOfBill } from "../../lib/gstReport";
 import { exportCsv } from "../../lib/exportReport";
 import { whatsappLink } from "../../lib/orderText";
 import { linesOf } from "../../lib/comboLines";
@@ -130,18 +130,8 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
   const supPaid = sum(inMonth.filter((d) => d.type === "payment"), "amount");
   const supReturned = sum(inMonth.filter((d) => d.type === "return"), "amount");
 
-  // GST on counter bills (only bills made with a GSTIN; items with a GST rate) - for filing, check with your CA
-  const gstOf = (b) => gstSummary({ shop: { gstin: gstinOn(b, shop) }, items: b.items, discount: b.discount });
-  const gstRows = {};
-  data.bills.forEach((b) =>
-    gstOf(b).forEach((g) => {
-      const r = (gstRows[g.rate] ||= { rate: g.rate, taxable: 0, cgst: 0, sgst: 0 });
-      r.taxable += g.taxable;
-      r.cgst += g.cgst;
-      r.sgst += g.sgst;
-    }),
-  );
-  const gst = Object.values(gstRows).sort((a, b) => a.rate - b.rate);
+  // GST on counter bills, from each bill's own GST details (lib/gstReport.js) - for filing, check with your CA
+  const gst = gstMonth(data.bills, shop);
 
   // the month's report as a WhatsApp message to the shop owner (Tamil + English labels)
   const report = [
@@ -154,7 +144,7 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
     `${profit >= 0 ? `✅ ${t("Profit")}` : `⚠️ ${t("Loss")}`}: ${rs(Math.abs(profit))}`,
     ...(canCredit ? [`📒 ${t("Credit given this month")}: ${rs(given)} · ${t("Paid back this month")}: ${rs(paid)} · ${t("Balance to collect (all customers)")}: ${rs(balance)}`] : []),
     ...(canDues && dues.length ? [`🏭 ${t("You owe suppliers")}: ${rs(owedNow)}`] : []),
-    ...(gst.length ? [`GST: ${rs(gst.reduce((a, g) => a + g.cgst + g.sgst, 0))}`] : []),
+    ...(gst.gst > 0 ? [`GST: ${rs(gst.gst)}`] : []),
     "",
     "Kadai Veedhi · kadaiveedhistore.com",
   ].join("\n");
@@ -170,10 +160,15 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
       ...byKind.map(([k, v]) => ["Summary", label, expenseLabel(k).replace(/^\S+\s/, ""), "", "", r2(-v), "", ""]),
       ["Summary", label, "Damaged / expired stock", "", "", r2(-lost), "", ""],
       ["Summary", label, profit >= 0 ? "Profit" : "Loss", "", "", r2(profit), "", ""],
+      ...gst.groups.flatMap((g) => [
+        ...g.rows.map((x) => ["GST summary", label, `GST ${x.rate}%`, `CGST ${r2(x.cgst)} + SGST ${r2(x.sgst)}`, "", "", r2(x.taxable), r2(x.cgst + x.sgst), g.gstin]),
+        ...(g.zero > 0 ? [["GST summary", label, "GST 0%", "", "", "", r2(g.zero), "0.00", g.gstin]] : []),
+        ...(g.noRate > 0 ? [["GST summary", label, "No GST rate", "Please check", "", "", r2(g.noRate), "", g.gstin]] : []),
+      ]),
     ];
     [...data.bills].reverse().forEach((b) => {
-      const g = gstOf(b);
-      rows.push(["Counter bill", day(b.createdAt), b.id, [b.customerName, b.customerPhone, b.customerGstin].filter(Boolean).join(" "), b.payment, r2(b.total), g.length ? r2(g.reduce((a, x) => a + x.taxable, 0)) : "", g.length ? r2(g.reduce((a, x) => a + x.cgst + x.sgst, 0)) : ""]);
+      const g = gstOfBill(b, shop);
+      rows.push(["Counter bill", day(b.createdAt), b.id, [b.customerName, b.customerPhone, b.customerGstin].filter(Boolean).join(" "), b.payment, r2(b.total), g.length ? r2(g.reduce((a, x) => a + x.taxable, 0)) : "", g.length ? r2(g.reduce((a, x) => a + x.cgst + x.sgst, 0)) : "", gstinOn(b, shop)]);
     });
     online.forEach((o) => rows.push(["Online order", day(o.createdAt), o.id, o.name || "", o.paymentMethod || "", r2(o.total), "", ""]));
     [...data.ins].reverse().forEach((x) => rows.push(["Stock bought", day(x.createdAt), x.name, `${x.qty} × ${r2(x.buyRate)}`, x.unit || "", r2(-x.total), "", ""]));
@@ -182,7 +177,7 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
     [...(data.credit || [])].reverse().forEach((e) => rows.push(["Credit book", day(e.at), e.phone, e.type === "credit" ? "Credit given" : e.type === "void" ? "Credit bill cancelled" : "Paid back", e.mode || "", r2(e.type === "credit" ? e.amount : -e.amount), "", ""]));
     [...inMonth].reverse().forEach((d) => rows.push(["Supplier due", day(d.day), d.supplierName, d.type === "bill" ? `Bill on credit ${d.billNo || ""}`.trim() : d.type === "return" ? "Returned goods" : "Paid", d.mode || "", r2(d.type === "bill" ? d.amount : -d.amount), "", ""]));
     try {
-      await exportCsv(`${shop.shopName} ${label} books`, ["Section", "Date", "Bill / name", "Detail", "Mode", "Amount (Rs)", "Taxable (Rs)", "GST (Rs)"], rows);
+      await exportCsv(`${shop.shopName} ${label} books`, ["Section", "Date", "Bill / name", "Detail", "Mode", "Amount (Rs)", "Taxable (Rs)", "GST (Rs)", "Shop GSTIN"], rows);
     } catch (e) {
       showAlert(t("Could not save"), e.message);
     }
@@ -234,18 +229,24 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
         </View>
       ) : null}
 
-      {gst.length ? (
-        <View style={styles.card} nativeID="profit-gst">
+      {gst.groups.map((g) => (
+        <View key={g.gstin} style={styles.card} nativeID={`profit-gst-${g.gstin}`}>
           <Text style={styles.h3}>🧾 {t("GST on counter bills")}</Text>
-          {gst.map((g) => (
-            <View key={g.rate} style={styles.line}>
-              <Text style={styles.lineText}>GST {g.rate}% · {t("Taxable")} {rs(g.taxable)}</Text>
-              <Text style={styles.lineText}>CGST {rs(g.cgst)} · SGST {rs(g.sgst)}</Text>
+          <Text style={styles.muted}>GSTIN {g.gstin} · {t("{n} bills", { n: g.bills })}</Text>
+          {g.rows.map((x) => (
+            <View key={x.rate} style={styles.line}>
+              <Text style={styles.lineText}>GST {x.rate}% · {t("Taxable")} {rs(x.taxable)}</Text>
+              <Text style={styles.lineText}>CGST {rs(x.cgst)} · SGST {rs(x.sgst)}</Text>
             </View>
           ))}
-          <Line id="g-total" l={t("Total GST")} v={gst.reduce((a, g) => a + g.cgst + g.sgst, 0)} bold />
-          <Text style={styles.muted}>{t("Only items with a GST rate in My products. Online orders are not included. Please check with your CA before filing.")}</Text>
+          <Line id="g-total" l={t("Total GST")} v={g.gst} bold />
+          {g.zero > 0 ? <Line id="g-zero" l={t("Sales of 0% items")} v={g.zero} /> : null}
+          {g.noRate > 0 ? <Line id="g-norate" l={`⚠️ ${t("Sales of items with no GST rate")}`} v={g.noRate} color={COLORS.danger} /> : null}
+          <Text style={styles.muted}>{t("Online orders are not included. Please check with your CA before filing.")}</Text>
         </View>
+      ))}
+      {gst.groups.length && gst.off.bills ? (
+        <Text style={styles.muted} nativeID="g-off">{t("{n} bills ({a}) were made while GST was off. They are not in the GST numbers.", { n: gst.off.bills, a: rs(gst.off.total) })}</Text>
       ) : null}
 
       {canCredit ? (
