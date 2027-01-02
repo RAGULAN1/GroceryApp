@@ -26,6 +26,7 @@ import { newDeliveryCode, saveMyCodes } from "../lib/deliveryProof";
 import { pushOrderPlaced } from "../lib/push";
 import { gstStamp } from "../lib/gstMode";
 import { fetchShop, isPartnerShop } from "../lib/shops";
+import { inAllShops } from "../lib/shopTypes";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
 import { PAY_AT_SHOP, UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, fetchStoreSettings, pincodesOf } from "../lib/storeSettings";
@@ -398,7 +399,12 @@ export default function CheckoutScreen() {
       const parts = orderShop.mixed ? partsOf(cartItems) : [{ shopId: orderShop.shopId, shopName: orderShop.shopName, items: cartItems }];
       const groupId = parts.length > 1 ? `G${Date.now().toString(36).toUpperCase()}` : "";
       // each shop's GST details now, kept on the order for its bill (read fresh: firestore.rules compares them with the shop)
-      const stamps = await Promise.all(parts.map((p) => (isPartnerShop(p.shopId) ? fetchShop(p.shopId) : fetchStoreSettings()).then(gstStamp, () => ({}))));
+      const sellers = await Promise.all(parts.map((p) => (isPartnerShop(p.shopId) ? fetchShop(p.shopId) : fetchStoreSettings()).catch(() => null)));
+      const stamps = sellers.map((s) => (s ? gstStamp(s) : {}));
+      // an All shops cart is groceries only. Checked before anything is saved, so an order is never placed in part.
+      const notHere = orderShop.partner ? -1 : parts.findIndex((p, i) => isPartnerShop(p.shopId) && sellers[i] && !inAllShops(sellers[i]));
+      if (notHere >= 0)
+        return showAlert(t("Please change your cart"), t("{shop} is not in \"Kadai Veedhi - All shops\" now. Remove its items from this cart, then buy them on the shop's own page.", { shop: parts[notHere].shopName || sellers[notHere].shopName }));
       const orderBodies = parts.map((part, i) => {
         const subtotal = part.items.reduce((sum, it) => sum + parsePrice(it.price) * it.qty, 0);
         const fee = i === 0 ? delivery : 0;

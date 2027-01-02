@@ -8,6 +8,7 @@ import { COLORS } from "../constants/store";
 import { useHydrated } from "../hooks/use-store-layout";
 import { SellerScreen } from "./seller";
 import { useLang } from "../lib/i18n";
+import { DEFAULT_TYPE, shopTypeInfo, useShopTypes } from "../lib/shopTypes";
 import { useMyLocation } from "../lib/location";
 import { useShopRating } from "../lib/shopRatings";
 import Stars from "../components/store/Stars";
@@ -34,7 +35,7 @@ export default function ShopRoute() {
 function ShopScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
-  const { t, catName } = useLang();
+  const { t, catName, lang } = useLang();
   const loc = useMyLocation();
   const [shop, setShop] = useState(undefined); // undefined = loading, null = not found
   const [items, setItems] = useState([]);
@@ -44,6 +45,8 @@ function ShopScreen() {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const rating = useShopRating(shop?.id);
+  const typed = !!shop && (shop.shopType || DEFAULT_TYPE) !== DEFAULT_TYPE; // a grocery shop's page stays as it was
+  const type = shopTypeInfo(shop, useShopTypes(typed));
 
   useEffect(() => {
     if (!id) return;
@@ -93,6 +96,7 @@ function ShopScreen() {
       <>
         <View style={styles.head}>
           <Text style={styles.title}>{shop.shopName}</Text>
+          {typed ? <Text nativeID="shop-type" style={styles.headLine}>{type.emoji} {(lang === "ta" && type.nameTa) || type.name}</Text> : null}
           <Text style={styles.headLine}>📍 {[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
           <Text style={styles.headLine}>
             {shop.deliveryTime ? `⏱ ${shop.deliveryTime}  ·  ` : ""}

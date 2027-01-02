@@ -190,6 +190,10 @@ service cloud.firestore {
         && (c.maxDiscount == 0 || off <= c.maxDiscount)
         && (c.validTill == '' || request.time < timestamp.date(int(day[0]), int(day[1]), int(day[2])) + duration.value(1, 'd'));
     }
+    // "Kadai Veedhi - All shops" is groceries only: food or wires never mix with them (lib/shopTypes.js inAllShops)
+    function typeInAllShops(shopId) {
+      return get(/databases/$(database)/documents/shops/$(shopId)).data.get('shopType', 'st-grocery').matches('^st-grocery(-[a-z0-9]+)?$');
+    }
     match /orders/{orderId} {
       allow read: if isAdmin()
                   || isStaff('orders') || isStaff('dashboard') || isStaff('report')
@@ -220,6 +224,7 @@ service cloud.firestore {
                     && (!('shopId' in request.resource.data)
                         || (exists(/databases/$(database)/documents/shops/$(request.resource.data.shopId))
                             && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.status == 'approved'
+                            && (request.resource.data.get('mode', 'shop') != 'products' || typeInAllShops(request.resource.data.shopId))
                             // Billing Pack shop: Tick & Pick only (the buyer collects; never in the All shops list)
                             && (shopDelivers(request.resource.data.shopId)
                                 || (request.resource.data.get('fulfilment', 'delivery') == 'pickup'
