@@ -6,7 +6,7 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 
 ### Next
 
-- [ ] B3, separate lists for each shop type, so "Biryani" does not show in grocery shops. Starts when the owner says "start B3"
+- [ ] B4, the buyer chooses the shop type
 
 ### With a date
 
@@ -35,7 +35,6 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 ### Later steps
 
 - [ ] A4, Composition bills: waits for the GST answers
-- [ ] B4, the buyer chooses the shop type
 - [ ] C1, pickup code, and C3, correct words for Tick & Pick orders
 - [ ] D2 to D6, credit book: the shop owner's screen, link the buyer's login, the buyer sees their own book, pay with it at checkout
 - [ ] E1 to E7, hotel
@@ -60,6 +59,7 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] A5 published 2 Jan 2027: GST reports by each bill's own GSTIN, GST summary in the CA file, "Please confirm your GST" once for older GSTIN shops
 - [x] B1 published 2 Jan 2027: shop type list (Admin > Master > Shop types), owner only
 - [x] B2 published 2 Jan 2027: the type on each shop (sign-up, Add shop, Edit shop), only the Super Admin changes it later
+- [x] B3 published 2 Jan 2027: categories and brands for each shop type; a shop sees and changes only its own type's lists
 
 ## 1. You do in Admin (free, needed soon)
 
