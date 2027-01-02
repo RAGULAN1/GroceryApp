@@ -266,6 +266,7 @@ The saved status words stay the same (`Placed`, `Processing`, `Out for Delivery`
 If a limit gets close, ask the owner before changing how often or how long backups are kept. Do not move to a paid plan.
 
 **Putting a backup back (test only)**
+- Built 2 January 2027 in `tests/restore.mjs`, `tests/setup/restore.mjs` and `tests/restore/`. Test 14 (one real file) needs the owner.
 - `npm run test:restore` makes sample data, backs it up, empties the emulator, puts the backup back and compares every record.
 - `npm run test:restore -- <file>` does the same with one day's file downloaded from Admin. It prints only collection names and counts, never customer details.
 - The tool accepts only `127.0.0.1` and uses a test project name. **It has no way to write to the live database.** Putting data back into the live app is separate work, with the owner's OK.

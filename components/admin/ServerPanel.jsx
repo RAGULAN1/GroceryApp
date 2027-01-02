@@ -24,9 +24,9 @@ export default function ServerPanel() {
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
 
-  const load = useCallback(() => {
+  const load = useCallback((made) => {
     setError("");
-    backupStatus()
+    backupStatus(made)
       .then((r) => {
         setServer(r);
         setBackups(r.backups);
@@ -54,7 +54,7 @@ export default function ServerPanel() {
         const m = await backupNow((s) => setProgress(s.total ? `Saved ${s.total - s.left} of ${s.total} parts…` : "Working…"));
         const good = isGoodBackup(m);
         setResult({ job, ok: good, text: good ? `Complete: ${num(Object.values(m.counts).reduce((a, n) => a + n, 0))} records saved.` : `${m.stopped ? "Stopped at the read limit. " : ""}Not complete. Missing: ${missingText(m.missing)}.` });
-        load();
+        load(m);
         return;
       }
       const r = await runServerJob(job);
@@ -101,7 +101,7 @@ export default function ServerPanel() {
       ) : null}
       {server && !server.phones ? (
         <View nativeID="backup-nophone" style={[styles.card, styles.warn]}>
-          <Text style={styles.about}>🔕 No phone has Admin notifications turned on, so nobody is told when a backup fails. Turn them on in the Dashboard on your phone.</Text>
+          <Text style={styles.about}>🔕 No phone has Admin notifications turned on, so nobody is told when a backup fails. On your phone, open Catalogue → Combos & coupons and tap 🔔 Turn on.</Text>
         </View>
       ) : null}
       {JOBS.map(([key, emoji, label, about]) => (

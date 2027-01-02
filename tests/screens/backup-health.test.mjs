@@ -39,7 +39,7 @@ test("not complete: red bar on the first page with what is missing; it opens the
   await p.tap("backup-bar");
   await p.until("!!document.getElementById('backup-status')");
   assert.match(await inner(p, "backup-status"), /read limit/);
-  assert.ok(await p.has("backup-nophone"));
+  assert.match(await inner(p, "backup-nophone"), /Combos & coupons/);
   assert.ok(await p.has("limit-warn-reads"));
   assert.ok(await p.has("limit-warn-storage"));
 });
@@ -61,4 +61,16 @@ test("Back up now: asks first, shows the progress, several runs, then complete",
   assert.match(await inner(p, "job-result-backup"), /Complete/);
   const asked = (await p.run("window.kvAsked")).filter(([path]) => path === "/backup-step").map(([, b]) => b.state?.left ?? null);
   assert.deepEqual(asked, [null, 20, 5]);
+});
+
+test("just after Back up now, when the server's list is still old: today's backup is shown", async () => {
+  const made = mark(0, { set: "new1" });
+  const p = await admin({ "/backup-list": [list([mark(30)])], "/backup-step": [{ finished: true, mark: made }] });
+  await openPage(p);
+  await p.until("!!document.getElementById('backup-status')");
+  await p.tap("job-backup");
+  await p.until("/Complete/.test(document.getElementById('backup-status').innerText)");
+  assert.ok((await inner(p, "backup-status")).includes(made.day.split("-").reverse().join("-")));
+  await p.tap("menu-dashboard");
+  assert.equal(await p.has("backup-bar"), false);
 });
