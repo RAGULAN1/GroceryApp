@@ -111,7 +111,9 @@ export function planImport(rows, list, cats, { defaultCat = "", canAdd = true, c
       if (gst) next.gstRate = gst;
       if (v.hsn) next.hsn = v.hsn;
       const same = ["price", "mrp", "stockQty", "barcode", "nameTa", "gstRate", "hsn"].every((f) => String(next[f] ?? "") === String(old[f] ?? ""));
-      return { line, status: same ? "same" : "update", item: next, old };
+      // a stock number in the file is always saved; without one the count is left alone
+      const before = v.stockQty !== undefined && v.stockQty !== "" ? { ...old, stockQty: "" } : old;
+      return { line, status: same ? "same" : "update", item: next, old, before };
     }
     if (!canAdd) return { line, status: "error", msg: "New product (adding needs the Add tick)", item: v };
     const category = catOf(v.category);
@@ -162,7 +164,7 @@ export default function ImportProducts({ shop, list, canAdd, canEdit, onDone }) 
     try {
       for (const r of todo) {
         const item = r.status === "new" ? { ...r.item, id: `own_${Date.now()}_${done}`, code: nextCode(all, r.item.category), createdAt: new Date().toISOString() } : r.item;
-        const saved = await saveListing(shop.id, item);
+        const saved = await saveListing(shop.id, item, r.before);
         const i = all.findIndex((x) => x.id === saved.id);
         if (i >= 0) all[i] = saved;
         else all.push(saved);
@@ -172,7 +174,7 @@ export default function ImportProducts({ shop, list, canAdd, canEdit, onDone }) 
       showAlert(t("Saved"), t("{n} products saved.", { n: done }));
       setText("");
     } catch (e) {
-      showAlert(t("Could not save"), `${done} / ${todo.length} · ${e.message}`);
+      showAlert(t("Could not save"), `${done} / ${todo.length} · ${t(e.message)}`);
     } finally {
       setBusy(false);
       setProgress("");

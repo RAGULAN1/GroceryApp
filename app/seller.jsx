@@ -795,16 +795,18 @@ function ProductsTab({ shop, can = () => true }) {
   }, [load]);
 
   const save = async (item) => {
+    // only what was changed is sent (lib/shops.js saveListing), never an old stock count
+    const old = list.find((x) => x.id === (item.id || item.productId));
+    if (old && !item.id) return old; // tapped twice in "Add from our list"
     setBusy(item.id || item.productId || "new");
     try {
       // a new product gets the next code of its category (#MA01, #MA02 ...)
-      const old = list.find((x) => x.id === (item.id || item.productId));
       const code = item.code || old?.code || nextCode(list, item.category);
-      const saved = await saveListing(shop.id, { ...item, code, createdAt: item.createdAt || old?.createdAt || new Date().toISOString() });
+      const saved = await saveListing(shop.id, { ...item, code, createdAt: item.createdAt || old?.createdAt || new Date().toISOString() }, old);
       setList((l) => [...l.filter((x) => x.id !== saved.id), saved].sort((a, b) => String(a.name).localeCompare(String(b.name))));
       return saved;
     } catch (e) {
-      showAlert(t("Could not save"), e.message);
+      showAlert(t("Could not save"), t(e.message));
       return null;
     } finally {
       setBusy("");
@@ -923,7 +925,11 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
   const gstRates = useGstRates();
   const oldGst = item.gstRate && !gstRates.includes(cleanRate(item.gstRate)) ? String(item.gstRate) : "";
   const gstChips = ["", ...gstRates, ...(oldGst ? [oldGst] : [])];
-  // changed outside this row (the "no GST rate" box, a bill): show the new values, or Save would bring back the old ones
+  // changed outside this row (the "no GST rate" box, a bill, another phone): show the new values, or Save would bring back the old ones
+  useEffect(() => setPrice(String(item.price || "")), [item.price]);
+  useEffect(() => setMrp(String(item.mrp || "")), [item.mrp]);
+  useEffect(() => setBarcode(String(item.barcode || "")), [item.barcode]);
+  useEffect(() => setExpiry(item.expiry ? item.expiry.split("-").reverse().join("-") : ""), [item.expiry]);
   useEffect(() => {
     setGstRate(String(item.gstRate || ""));
     setHsn(String(item.hsn || ""));

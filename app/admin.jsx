@@ -521,8 +521,9 @@ export default function AdminScreen() {
         unit: { stringValue: editForm.unit },
         category: { stringValue: editForm.category },
         emoji: { stringValue: editForm.emoji || "🛒" },
-        stock: { integerValue: toStock(editForm.stock) },
       };
+      // the stock only when it was changed here (or for a first record), so an order accepted meanwhile still counts
+      if (!editingProduct.path || editForm.stock !== String(editingProduct.stock ?? 100)) fields.stock = { integerValue: toStock(editForm.stock) };
       // Built-in product: one fixed record per product (base_<id>), created on first save, updated after.
       let docPath;
       if (editingProduct.path) {

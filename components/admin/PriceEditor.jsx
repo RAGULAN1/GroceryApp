@@ -86,9 +86,10 @@ export default function PriceEditor({ products, onSaved, readOnly = false }) {
           unit: { stringValue: String(e.unit ?? p.unit ?? "") },
           price: { stringValue: price },
           mrp: { stringValue: Number(mrp) > Number(price) ? mrp : "" },
-          stock: { integerValue: String(Math.max(0, parseInt(e.stock ?? p.stock ?? 100, 10) || 0)) },
           hidden: { booleanValue: !!(e.hidden ?? p.hidden) },
         };
+        // the stock only when it was changed here (or for a first record), so an order accepted meanwhile still counts
+        if (e.stock !== undefined || !p.adminPath) fields.stock = { integerValue: String(Math.max(0, parseInt(e.stock ?? p.stock ?? 100, 10) || 0)) };
         // Pack sizes: "" = automatic, "[]" = no sizes, otherwise the admin's own list.
         if (e.variants !== undefined) {
           fields.variants = {

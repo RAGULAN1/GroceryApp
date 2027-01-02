@@ -6,7 +6,7 @@ import { useGstRates } from "../../lib/gst";
 import { hasRate } from "../../lib/gstMode";
 import { gstSuggestion } from "../../lib/gstSuggest";
 import { useLang } from "../../lib/i18n";
-import { saveListingGst } from "../../lib/shops";
+import { saveListing } from "../../lib/shops";
 
 const SHOW = 30;
 
@@ -23,14 +23,14 @@ export default function GstRatesBox({ shop, list, onSaved }) {
   // the suggested HSN is used only with the suggested rate
   const withRate = (x, rate) => {
     const g = gstSuggestion(x.category);
-    return { gstRate: rate, hsn: x.hsn || (g?.rate === rate ? g.hsn : "") };
+    return { ...x, gstRate: rate, hsn: x.hsn || (g?.rate === rate ? g.hsn : "") };
   };
   const pick = async (x, rate) => {
     setBusy(x.id);
     try {
-      onSaved(await saveListingGst(shop.id, x.id, withRate(x, rate)));
+      onSaved(await saveListing(shop.id, withRate(x, rate), x));
     } catch (e) {
-      showAlert(t("Could not save"), e.message);
+      showAlert(t("Could not save"), t(e.message));
     } finally {
       setBusy("");
     }
@@ -40,12 +40,12 @@ export default function GstRatesBox({ shop, list, onSaved }) {
     let done = 0;
     try {
       for (const x of known) {
-        onSaved(await saveListingGst(shop.id, x.id, withRate(x, gstSuggestion(x.category).rate)));
+        onSaved(await saveListing(shop.id, withRate(x, gstSuggestion(x.category).rate), x));
         done++;
       }
       showAlert(t("Saved"), t("{n} products got a GST rate.", { n: done }));
     } catch (e) {
-      showAlert(t("Could not save"), `${done} / ${known.length} · ${e.message}`);
+      showAlert(t("Could not save"), `${done} / ${known.length} · ${t(e.message)}`);
     } finally {
       setBusy("");
     }

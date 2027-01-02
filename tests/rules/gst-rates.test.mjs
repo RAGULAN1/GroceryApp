@@ -6,7 +6,7 @@ import { saveBill } from "../../lib/bills.js";
 import { hasRate } from "../../lib/gstMode.js";
 import { sampleBill } from "../../lib/gstSample.js";
 import { checkOrderGst } from "../../lib/orderCheck.js";
-import { saveListingGst } from "../../lib/shops.js";
+import { saveListing } from "../../lib/shops.js";
 import { as, peek } from "../setup/emulator.mjs";
 import { makeShop, makeTeam } from "../setup/shops.mjs";
 
@@ -41,15 +41,17 @@ test("one bill with 5%, 0% and no-rate items: same total, and CGST + SGST is rig
 });
 
 test("giving a rate changes only the GST of the product, never the stock a bill just changed", async () => {
+  const screen = { id: "rice", ...(await peek("shops/s1/products/rice")) }; // as My products showed it before the bill
+  const rate = (who, old, more) => as(who, () => saveListing("s1", { ...old, ...more }, old));
   await as("s1", () => saveBill("s1", { lines: [{ name: "Ponni Rice", unit: "per kg", price: "60", qty: 3, listingId: "rice", tracked: true }], payment: "cash" }));
   const before = await peek("shops/s1/products/rice");
   assert.equal(before.stockQty, 7);
-  const back = await as("s1", () => saveListingGst("s1", "rice", { gstRate: "0", hsn: "1006" }));
+  const back = await rate("s1", screen, { gstRate: "0", hsn: "1006" });
   const { updatedAt, ...now } = await peek("shops/s1/products/rice");
   assert.deepEqual(now, { ...before, gstRate: "0" });
   assert.equal(back.gstRate, "0");
-  await assert.rejects(as("biller", () => saveListingGst("s1", "rice", { gstRate: "18", hsn: "" })), "a billing person may not");
-  await assert.rejects(as("s1", () => saveListingGst("s1", "gone", { gstRate: "5", hsn: "" })), "a removed product does not come back");
+  await assert.rejects(rate("biller", screen, { gstRate: "18" }), "a billing person may not");
+  await assert.rejects(rate("s1", { ...screen, id: "gone" }, { gstRate: "5" }), "a removed product does not come back");
   assert.equal(await peek("shops/s1/products/gone"), null);
 });
 
