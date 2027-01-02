@@ -123,15 +123,22 @@ service cloud.firestore {
     }
     // Tick & Pick "half now": how the rest of the money was paid (lib/pickupBalance.js).
     // due (goods taken) -> asked (to pay online, to the shop's own UPI ID) -> cash / upi (paid, final).
-    function balanceAllowed(old, order) {
-      return !order.diff(old).affectedKeys().hasAny(['balanceStatus', 'balanceAt', 'balanceUpi'])
+    // Or credit: the rest is in the customer's credit book (shop owner only, saved together with its entry).
+    function balanceAllowed(old, order, orderId) {
+      return (!order.diff(old).affectedKeys().hasAny(['balanceStatus', 'balanceAt', 'balanceUpi'])
+          && (old.get('balanceStatus', '') != 'credit' || !order.diff(old).affectedKeys().hasAny(['paymentStatus', 'paidAt', 'status'])))
         || (old.get('fulfilment', '') == 'pickup' && old.get('advanceAmount', 0) > 0
-            && !(old.get('balanceStatus', '') in ['cash', 'upi'])
+            && !(old.get('balanceStatus', '') in ['cash', 'upi', 'credit'])
             && ((order.balanceStatus == 'due' && old.get('balanceStatus', '') == '' && order.status == 'Delivered'
                   && order.get('balanceUpi', '') == old.get('balanceUpi', ''))
                 || (order.balanceStatus == 'asked' && order.status == 'Delivered' && order.paymentStatus == 'advance'
                     && order.balanceUpi != ''
                     && order.balanceUpi == get(/databases/$(database)/documents/shops/$(old.shopId)).data.get('upiId', ''))
+                || (order.balanceStatus == 'credit' && order.status == 'Delivered' && order.paymentStatus == 'advance'
+                    && old.get('balanceStatus', '') in ['due', 'asked'] && order.diff(old).affectedKeys().hasOnly(['balanceStatus', 'balanceAt', 'sellerUpdatedAt'])
+                    && (request.auth.uid == old.shopId || isOwner())
+                    && !exists(/databases/$(database)/documents/shops/$(old.shopId)/creditEntries/$('o_' + orderId))
+                    && existsAfter(/databases/$(database)/documents/shops/$(old.shopId)/creditEntries/$('o_' + orderId)))
                 || (order.balanceStatus in ['cash', 'upi'] && order.paymentStatus == 'paid' && order.status != 'Cancelled'
                     && order.get('balanceUpi', '') == old.get('balanceUpi', ''))));
     }
@@ -221,7 +228,7 @@ service cloud.firestore {
                         && (resource.data.get('shopId', '') == request.auth.uid || isTeamOf(resource.data.get('shopId', '')))
                         && shopUserAct(resource.data.shopId, 'orders', 'edit')
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveryBy', 'sellerNote', 'sellerUpdatedAt', 'paymentStatus', 'paidAt', 'balanceStatus', 'balanceAt', 'balanceUpi'])
-                        && balanceAllowed(resource.data, request.resource.data)
+                        && balanceAllowed(resource.data, request.resource.data, orderId)
                         && request.resource.data.status in ['Placed', 'Processing', 'Out for Delivery', 'Delivered', 'Cancelled']
                         && request.resource.data.get('deliveryBy', 'self') in ['self', 'kadai']
                         // orders placed through Kadai Veedhi's all-products list are always delivered by Kadai Veedhi
@@ -655,13 +662,59 @@ service cloud.firestore {
       function creditWriter() {
         return isOwner() || (isApprovedOwner() && (shopUserAct(shopId, 'billing', 'add') || shopUserAct(shopId, 'billing', 'edit')));
       }
+      // Step D1: a change of the balance and its entry are saved together (lib/shopBooks.js creditWrites).
+      // The book names the entry (lastEntryId) and changes by exactly its amount. Entry IDs: b_<bill>, v_<bill>, o_<order>, m_<random>.
+      // A billing person: only a credit bill (b_), on an open book, within the limit. The rest: the shop owner / Super Admin.
+      // The older way (no lastEntryId, entry IDs without "_") is still accepted for open pages; it goes in the last part of D1.
+      function creditAdmin() {
+        return isOwner() || (isApprovedOwner() && request.auth.uid == shopId && creditWriter());
+      }
+      function shopDoc(coll, id) {
+        return /databases/$(database)/documents/shops/$(shopId)/$(coll)/$(id);
+      }
+      function billFits(b, e, status) {
+        return b.payment == 'credit' && b.status == status && b.total == e.amount && b.customerPhone == e.phone;
+      }
+      function restFits(o, e) {
+        return o.shopId == shopId && o.fulfilment == 'pickup' && o.status == 'Delivered' && o.balanceStatus == 'credit'
+          && o.advanceAmount > 0 && e.amount == o.total - o.advanceAmount && o.phone.matches('.*' + e.phone);
+      }
+      function entryFits(id, e) {
+        return getAfter(shopDoc('creditBook', e.phone)).data.lastEntryId == id
+          && ((id == 'b_' + e.billId && e.type == 'credit'
+                && !exists(shopDoc('bills', e.billId)) && billFits(getAfter(shopDoc('bills', e.billId)).data, e, 'paid'))
+              || (creditAdmin()
+                  && ((id == 'v_' + e.billId && e.type == 'void'
+                        && billFits(get(shopDoc('bills', e.billId)).data, e, 'paid') && billFits(getAfter(shopDoc('bills', e.billId)).data, e, 'void'))
+                      || (id.matches('^o_.+$') && e.type == 'credit'
+                        && restFits(getAfter(/databases/$(database)/documents/orders/$(id.split('_')[1])).data, e))
+                      || (id.matches('^m_.+$') && e.type in ['credit', 'payment'] && e.billId == ''))));
+      }
+      function bookFits(was, b, e) {
+        return !exists(shopDoc('creditEntries', b.lastEntryId))
+          && e.phone == b.phone
+          && b.balance - was.get('balance', 0) - (e.type == 'credit' ? e.amount : -e.amount) < 0.005
+          && b.balance - was.get('balance', 0) - (e.type == 'credit' ? e.amount : -e.amount) > -0.005
+          && (e.type != 'credit' || b.active == true)
+          && b.name is string && b.name.size() <= 60;
+      }
       match /creditBook/{mobile} {
         allow read: if isOwner() || (isApprovedOwner() && shopUserCan(shopId, 'billing'));
         allow create, update: if creditWriter()
                               && mobile.matches('^[6-9][0-9]{9}$')
-                              && request.resource.data.keys().hasOnly(['name', 'phone', 'balance', 'active', 'updatedAt'])
+                              && request.resource.data.keys().hasOnly(['name', 'phone', 'balance', 'active', 'updatedAt', 'lastEntryId', 'limit'])
                               && request.resource.data.phone == mobile
-                              && request.resource.data.balance is number;
+                              && request.resource.data.balance is number
+                              && (resource == null
+                                ? (!request.resource.data.keys().hasAny(['lastEntryId', 'limit'])
+                                    || (creditAdmin() && !('limit' in request.resource.data)
+                                        && bookFits({}, request.resource.data, getAfter(shopDoc('creditEntries', request.resource.data.lastEntryId)).data)))
+                                : (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastEntryId', 'limit'])
+                                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'balance', 'updatedAt', 'lastEntryId'])
+                                        && bookFits(resource.data, request.resource.data, getAfter(shopDoc('creditEntries', request.resource.data.lastEntryId)).data)
+                                        && (creditAdmin()
+                                            || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name'])
+                                                && (!('limit' in resource.data) || request.resource.data.balance <= resource.data.limit))))));
         allow delete: if isOwner();
       }
       match /creditEntries/{entryId} {
@@ -673,7 +726,10 @@ service cloud.firestore {
                       && (request.resource.data.type != 'void' || shopUserAct(shopId, 'billing', 'edit') || isOwner())
                       && request.resource.data.amount is number
                       && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000
-                      && existsAfter(/databases/$(database)/documents/shops/$(shopId)/creditBook/$(request.resource.data.phone));
+                      && request.resource.data.note is string && request.resource.data.note.size() <= 120
+                      && (entryId.matches('^[bvom]_.*$')
+                          ? entryFits(entryId, request.resource.data)
+                          : existsAfter(/databases/$(database)/documents/shops/$(shopId)/creditBook/$(request.resource.data.phone)));
         allow update, delete: if isOwner();
       }
       // Counter loyalty points (lib/counterLoyalty.js): one record per customer mobile + its entries.

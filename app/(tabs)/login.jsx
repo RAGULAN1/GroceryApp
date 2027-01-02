@@ -456,6 +456,7 @@ export default function AccountScreen() {
                           <UpiPayBox upiId={order.balanceUpi} payee={order.shopName} amount={Number(order.total) - order.advanceAmount} orderNo={`#${order.id.slice(-6).toUpperCase()}`} style={{ marginTop: 8 }} />
                         </>
                       ) : null}
+                      {order.balanceStatus === "credit" ? <Text style={styles.orderMeta} nativeID={`my-credit-${order.id}`}>📒 {t("The rest is in your credit book at the shop. Please pay the shop.")}</Text> : null}
                       {order.balanceStatus === "cash" ? <Text style={styles.orderMeta}>✅ {t("Paid - thank you!")}</Text> : null}
                       {order.payUpi && order.status !== "Cancelled" && !advancePaid(order) && order.balanceStatus !== "cash" ? (
                         <UpiPayBox upiId={order.payUpi} payee={order.payName} amount={upiAmountOf(order)} orderNo={`#${order.id.slice(-6).toUpperCase()}`} paid={order.paymentStatus === "paid"} style={{ marginTop: 8 }} />

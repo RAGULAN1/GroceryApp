@@ -6,7 +6,7 @@ import { useLang } from "../../lib/i18n";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice } from "../../lib/price";
 import { shopCan } from "../../lib/roles";
-import { addCredit, addPayment, cleanMobile, loadCreditBook, loadCreditEntries } from "../../lib/shopBooks";
+import { addOldBalance, addPayment, cleanMobile, loadCreditBook, loadCreditEntries } from "../../lib/shopBooks";
 import { shopUpiId } from "../../lib/upi";
 
 const rs = (v) => formatPrice(Math.round(Number(v) * 100) / 100);
@@ -15,11 +15,11 @@ const when = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric"
 /**
  * Shop screen -> Billing -> 📒 Credit book: customers who buy now and pay later.
  * A counter bill with "📒 Credit" adds to the customer's balance; here the shop records payments,
- * adds an old balance, and sends a free WhatsApp reminder. Needs the Counter billing tick; writing needs "Make counter bills".
+ * adds an old balance, and sends a free WhatsApp reminder. Needs the Counter billing tick; only the shop owner changes it here.
  */
 export default function CreditBookTab({ shop }) {
   const { t } = useLang();
-  const canWrite = shopCan(shop, "billing:add");
+  const canWrite = !shop.team && shopCan(shop, "billing:add"); // a billing person only makes credit bills (firestore.rules)
   const [list, setList] = useState(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null); // a customer's page
@@ -51,6 +51,7 @@ export default function CreditBookTab({ shop }) {
         <Text style={styles.big} nativeID="credit-total">
           {t("To collect")}: {rs(total)} <Text style={styles.muted}>· {t("{n} customers", { n: owed.length })}</Text>
         </Text>
+        {shop.team ? <Text style={styles.muted} nativeID="credit-owner-only">🔒 {t("Only the shop owner can open a credit book, record a payment or add an old balance.")}</Text> : null}
         <View style={styles.row}>
           <TextInput nativeID="credit-search" value={q} onChangeText={setQ} placeholder={t("Search name or mobile")} placeholderTextColor="#9AA096" style={[styles.input, { flex: 1 }]} />
           {canWrite ? (
@@ -154,10 +155,10 @@ function EntryForm({ shop, kind, phone = "", max = 0, t, onDone }) {
     try {
       const by = shop.team?.name || "";
       if (kind === "payment") await addPayment(shop.id, { phone: mob, amount, mode, note }, by);
-      else await addCredit(shop.id, { phone: mob, name, amount, billId: "" }, by);
+      else await addOldBalance(shop.id, { phone: mob, name, amount, note }, by);
       onDone(true);
     } catch (e) {
-      showAlert(t("Could not save"), e.message);
+      showAlert(t("Could not save"), e.text ? t(e.text) : e.message);
       setBusy(false);
     }
   };

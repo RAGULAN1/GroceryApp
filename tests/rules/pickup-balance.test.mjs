@@ -53,7 +53,7 @@ test("only for half-now orders, only the known words, and paid means paid", asyn
   await put("b5", { advanceAmount: 0 });
   assert.equal(await tryUpdate("bal", "orders/b5", paid("cash")), 403);
   await put("b6");
-  assert.equal(await tryUpdate("bal", "orders/b6", paid("credit")), 403, "credit comes with step D1");
+  assert.equal(await tryUpdate("bal", "orders/b6", paid("credit")), 403, "never marked paid, and only with its credit-book entry (credit-book.test.mjs)");
   assert.equal(await tryUpdate("bal", "orders/b6", { balanceStatus: "cash", balanceAt: AT }), 403, "the order must be marked paid too");
   assert.equal(await tryUpdate("bal", "orders/b6", { paymentStatus: "advance", sellerNote: "ok" }), 200, "older screens still work");
 });

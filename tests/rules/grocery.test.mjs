@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { fetchBills, reduceStock, saveBill, voidBill } from "../../lib/bills.js";
 import { setDeliveryStatus } from "../../lib/riders.js";
-import { addCredit, addPayment, loadCreditBook, loadCreditEntries, voidCredit } from "../../lib/shopBooks.js";
+import { loadCreditBook, loadCreditEntries } from "../../lib/shopBooks.js";
 import { fetchListings, fetchMyShop, fetchShopOrders, saveListing, updateMyShop, updateShopOrder } from "../../lib/shops.js";
-import { as, peek, seed, tryUpdate } from "../setup/emulator.mjs";
+import { as, peek, seed, tryCommit, tryUpdate } from "../setup/emulator.mjs";
 import { BILLING_PACK, makeShop, makeTeam, orderOf, placeOrder } from "../setup/shops.mjs";
 
 const rice = (qty) => ({ listingId: "rice", name: "Ponni Rice", unit: "per kg", price: "60", qty, tracked: true, gstRate: "5", hsn: "1006" });
@@ -28,7 +28,7 @@ test("counter bill: numbered, totals right, can be cancelled but not changed", a
   const second = await as("bill", () => saveBill("bill", { lines: [soap(1)], payment: "upi" }));
   assert.equal(second.id, "B-00002");
   assert.equal(await tryUpdate("bill", "shops/bill/bills/B-00001", { total: 1 }), 403);
-  await as("bill", () => voidBill("bill", "B-00001"));
+  await as("bill", () => voidBill("bill", bill));
   const list = await as("bill", () => fetchBills("bill", "2026-01-01T00:00:00.000Z"));
   assert.deepEqual(list.map((b) => [b.id, b.status]).sort(), [["B-00001", "void"], ["B-00002", "paid"]]);
 });
@@ -84,13 +84,19 @@ test("orders are refused: Billing Pack home delivery, closed shop, shop not appr
   assert.equal(await placeOrder("buyer1", "no3", orderOf("buyer1", "waiting")), 403);
 });
 
-test("credit book: bill on credit, payment and cancelled bill change the balance", async () => {
+test("credit book on a page opened before step D1 (until its last part): bill, payment and cancelled bill still work", async () => {
   const phone = "9000000011";
+  let i = 0;
+  const old = async (type, amount, balance) => {
+    const head = { phone, active: true, updatedAt: "", name: "Murugan", balance };
+    const entry = { phone, type, amount, billId: "B-1", mode: "", note: "", at: new Date().toISOString(), by: "" };
+    assert.equal(await tryCommit("credit", [{ update: "shops/credit/creditBook/" + phone, data: head }, { create: `shops/credit/creditEntries/lx${++i}`, data: entry }]), 200, type);
+  };
+  await old("credit", 500, 500);
+  await old("credit", 120.5, 620.5);
+  await old("payment", 200, 420.5);
+  await old("void", 120.5, 300);
   await as("credit", async () => {
-    await addCredit("credit", { phone, name: "Murugan", amount: 500, billId: "B-00001" });
-    await addCredit("credit", { phone, name: "Murugan", amount: 120.5, billId: "B-00002" });
-    await addPayment("credit", { phone, amount: 200, mode: "cash" });
-    await voidCredit("credit", { phone, amount: 120.5, billId: "B-00002" });
     assert.deepEqual((await loadCreditBook("credit")).map((c) => [c.name, c.balance]), [["Murugan", 300]]);
     assert.equal((await loadCreditEntries("credit", phone)).length, 4);
   });
@@ -101,6 +107,6 @@ test("shop team: a billing person bills, but cannot cancel a bill or change a pr
   const bill = await as("cashier", () => saveBill("team", { lines: [rice(1)], payment: "cash" }));
   assert.equal(bill.id, "B-00001");
   assert.equal((await peek("shops/team/products/rice")).stockQty, 9);
-  await assert.rejects(as("cashier", () => voidBill("team", "B-00001")));
+  await assert.rejects(as("cashier", () => voidBill("team", bill)));
   assert.equal(await tryUpdate("cashier", "shops/team/products/rice", { price: "1" }), 403);
 });

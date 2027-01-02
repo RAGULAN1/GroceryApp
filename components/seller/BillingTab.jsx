@@ -15,7 +15,7 @@ import { formatPrice, parsePrice } from "../../lib/price";
 import { fetchListings, stockOf } from "../../lib/shops";
 import { parseUnit, sizeLabel } from "../../lib/variants";
 import { shopCan } from "../../lib/roles";
-import { addCredit, cleanMobile, loadCreditBook, voidCredit } from "../../lib/shopBooks";
+import { cleanMobile, loadCreditBook } from "../../lib/shopBooks";
 import { billPoints, loadPoints, loyaltyOn, pointValueOf, pointsFor, usablePoints, voidBillPoints } from "../../lib/counterLoyalty";
 import { readScaleGrams, scaleSupported } from "../../lib/scale";
 
@@ -321,7 +321,7 @@ export default function BillingTab({ shop }) {
     if (onCredit && typeof navigator !== "undefined" && navigator.onLine === false) return showAlert(t("No internet"), t("A credit bill needs the internet. Please take cash / UPI, or try again."));
     setBusy(true);
     try {
-      const saved = await saveBill(shop.id, { lines, discount: (Number(discount) || 0) + ptsMoney, payment, cashGiven: onCredit ? 0 : cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin, pointsUsed: usedPts, pointsEarned: earnPts, ...gstStamp(shop) });
+      const saved = await saveBill(shop.id, { lines, discount: (Number(discount) || 0) + ptsMoney, payment, cashGiven: onCredit ? 0 : cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin, pointsUsed: usedPts, pointsEarned: earnPts, ...gstStamp(shop), ...(onCredit ? { credit: { admin: !shop.team, by: shop.team?.name || "" } } : {}) });
       if (loyMobile && (usedPts || earnPts)) {
         if (saved.offline) {
           if (usedPts) showAlert(t("Loyalty points"), t("No internet - the points were not taken off. The discount stays on the bill."));
@@ -330,12 +330,7 @@ export default function BillingTab({ shop }) {
             showAlert(t("Loyalty points"), t("The bill is saved, but the points could not be saved. Please check the internet.")),
           );
       }
-      if (onCredit) {
-        // the bill goes in the customer's Credit book (pay later)
-        const ok = saved.offline ? false : await addCredit(shop.id, { phone: custPhone, name: custName, amount: saved.total, billId: saved.id }, shop.team?.name || "").then(() => true, () => false);
-        if (!ok) showAlert(t("Credit book"), t("The bill is saved, but it could not be added to the Credit book. Please add it in Billing → Credit book."));
-        else setBooks(null);
-      }
+      if (onCredit) setBooks(null); // the bill is in the customer's Credit book: read the new balance
       setDone(saved);
       if (saved.offline) setWaiting(offlineBills(shop.id));
       else setHistory((h) => [saved, ...(h || [])]);
@@ -348,25 +343,22 @@ export default function BillingTab({ shop }) {
       if (then === "print") printBill(bill, paper);
       if (then === "whatsapp") Linking.openURL(whatsappLink(billText(bill), saved.customerPhone));
     } catch (e) {
-      showAlert(t("Could not save the bill"), e.message);
+      showAlert(t("Could not save the bill"), e.text ? t(e.text) : e.message);
     } finally {
       setBusy(false);
     }
   };
 
   const cancelBill = (b) =>
+    b.payment === "credit" && shop.team ? showAlert(t("Credit bill"), t("Only the shop owner can cancel a credit bill.")) :
     showAlert(t("Cancel bill {no}?", { no: billLabel(b.billNo, b.offlineNo) }), t("It stays in the list as CANCELLED and is not counted in sales."), [
       { text: t("No"), style: "cancel" },
       {
         text: t("Cancel bill"),
         onPress: async () => {
           try {
-            await voidBill(shop.id, b.id);
-            // a cancelled credit bill comes off the customer's balance
-            if (b.payment === "credit" && cleanMobile(b.customerPhone))
-              await voidCredit(shop.id, { phone: b.customerPhone, amount: b.total, billId: b.id }, shop.team?.name || "").catch(() =>
-                showAlert(t("Credit book"), t("The bill is cancelled, but the Credit book could not be changed. Please record a payment there.")),
-              );
+            await voidBill(shop.id, b, shop.team?.name || ""); // a credit bill also comes off the customer's balance
+            if (b.payment === "credit") setBooks(null);
             // a cancelled bill gives back the points it used and takes off the points it earned
             if ((b.pointsUsed || b.pointsEarned) && cleanMobile(b.customerPhone))
               await voidBillPoints(shop.id, { phone: b.customerPhone, used: b.pointsUsed, earned: b.pointsEarned, billId: b.id }, shop.team?.name || "").catch(() =>
@@ -602,8 +594,8 @@ export default function BillingTab({ shop }) {
             </View>
           ) : null}
           <View style={styles.row}>
-            <TextInput value={custPhone} onChangeText={setCustPhone} placeholder={t("Customer mobile (optional)")} keyboardType="phone-pad" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 140 }]} />
-            <TextInput value={custName} onChangeText={setCustName} placeholder={t("Name (optional)")} placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 120 }]} />
+            <TextInput nativeID="bill-phone" value={custPhone} onChangeText={setCustPhone} placeholder={t("Customer mobile (optional)")} keyboardType="phone-pad" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 140 }]} />
+            <TextInput nativeID="bill-name" value={custName} onChangeText={setCustName} placeholder={t("Name (optional)")} placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 120 }]} />
             {shop.gstin ? (
               <TextInput value={custGstin} onChangeText={(v) => setCustGstin(v.toUpperCase())} placeholder={t("Customer GSTIN (optional)")} placeholderTextColor="#9AA096" maxLength={15} style={[styles.input, { flex: 1, minWidth: 160 }]} />
             ) : null}
@@ -744,11 +736,14 @@ function CreditHint({ shop, phone, total, books, setBooks, t }) {
   useEffect(() => {
     if (books === null) loadCreditBook(shop.id).then(setBooks, () => setBooks([]));
   }, [books, shop.id, setBooks]);
-  const old = (books || []).find((c) => c.phone === m)?.balance || 0;
+  const book = (books || []).find((c) => c.phone === m);
+  const old = book?.balance || 0;
+  const stop = !m || books === null ? "" : book?.active === false ? "This customer's credit book is closed." : shop.team && !book ? "This customer has no credit book. Only the shop owner can open one." : shop.team && typeof book?.limit === "number" && old + total > book.limit ? "This bill goes over the customer's credit limit. Ask the shop owner." : "";
   return (
     <Text nativeID="credit-hint" style={{ color: "#856404", fontWeight: "700", fontSize: 13 }}>
       📒 {t("Pay later - type the customer's mobile number and name.")}
       {m ? ` ${t("Balance now")}: ${rs(old)} → ${rs(old + total)}` : ""}
+      {stop ? <Text style={{ color: COLORS.danger }}>{`\n⚠️ ${t(stop)}`}</Text> : null}
     </Text>
   );
 }

@@ -52,6 +52,7 @@ import { cleanCode, ensureCodes, nextCode, showCode } from "../lib/productCodes"
 import { reduceStock } from "../lib/bills";
 import { checkShopOrder } from "../lib/orderCheck";
 import { linesOf } from "../lib/comboLines";
+import { balanceToCredit, cleanMobile, creditBookOf } from "../lib/shopBooks";
 import { fetchShopCombos } from "../lib/shopCombos";
 import CombosTab from "../components/seller/CombosTab";
 import { useShopRating } from "../lib/shopRatings";
@@ -586,6 +587,31 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
   // the rest of a half-now order is paid
   const gotBalance = (o, how) =>
     change(o, { balanceStatus: how, balanceAt: new Date().toISOString(), paymentStatus: "paid", paidAt: new Date().toISOString() }, how === "cash" ? "Did you get the rest in cash? This cannot be changed later." : "Has the rest reached your UPI? This cannot be changed later.");
+  // ... or it goes in the customer's credit book (shop owner only)
+  const toCredit = async (o) => {
+    setBusy(o.id);
+    try {
+      const book = await creditBookOf(shop.id, o.phone);
+      if (book?.active === false) return showAlert(t("Credit book"), t("This customer's credit book is closed."));
+      const a = formatPrice(balanceOf(o));
+      const run = async () => {
+        setBusy(o.id);
+        try {
+          await balanceToCredit(shop.id, o);
+          setOrders((list) => list.map((x) => (x.id === o.id ? { ...x, balanceStatus: "credit" } : x)));
+        } catch (e) {
+          showAlert(t("Could not save"), e.text ? t(e.text) : e.message);
+        } finally {
+          setBusy("");
+        }
+      };
+      showAlert(t("Add {a} to {name}'s credit book?", { a, name: o.name }), `${o.phone}\n${book ? t("Balance now: {a}", { a: formatPrice(book.balance) }) : t("This customer has no credit book. A new one will be opened.")}`, [{ text: t("No"), style: "cancel" }, { text: t("Yes"), onPress: run }]);
+    } catch (e) {
+      showAlert(t("Could not load"), e.message);
+    } finally {
+      setBusy("");
+    }
+  };
   const sendBalance = (o) => Linking.openURL(whatsappLink(askBalanceText(o, shop), o.phone));
 
   return (
@@ -668,11 +694,13 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
                 <View style={styles.chips}>
                   {o.balanceStatus === "due" && shopUpiId(shop) ? <Btn solid busy={busy === o.id} label="💬 Ask to pay online now" nativeID={`bal-ask-${o.id}`} onPress={() => change(o, { balanceStatus: "asked", balanceUpi: shopUpiId(shop), balanceAt: new Date().toISOString() }, "", () => sendBalance(o))} /> : null}
                   {o.balanceStatus === "asked" ? <Btn label="💬 Send the bill again" nativeID={`bal-send-${o.id}`} onPress={() => sendBalance(o)} /> : null}
+                  {o.status === "Delivered" && !shop.team && shopCan(shop, "billing:add") && cleanMobile(o.phone) ? <Btn label="📒 Add to credit book" busy={busy === o.id} nativeID={`bal-credit-${o.id}`} onPress={() => toCredit(o)} /> : null}
                   <Btn label="💵 Rest paid in cash" nativeID={`bal-cash-${o.id}`} onPress={() => gotBalance(o, "cash")} />
                   {shopUpiId(shop) || o.balanceStatus === "asked" ? <Btn label="📱 Rest received by UPI" nativeID={`bal-upi-${o.id}`} onPress={() => gotBalance(o, "upi")} /> : null}
                 </View>
               </View>
             ) : null}
+            {o.balanceStatus === "credit" ? <Text style={styles.hint} nativeID={`in-credit-${o.id}`}>📒 {t("The rest, {a}, is in the customer's credit book.", { a: formatPrice(balanceOf(o)) })}</Text> : null}
             {notCollected(o, shop.closeAt) ? (
               <Text style={styles.priceWarn} nativeID={`notcollected-${o.id}`}>
                 📦 {t("Not collected. The pickup day is over. Call the customer or cancel.")}
@@ -712,7 +740,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
 
             <View style={styles.chips}>
               {canEdit && o.advanceAmount > 0 && !o.paymentStatus?.match(/^(advance|paid)$/) && o.status !== "Cancelled" ? <Btn label="✅ Advance received" nativeID={`adv-${o.id}`} onPress={() => change(o, { paymentStatus: "advance", paidAt: new Date().toISOString() })} /> : null}
-              {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" && !balanceOpen(o) ? <Btn label={payAtShop ? "📱 Paid by UPI, not cash" : "✅ Mark as paid"} nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
+              {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" && !balanceOpen(o) && o.balanceStatus !== "credit" ? <Btn label={payAtShop ? "📱 Paid by UPI, not cash" : "✅ Mark as paid"} nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
               <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop, null, o)))} />
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
               {phone ? <Btn label="💬 Status on WhatsApp" nativeID={`wa-status-${o.id}`} onPress={() => Linking.openURL(statusWhatsApp(o, shop.shopName))} /> : null}

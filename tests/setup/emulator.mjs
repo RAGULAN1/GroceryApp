@@ -87,6 +87,12 @@ export const tryUpdate = async (user, path, data) =>
   (await call(`/${path}?${Object.keys(data).map((k) => `updateMask.fieldPaths=${k}`).join("&")}`, { method: "PATCH", body: JSON.stringify({ fields: fieldsOf(data) }) }, auth(user))).status;
 export const tryCreate = async (user, collection, id, data) =>
   (await call(`/${collection}?documentId=${id}`, { method: "POST", body: JSON.stringify({ fields: fieldsOf(data) }) }, auth(user))).status;
+/** Several changes saved together: [{ create | update: path, data }]. */
+export const tryCommit = async (user, list) => {
+  const name = (p) => `projects/${PROJECT}/databases/(default)/documents/${p}`;
+  const writes = list.map((w) => ({ update: { name: name(w.create || w.update), fields: fieldsOf(w.data) }, ...(w.create ? { currentDocument: { exists: false } } : { updateMask: { fieldPaths: Object.keys(w.data) } }) }));
+  return (await call(":commit", { method: "POST", body: JSON.stringify({ writes }) }, auth(user))).status;
+};
 export const tryDelete = async (user, path) => (await call(`/${path}`, { method: "DELETE" }, auth(user))).status;
 /** Every shop's records of one kind at once (a "collection group" question). */
 export const tryListEverywhere = async (user, collection) =>

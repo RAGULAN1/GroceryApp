@@ -20,7 +20,7 @@ test("D1: a billing person cannot set a credit balance", { todo: "step D1" }, as
 
 test("S1: cancelling a counter bill puts the stock back", { todo: "step S1" }, async () => {
   const bill = await as("shopx", () => saveBill("shopx", { lines: [{ listingId: "rice", name: "Ponni Rice", unit: "per kg", price: "60", qty: 3, tracked: true }], payment: "cash" }));
-  await as("shopx", () => voidBill("shopx", bill.id));
+  await as("shopx", () => voidBill("shopx", bill));
   const { stockQty } = await peek("shops/shopx/products/rice");
   assert.ok(stockQty === 10, `today the stock stays at ${stockQty}, it should be 10`);
 });

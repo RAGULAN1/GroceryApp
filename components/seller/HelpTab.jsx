@@ -23,6 +23,8 @@ export const HELP = [
     en: "Credit book", ta: "கடன் புத்தகம்",
     steps: [
       ["At billing choose 📒 Credit, with the customer's name and mobile. It goes into the credit book.", "பில்லிங்கில் 📒 கடன் தேர்ந்தெடுத்து, பெயர் மற்றும் மொபைல் டைப் செய்யவும். கடன் புத்தகத்தில் சேரும்."],
+      ["Only the shop owner opens a book, records payments and cancels credit bills. A billing person can make credit bills for customers who have an open book.", "கடன் புத்தகம் திறப்பது, பணம் பதிவது, கடன் பில் ரத்து செய்வது கடை உரிமையாளர் மட்டுமே. புத்தகம் உள்ள வாடிக்கையாளர்களுக்கு பில்லிங் நபர் கடன் பில் போடலாம்."],
+      ["Tick & Pick rest not paid? On the order, tap 📒 Add to credit book.", "Tick & Pick மீதி செலுத்தவில்லையா? ஆர்டரில் 📒 கடன் புத்தகத்தில் சேர் அழுத்தவும்."],
       ["When the customer pays, open Credit book, tap their name, then Payment.", "வாடிக்கையாளர் பணம் கொடுத்தால், கடன் புத்தகத்தில் அவர் பெயரைத் தொட்டு வரவு சேர்க்கவும்."],
       ["Tap Reminder to send the balance on WhatsApp.", "நினைவூட்டல் அழுத்தி பாக்கியை WhatsApp-ல் அனுப்பவும்."],
     ],
