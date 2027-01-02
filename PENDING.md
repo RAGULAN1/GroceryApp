@@ -17,7 +17,10 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] Published 2 Jan 2027: A1 (each bill and order keeps its own GST details)
 - [x] Published 2 Jan 2027: K2, combos for each shop (shop screen > Combos), on that shop's own page, online orders only
 - [ ] Owner: ask the GST helpline 1800-103-4786 about a combo of products with different GST rates. Until then a GST shop should use products with the same rate
-- [ ] Next step: D1 (safe credit book rules) with C2b part 2 ("Add to credit book")
+- [x] Published 2 Jan 2027: D1 parts 1 and 2, with C2b part 2 ("Add to credit book"). Only the shop owner opens a book, records payments and cancels credit bills
+- [ ] D1 part 3, rules accept only the new way: from about 9 Jan 2027, with the owner's OK
+- [ ] Owner: tell the shops that a billing person can no longer open a credit book or record a payment
+- [ ] Next step: S1, put the stock back when an order or bill is cancelled
 
 ## 1. You do in Admin (free, needed soon)
 
