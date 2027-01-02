@@ -13,9 +13,9 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [ ] Owner: turn on Admin notifications on the phone (Catalogue > Combos & coupons)
 - [ ] Sunday 3 Jan 2027 after 12:30 PM: check that the first automatic daily backup, with photos, is complete
 - [x] Published 2 Jan 2027: 0.4 part 2 (test of putting a backup back). Still to do: the same test with one real downloaded file
-- [ ] Agreed 2 Jan 2027: coupons, then combos, for each shop, after A1. The shop pays its own discount, only the shop admin changes them, only for orders from that shop's own page
+- [x] Published 2 Jan 2027: K1, coupons for each shop (shop screen > Coupons). The shop pays its own discount, only the shop admin changes them, only for orders from that shop's own page
 - [x] Published 2 Jan 2027: A1 (each bill and order keeps its own GST details)
-- [ ] Next step: shop coupons, then shop combos. After them: D1 with C2b part 2 ("Add to credit book")
+- [ ] Next step: K2, combos for each shop (same rules as K1). After them: D1 with C2b part 2 ("Add to credit book")
 
 ## 1. You do in Admin (free, needed soon)
 
