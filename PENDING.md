@@ -21,7 +21,9 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [ ] D1 part 3, rules accept only the new way: from about 9 Jan 2027, with the owner's OK
 - [ ] Owner: tell the shops that a billing person can no longer open a credit book or record a payment
 - [x] Published 2 Jan 2027: S1, cancelling a counter bill or an accepted order puts the stock back once, only for products whose stock is counted
-- [ ] Next step: A2, the GST on/off button in Shop settings
+- [x] Published 2 Jan 2027: A2, "My shop has GST" on / off in Shop settings (only the shop admin and the Super Admin, with a list of past changes)
+- [ ] Owner: if a Composition shop has its GSTIN in the app, ask it to turn GST off until step A4 is ready
+- [ ] Next step: A3, products with no GST rate, a sample bill and a warning while billing
 
 ## 1. You do in Admin (free, needed soon)
 
