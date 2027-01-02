@@ -8,8 +8,9 @@ import { gstSummary } from "../../lib/billPrint";
 import { gstinOn } from "../../lib/gstMode";
 import { exportCsv } from "../../lib/exportReport";
 import { whatsappLink } from "../../lib/orderText";
+import { linesOf } from "../../lib/comboLines";
 import { useLang } from "../../lib/i18n";
-import { formatPrice } from "../../lib/price";
+import { formatPrice, parsePrice } from "../../lib/price";
 import { shopCan } from "../../lib/roles";
 import { EXPENSE_KINDS, duesBySupplier, expenseLabel, latestRates, loadCreditBook, loadCreditMonth, loadExpenses, loadStockIns, loadStockOuts, loadSupplierDues, saveExpense, setExpenseActive, stockOutLabel, ymd } from "../../lib/shopBooks";
 
@@ -105,7 +106,8 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
   data.bills.forEach((b) => (b.items || []).forEach(addItem));
   online.forEach((o) => {
     try {
-      (typeof o.items === "string" ? JSON.parse(o.items) : o.items || []).forEach(addItem);
+      // listingId: the same product sold at the counter and online is one row, with its buy rate
+      linesOf(typeof o.items === "string" ? JSON.parse(o.items) : o.items).forEach((i) => addItem({ ...i, price: parsePrice(i.price) }));
     } catch {
       // old order without items
     }

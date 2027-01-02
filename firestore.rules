@@ -511,6 +511,27 @@ service cloud.firestore {
         allow delete: if isOwner() || isShopAdmin();
       }
 
+      // The shop's own combos (lib/shopCombos.js): buyers see the ones that are on. Only the shop admin and the
+      // Super Admin change them; the team may read them all (price check on the Orders page).
+      match /combos/{comboId} {
+        function isComboAdmin() {
+          return isOwner() || (signedIn() && request.auth.uid == shopId
+            && get(/databases/$(database)/documents/shops/$(shopId)).data.status == 'approved');
+        }
+        function comboOk(c) {
+          return comboId.matches('^combo_[0-9]{1,20}$')
+            && c.keys().hasOnly(['name', 'nameTa', 'items', 'price', 'active', 'createdAt'])
+            && c.name is string && c.name.size() > 0 && c.name.size() <= 60
+            && c.nameTa is string && c.nameTa.size() <= 60
+            && c.items is string && c.items.size() > 2 && c.items.size() <= 5000
+            && c.price is number && c.price > 0 && c.active is bool
+            && c.createdAt is string && c.createdAt.size() <= 40;
+        }
+        allow read: if resource.data.active == true || isComboAdmin() || isTeamOf(shopId);
+        allow create, update: if isComboAdmin() && comboOk(request.resource.data);
+        allow delete: if isComboAdmin();
+      }
+
       // Counter bills (walk-in customers) - private to the shop: only the approved shop itself reads / writes.
       // A bill is never deleted; it can only be cancelled (status "void").
       // (or its team member with the ticks)

@@ -66,6 +66,7 @@ Kadai Veedhi's own credit book (`credit/<uid>`) is separate. It stays as it is.
 | Question | Needed before |
 |---|---|
 | Who pays GST on hotel food ordered through an app: the hotel or Kadai Veedhi? The law has a special rule for restaurant food sold through apps | Any hotel goes live (E7) |
+| A combo of products with different GST rates: may the bill show each product at its own rate, or must the whole combo use the highest rate? | A shop with GST sells such a combo (K2) |
 | Exact Composition wording on the bill, and can a Composition shop sell through this app? | A4 |
 | Bill title when a Regular shop sells only 0% items | A4 |
 | Sales to another state (IGST). Bills always show CGST + SGST today | A4 |
@@ -313,7 +314,11 @@ D1 and S1 come right after A1 because they correct wrong money and stock in the 
 - Test: another shop, a team member and a buyer are refused. A bigger discount is refused. Orders with no coupon work as before.
 
 **K2 Combos for each shop** (after K1)
-- Made from the shop's own products and shown on its page. Stock goes down for each product inside, and the bill shows the correct GST.
+- Made from the shop's own products at one combo price, and shown on that shop's page only. Online orders only, not counter bills.
+- Files: new `lib/comboLines.js`, `lib/shopCombos.js`, `CombosTab.jsx`, `ShopCombos.jsx`; `app/seller.jsx`, `app/shop.jsx`, `lib/billPrint.js`, `lib/orderCheck.js`, `lib/reorder.js`, `push-worker/src/jobs.js`.
+- Data: `shops/<id>/combos/<id>`. On an order, a combo is one item with the products inside, each with its part of the price and its GST rate.
+- Rules: only the shop admin and the Super Admin change them.
+- Test: accepting an order takes each product off the stock; the bill's parts add up to the combo price; a wrong price or wrong products inside give the price warning.
 
 **D1 Safe credit book rules** (publish in three parts, so open phones do not break)
 1. Rules accept both the old and the new way.

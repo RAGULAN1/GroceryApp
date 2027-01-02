@@ -24,7 +24,7 @@ const HEAVY = new Set(["productImages", "comboImages", "images", "deliveryProofs
 // Saved first, in case the backup has to stop early.
 const FIRST = ["orders", "bills", "creditBook", "creditEntries", "credit", "entries", "users", "shops", "products", "adminProducts"];
 // sub-collections (under shops, users, credit ...) - read with one "collection group" question each
-const SUB = ["products", "bills", "meta", "images", "entries", "lists", "codes", "coupons",
+const SUB = ["products", "bills", "meta", "images", "entries", "lists", "codes", "coupons", "combos",
   // each shop's own books (shops/<id>/...)
   "expenses", "stockIns", "stockOuts", "creditBook", "creditEntries", "suppliers", "supplierDues", "purchaseOrders", "workers", "attendance", "priceLog", "counterPoints", "counterPointEntries"];
 

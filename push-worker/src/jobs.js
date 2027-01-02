@@ -11,6 +11,7 @@ import { PRODUCTS_DATA } from "../../lib/products.js";
 import { customVariant, parseUnit, parseVariants, suggestedVariants } from "../../lib/variants.js";
 import { brandOf } from "../../lib/brands.js";
 import { parsePrice } from "../../lib/price.js";
+import { comboNote, isShopCombo } from "../../lib/comboLines.js";
 import { IST, fs, istNow } from "./firestore.js";
 
 const docRoot = (env) => `projects/${env.PROJECT_ID}/databases/(default)/documents`;
@@ -152,7 +153,7 @@ export function sourceOf(item) {
   const raw = String(item.id || "").split("__")[0];
   if (item.shopId) {
     const listingId = raw.split("~").pop();
-    return { kind: "shop", docPath: `shops/${item.shopId}/products/${listingId}` };
+    return { kind: "shop", docPath: `shops/${item.shopId}/${isShopCombo(item) ? "combos" : "products"}/${listingId}` };
   }
   const id = item.productId || raw;
   if (id.startsWith("a_")) return { kind: "kv", docPath: `adminProducts/${id.slice(2)}` };
@@ -171,7 +172,7 @@ export function checkOrder(o, docs) {
     const qty = Number(it.qty) || 0;
     const paid = parsePrice(it.price);
     sub += paid * qty;
-    if (it.comboItems) continue; // combo offers: priced from the combo, not checked here
+    if (it.comboItems && !it.shopId) continue; // Kadai Veedhi's combo offers: priced from the combo, not checked here
     const src = sourceOf(it);
     const d = docs[src.docPath];
     let product = null;
@@ -180,6 +181,11 @@ export function checkOrder(o, docs) {
       const b = BUILTIN.get(src.builtinId);
       product = d && !d.deleted ? { ...b, ...Object.fromEntries(Object.entries({ price: d.price, mrp: d.mrp, unit: d.unit, category: d.category, variants: d.variants }).filter(([, v]) => v !== undefined && v !== "")) } : b;
     } else product = d;
+    if (product && isShopCombo(it)) {
+      const note = comboNote(it, product);
+      if (note) notes.push(note);
+      continue;
+    }
     const want = listPriceOf(it, product);
     if (want == null || !(want > 0)) {
       if (!product) notes.push(`${it.name}: not in the price list`);
@@ -203,7 +209,7 @@ export async function priceChecks(env, token, send) {
     try {
       items = JSON.parse(o.items || "[]");
     } catch {}
-    const paths = [...new Set(items.filter((i) => !i.comboItems).map((i) => sourceOf(i).docPath))];
+    const paths = [...new Set(items.filter((i) => !i.comboItems || i.shopId).map((i) => sourceOf(i).docPath))];
     const docs = {};
     if (paths.length) {
       const rows = await (await fs(env, token, ":batchGet", { documents: paths.map((p) => `${docRoot(env)}/${p}`) })).json();

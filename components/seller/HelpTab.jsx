@@ -45,6 +45,15 @@ export const HELP = [
     ],
   },
   {
+    id: "combos", icon: "🎁", tab: "combos",
+    en: "Combos", ta: "காம்போக்கள்",
+    steps: [
+      ["Open Combos, type a name, search your products and add them, then type the combo price and Save combo.", "காம்போக்கள் திறந்து, பெயரை டைப் செய்து, உங்கள் பொருட்களைத் தேடிச் சேர்த்து, காம்போ விலையை டைப் செய்து சேமிக்கவும்."],
+      ["Buyers see it on your own shop page. When you accept the order, the stock goes down for each product inside.", "வாடிக்கையாளர்கள் உங்கள் கடை பக்கத்தில் இதைப் பார்ப்பார்கள். ஆர்டரை ஏற்கும்போது உள்ளே உள்ள ஒவ்வொரு பொருளின் இருப்பும் குறையும்."],
+      ["If a product inside is off or out of stock, buyers do not see the combo until it is back.", "உள்ளே உள்ள ஒரு பொருள் நிறுத்தப்பட்டாலோ இருப்பு தீர்ந்தாலோ, அது மீண்டும் வரும் வரை காம்போ வாடிக்கையாளர்களுக்குக் காட்டப்படாது."],
+    ],
+  },
+  {
     id: "coupons", icon: "🎟️", tab: "coupons",
     en: "Coupons", ta: "கூப்பன்கள்",
     steps: [

@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { COLORS } from "../../constants/store";
 import { fetchBills, periodRange } from "../../lib/bills";
 import { fetchListings, stockOf } from "../../lib/shops";
+import { linesOf } from "../../lib/comboLines";
 import { useLang } from "../../lib/i18n";
 import ExportButtons from "../admin/ExportButtons";
 import { RESUME_EVENT } from "../store/AppRefresher";
@@ -68,7 +69,7 @@ export default function StockReport({ shop, orders }) {
   (bills || []).filter((b) => b.status !== "void").forEach((b) => b.items.forEach((i) => add(i.listingId, "counter", i.qty)));
   (orders || [])
     .filter((o) => inRange(o.createdAt) && ACCEPTED.includes(o.status))
-    .forEach((o) => o.items.forEach((i) => add(String(i.id || "").split("~").pop(), "online", i.qty)));
+    .forEach((o) => linesOf(o.items).forEach((i) => add(i.listingId, "online", i.qty)));
 
   const rows = (list || [])
     .filter((x) => x.active !== false)

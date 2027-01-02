@@ -13,6 +13,8 @@ import { useShopRating } from "../lib/shopRatings";
 import Stars from "../components/store/Stars";
 import { NOT_ONLINE, takesOnlineOrders } from "../lib/checkoutPay";
 import { couponText, fetchShopOffers } from "../lib/coupons";
+import { fetchActiveCombos } from "../lib/shopCombos";
+import ShopCombos from "../components/store/ShopCombos";
 import { shopDeliveryLine, isShopOpen, fetchListings, fetchShop, listingToProduct, shopAreas, shopDeliversTo } from "../lib/shops";
 
 /** /shop?id=<shopId> - one partner shop and its products. */
@@ -37,6 +39,8 @@ function ShopScreen() {
   const [shop, setShop] = useState(undefined); // undefined = loading, null = not found
   const [items, setItems] = useState([]);
   const [offers, setOffers] = useState([]);
+  const [combos, setCombos] = useState([]);
+  const [listings, setListings] = useState([]);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const rating = useShopRating(shop?.id);
@@ -50,7 +54,9 @@ function ShopScreen() {
       setShop(s);
       if (s) {
         fetchShopOffers(s.id).then((l) => alive && setOffers(l), () => {});
+        fetchActiveCombos(s.id).then((l) => alive && setCombos(l), () => {});
         const list = await fetchListings(s.id).catch(() => []);
+        if (alive) setListings(list);
         if (alive) setItems(list.filter((l) => l.active !== false).map((l) => listingToProduct(l, s)));
       }
     })();
@@ -117,6 +123,11 @@ function ShopScreen() {
                 <Text style={styles.offerCode}>{c.code}</Text>  {couponText(c, t)}
               </Text>
             ))}
+          </View>
+        ) : null}
+        {combos.length ? (
+          <View pointerEvents={closed ? "none" : "auto"} style={closed && { opacity: 0.5 }}>
+            <ShopCombos shop={shop} combos={combos} listings={listings} />
           </View>
         ) : null}
         <TextInput value={q} onChangeText={setQ} placeholder={t("Search in this shop")} placeholderTextColor="#9AA096" style={styles.search} />

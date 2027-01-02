@@ -51,6 +51,9 @@ import { scanBarcode } from "../lib/barcode";
 import { cleanCode, ensureCodes, nextCode, showCode } from "../lib/productCodes";
 import { reduceStock } from "../lib/bills";
 import { checkShopOrder } from "../lib/orderCheck";
+import { linesOf } from "../lib/comboLines";
+import { fetchShopCombos } from "../lib/shopCombos";
+import CombosTab from "../components/seller/CombosTab";
 import { useShopRating } from "../lib/shopRatings";
 import { enableAlerts, notify, ring, setTitleCount } from "../lib/orderAlerts";
 import { enablePush, pushOnFor, pushOrderStatus } from "../lib/push";
@@ -141,8 +144,8 @@ export function SellerScreen({ viewShopId = "" }) {
   // the Stock report opens with the "Add stock", "My products" or "Sales & bills" tick
   // "team" (Settings -> My team) is for the shop owner only, never for a team member (shop.team)
   // 🏠 Dashboard: everyone (its cards follow the ticks)
-  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "products", "prices", "coupons", "suppliers", "master", "shop", "team", "attendance", "poster", "help"].filter((k) =>
-    k === "dashboard" || k === "help" ? true : k === "team" || k === "coupons" ? !!shop && !shop.team : k === "customers" ? ["billing", "sales"].some((x) => shopCan(shop, x)) : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
+  const allowedTabs = ["dashboard", "orders", "billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "products", "prices", "combos", "coupons", "suppliers", "master", "shop", "team", "attendance", "poster", "help"].filter((k) =>
+    k === "dashboard" || k === "help" ? true : ["team", "coupons", "combos"].includes(k) ? !!shop && !shop.team : k === "customers" ? ["billing", "sales"].some((x) => shopCan(shop, x)) : k === "stockreport" ? ["stock", "products", "sales"].some((x) => shopCan(shop, x)) : shopCan(shop, pageOf(k)),
   );
   const curTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
 
@@ -223,6 +226,7 @@ export function SellerScreen({ viewShopId = "" }) {
         {curTab === "customers" && <CustomersTab shop={shop} />}
         {curTab === "labels" && <LabelsTab shop={shop} />}
         {curTab === "prices" && <PricesTab shop={shop} />}
+        {curTab === "combos" && <CombosTab shop={shop} />}
         {curTab === "coupons" && <CouponsPanel shop={shop} />}
         {curTab === "attendance" && <AttendanceTab shop={shop} />}
         {curTab === "poster" && <PosterTab shop={shop} />}
@@ -290,6 +294,7 @@ export function SellerScreen({ viewShopId = "" }) {
     },
     { key: "products", label: t("My products"), icon: "bag-handle-outline" },
     { key: "prices", label: t("Today's prices"), icon: "flash-outline" },
+    { key: "combos", label: t("Combos"), icon: "gift-outline" },
     { key: "coupons", label: t("Coupons"), icon: "ticket-outline" },
     { key: "suppliers", label: t("Suppliers"), icon: "call-outline" },
     { key: "master", label: t("Master"), icon: "albums-outline" },
@@ -308,7 +313,7 @@ export function SellerScreen({ viewShopId = "" }) {
       ],
     },
   ];
-  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "shop", "team", "attendance", "poster"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "prices", "coupons", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
+  const menu = MENU.map((m) => (m.items ? { ...m, items: m.items.filter((i) => !["billing", "credit", "stock", "purchase", "stockout", "labels", "sales", "profit", "dayclose", "customers", "stockreport", "shop", "team", "attendance", "poster"].includes(i.key) || allowedTabs.includes(i.key)) } : m)).filter((m) => (m.items ? m.items.length : !["orders", "products", "prices", "combos", "coupons", "suppliers", "master"].includes(m.key) || allowedTabs.includes(m.key)));
   const onMenu = (item) => {
     if (item.key === "as-customer") return router.push("/");
     if (item.key === "logout") return logout();
@@ -539,7 +544,9 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
   const [show, setShow] = useState(startShow);
   const [busy, setBusy] = useState("");
   const [prices, setPrices] = useState(null); // the shop's own price list, for the instant price check
+  const [combos, setCombos] = useState([]);
   useEffect(() => {
+    fetchShopCombos(shop.id).then(setCombos, () => {});
     fetchListings(shop.id, { signedIn: true }).then(setPrices, () => setPrices([]));
   }, [shop.id]);
 
@@ -555,7 +562,8 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
         if (changes.status === "Processing") {
           const listings = await fetchListings(shop.id, { signedIn: true }).catch(() => []);
           const counted = new Set(listings.filter((l) => stockOf(l) !== null).map((l) => l.id));
-          const sold = o.items.map((it) => ({ listingId: String(it.id).split("~").pop(), qty: it.qty })).filter((i) => counted.has(i.listingId)).map((i) => ({ ...i, tracked: true }));
+          // (a combo: each product inside)
+          const sold = linesOf(o.items).filter((i) => counted.has(i.listingId)).map((i) => ({ listingId: i.listingId, qty: i.qty, tracked: true }));
           reduceStock(shop.id, sold).catch(() => {});
         }
         setOrders((list) => list.map((x) => (x.id === o.id ? { ...x, ...changes } : x)));
@@ -604,7 +612,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
         const selfPickup = o.fulfilment === "pickup"; // the customer collects from the shop
         const payAtShop = o.paymentMethod === PAY_AT_SHOP; // counted as cash in Day closing, unless marked as paid by UPI
         // price check: at once against the shop's price list + the Kadai Veedhi server's check (MASTER_CRUD section 6)
-        const quick = live && prices ? checkShopOrder(o, prices) : { ok: true, notes: [] };
+        const quick = live && prices ? checkShopOrder(o, prices, combos) : { ok: true, notes: [] };
         const priceNotes = [...quick.notes, ...(o.priceCheck === "warn" && o.priceNote ? [o.priceNote] : [])];
         return (
           <View key={o.id} style={styles.card} nativeID={`order-${o.id}`}>
@@ -624,6 +632,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
               {o.items.map((it) => (
                 <Text key={it.id} style={styles.itemLine}>
                   {it.qty} × {it.name} {it.unit ? `(${it.unit})` : ""} — {formatPrice(parsePrice(it.price) * it.qty)}
+                  {Array.isArray(it.comboItems) ? it.comboItems.map((c) => `\n      • ${c.qty * it.qty} × ${c.name}${c.unit ? ` (${c.unit})` : ""}`).join("") : ""}
                 </Text>
               ))}
               <Text style={styles.total}>
