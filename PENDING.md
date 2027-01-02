@@ -29,7 +29,9 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] A5 published 2 Jan 2027: GST reports by each bill's own GSTIN, GST summary in the CA file, "Please confirm your GST" once for older GSTIN shops
 - [ ] A4 (Composition bills) waits for the GST helpline's answers
 - [x] B1 published 2 Jan 2027: shop type list (Admin > Master > Shop types), owner only
-- [ ] Next step: B2, the type on each shop
+- [x] B2 published 2 Jan 2027: the type on each shop (sign-up, Add shop, Edit shop), only the Super Admin changes it later
+- [ ] Do not approve a hotel yet: every type still works like Grocery until the hotel steps (stage E) and the GST answer
+- [ ] Next step: B3, separate lists for each type (starts when the owner is back)
 
 ## 1. You do in Admin (free, needed soon)
 
