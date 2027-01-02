@@ -33,9 +33,10 @@ test("the shop makes a bill, changes its GSTIN in Settings, and sends the same b
   assert.deepEqual([made.gstMode, made.shopGstin], ["regular", A]);
 
   const s = await shop("shop", "g-settings");
-  await s.type(`input[value="${A}"]`, B);
-  await s.tap("shop-save");
-  await s.until("window.kvAlerts.length");
+  await s.tap("gst-change");
+  await s.type("#gst-no", B);
+  await s.tap("gst-save");
+  await s.until("window.kvAlerts.length > 1");
   const saved = await peek("shops/tax");
   assert.deepEqual([saved.gstin, saved.legacyGstin], [B, A]);
 

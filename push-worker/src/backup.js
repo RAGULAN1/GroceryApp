@@ -26,7 +26,7 @@ const FIRST = ["orders", "bills", "creditBook", "creditEntries", "credit", "entr
 // sub-collections (under shops, users, credit ...) - read with one "collection group" question each
 const SUB = ["products", "bills", "meta", "images", "entries", "lists", "codes", "coupons", "combos",
   // each shop's own books (shops/<id>/...)
-  "expenses", "stockIns", "stockOuts", "creditBook", "creditEntries", "suppliers", "supplierDues", "purchaseOrders", "workers", "attendance", "priceLog", "counterPoints", "counterPointEntries"];
+  "expenses", "stockIns", "stockOuts", "creditBook", "creditEntries", "suppliers", "supplierDues", "purchaseOrders", "workers", "attendance", "priceLog", "counterPoints", "counterPointEntries", "gstLog"];
 
 /** The Firestore day a time belongs to: it starts at midnight Pacific time (1:30 PM India in winter, 12:30 PM in summer). */
 export const resetDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);

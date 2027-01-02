@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
+import { gstinNow } from "../../lib/gstMode";
 import { SHOP_PLANS, niceDate, planOf, setShopPlan, todayYmd } from "../../lib/shops";
 import { useStoreSettings } from "../../lib/storeSettings";
 import { feeInvoiceHtml, feeTax, loadFeeInvoices, periodEnd, saveFeeInvoice } from "../../lib/feeInvoices";
@@ -33,7 +34,7 @@ export default function FeeInvoiceBox({ shop, onPaid }) {
 
   const to = okDay(from) ? periodEnd(from, months) : "";
   const label = `${pack.label} - ${months === 12 ? "1 year" : "1 month"}${to ? ` (${niceDate(from)} to ${niceDate(to)})` : ""}`;
-  const tax = feeTax(Number(amount) || 0, shop.gstin, kv.gstin);
+  const tax = feeTax(Number(amount) || 0, gstinNow(shop), kv.gstin);
 
   const load = useCallback(() => {
     loadFeeInvoices(shop.id).then(setList, (e) => setError(e.message));

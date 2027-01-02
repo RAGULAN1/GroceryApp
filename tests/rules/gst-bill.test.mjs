@@ -4,7 +4,7 @@ import { before, test } from "node:test";
 import { billHtml, billText, orderBill, orderHeader, shopHeader } from "../../lib/billPrint.js";
 import { fetchBills, offlineBills, saveBill, syncOfflineBills } from "../../lib/bills.js";
 import { gstStamp } from "../../lib/gstMode.js";
-import { adminUpdateShop, fetchMyShop, fetchShop, fetchShopOrders, updateMyShop } from "../../lib/shops.js";
+import { adminUpdateShop, fetchMyShop, fetchShop, fetchShopOrders, saveGst, updateMyShop } from "../../lib/shops.js";
 import { fetchStoreSettings, saveStoreSettings } from "../../lib/storeSettings.js";
 import { OWNER, as, peek, seed, tryUpdate } from "../setup/emulator.mjs";
 import { makeShop, makeTeam, orderOf, placeOrder } from "../setup/shops.mjs";
@@ -15,6 +15,9 @@ const LINE = { name: "Ponni Rice", unit: "per kg", price: "60", qty: 2, gstRate:
 const DAY0 = "2026-01-01";
 const store = new Map();
 globalThis.localStorage ??= { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, String(v)), removeItem: (k) => void store.delete(k) };
+
+// as the GST box saves it (Shop settings; Admin -> Shops -> Edit)
+const setGstin = (id, gstin, by) => saveGst(id, { gstMode: gstin ? "regular" : "off", gstin }, by);
 
 const html = (b, shop) => billHtml({ title: "Bill", number: b.id, date: b.createdAt, shop: shopHeader(shop, null, b), customer: {}, items: b.items, subtotal: b.subtotal, discount: b.discount, total: b.total, payment: b.payment }, "a4");
 
@@ -31,7 +34,7 @@ test("a counter bill keeps its GSTIN: change it, add it, remove it, and print ag
     assert.equal(paper.includes("Tax Invoice"), !!first, id);
     assert.equal((await peek(`shops/${id}/bills/${made.id}`)).shopGstin, first);
     for (const g of changes) {
-      shop = await as(id, () => updateMyShop({ gstin: g }));
+      shop = await as(id, () => setGstin(id, g));
       assert.equal(shop.gstin, g);
       const [again] = await as(id, () => fetchBills(id, DAY0));
       assert.equal(html(again, shop), paper, `${id} after ${g || "removing"}`);
@@ -47,7 +50,7 @@ test("a bill from before this step uses the shop's GSTIN of that time, also afte
   await as("old", () => updateMyShop({ about: "no GST change" }));
   assert.equal((await peek("shops/old")).legacyGstin, undefined, "nothing saved when the GSTIN stays the same");
   for (const g of [B, ""]) {
-    await as("old", () => updateMyShop({ gstin: g }));
+    await as("old", () => setGstin("old", g));
     assert.equal(await read(), paper);
     assert.equal((await peek("shops/old")).legacyGstin, A);
   }
@@ -59,7 +62,7 @@ test("a bill made without internet keeps the GSTIN of when it was made, not of w
   const made = await saveBill("off1", { lines: [LINE], payment: "cash", ...gstStamp(shop) });
   Object.defineProperty(globalThis.navigator, "onLine", { value: true, configurable: true });
   assert.equal(made.offline, true);
-  const later = await as("off1", () => updateMyShop({ gstin: B }));
+  const later = await as("off1", () => setGstin("off1", B));
   assert.ok(html(offlineBills("off1")[0], later).includes(A), "while it waits");
   assert.equal(await as("off1", () => syncOfflineBills("off1")), 1);
   const [up] = await as("off1", () => fetchBills("off1", DAY0));
@@ -68,9 +71,11 @@ test("a bill made without internet keeps the GSTIN of when it was made, not of w
 });
 
 test("Admin changes a shop's GSTIN: the old one is remembered once", async () => {
-  await as(OWNER, () => adminUpdateShop("adm", { gstin: A }));
+  await as(OWNER, () => setGstin("adm", A, "owner"));
   assert.equal((await peek("shops/adm")).legacyGstin, "");
-  await as(OWNER, () => adminUpdateShop("adm", { gstin: B }));
+  await as(OWNER, () => adminUpdateShop("adm", { about: "x", gstin: "" }));
+  assert.equal((await peek("shops/adm")).gstin, A, "the other settings never change the GSTIN");
+  await as(OWNER, () => setGstin("adm", B, "owner"));
   assert.equal((await peek("shops/adm")).legacyGstin, "");
 });
 
@@ -81,7 +86,9 @@ test("rules: the remembered GSTIN must be the true old one, and nobody of the sh
   assert.equal(await go("mgr", { gstin: B, legacyGstin: B }), 403);
   assert.equal(await go("stranger", { gstin: B, legacyGstin: A }), 403);
   assert.equal(await go("rules", { about: "x" }), 200, "other settings");
-  assert.equal(await go("mgr", { gstin: B, legacyGstin: A }), 200, "as today, a team member with the settings tick");
+  assert.equal(await go("mgr", { gstin: B, legacyGstin: A }), 403, "since step A2 the team never changes GST");
+  assert.equal(await go("mgr", { about: "y", gstin: A }), 200, "an older open page sends the same GSTIN with the other settings");
+  assert.equal(await go("rules", { gstin: B, legacyGstin: A }), 200);
   for (const legacyGstin of [B, ""]) assert.equal(await go("rules", { gstin: A, legacyGstin }), 403, "only once");
   assert.equal(await go("rules", { gstin: A }), 200);
 });
@@ -103,7 +110,7 @@ test("an order keeps the shop's GST details, for the shop, the buyer and Admin",
   };
   const first = await papers();
   for (const x of first) assert.ok(x.includes(A));
-  await as("ord", () => updateMyShop({ gstin: B }));
+  await as("ord", () => setGstin("ord", B));
   assert.deepEqual(await papers(), first);
   // the buyer's copy of an order from before this step: as it was, without GST
   assert.ok(!billText(orderBill({ id: "x", items: [LINE], shopId: "ord", shopName: "S" }, orderHeader({ shopId: "ord", shopName: "S" }, {}))).includes("GST"));

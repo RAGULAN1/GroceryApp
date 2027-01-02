@@ -4,6 +4,7 @@ import SelectBox from "../store/SelectBox";
 import DeliveryAreasEditor from "./DeliveryAreasEditor";
 import { showAlert } from "../../lib/alert";
 import { DISTRICT_AREAS, TN_DISTRICTS } from "../../lib/deliveryAreas";
+import GstSettings from "../seller/GstSettings";
 import RolePicker from "./RolePicker";
 import { ALL_SHOP, SHOP_PAGES, expandShopPerms } from "../../lib/roles";
 import { CLOSE_TIMES, SHOP_DELIVERY, DEFAULT_CLOSE_AT, adminUpdateShop, shopAreas, timeLabel } from "../../lib/shops";
@@ -24,7 +25,6 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
     area: shop.area || "",
     pincode: shop.pincode || "",
     fssai: shop.fssai || "",
-    gstin: shop.gstin || "",
     about: shop.about || "",
     upiId: shop.upiId || "",
     defaultDelivery: shop.defaultDelivery || "self",
@@ -49,7 +49,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
     if (!f.perms.some((k) => SHOP_PAGES.some((p) => p.key === k))) return showAlert("Choose access", "Tick at least one page this shop can open.");
     setBusy(true);
     try {
-      onSaved(await adminUpdateShop(shop.id, { ...f, gstin: f.gstin.toUpperCase() }));
+      onSaved(await adminUpdateShop(shop.id, f));
       onClose();
     } catch (e) {
       showAlert("Could not save", e.message);
@@ -91,8 +91,8 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
       </View>
       <View style={styles.row}>
         {field("fssai", "FSSAI (14 digits)", { keyboardType: "number-pad", maxLength: 14 })}
-        {field("gstin", "GSTIN", { autoCapitalize: "characters", maxLength: 15 })}
       </View>
+      <GstSettings shop={shop} onSaved={onSaved} canEdit by="owner" />
       {field("about", "About the shop", { maxLength: 300 })}
       {field("upiId", "Shop UPI ID (customers 'Pay now by UPI' to this)", { autoCapitalize: "none" })}
       <Text style={styles.label}>Who usually delivers?</Text>

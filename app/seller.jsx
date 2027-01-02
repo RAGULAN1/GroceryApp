@@ -30,6 +30,8 @@ import AttendanceTab from "../components/seller/AttendanceTab";
 import HelpTab from "../components/seller/HelpTab";
 import PosterTab from "../components/seller/PosterTab";
 import ImportProducts from "../components/seller/ImportProducts";
+import { gstModeOf } from "../lib/gstMode";
+import GstSettings from "../components/seller/GstSettings";
 import { gstSuggestion } from "../lib/gstSuggest";
 import { exitDemo, isDemo } from "../lib/demo";
 import PlanNotice from "../components/seller/PlanNotice";
@@ -213,7 +215,7 @@ export function SellerScreen({ viewShopId = "" }) {
             </Pressable>
           </View>
         ) : null}
-        {!shop.team || shopCan(shop, "orders") ? <OpenCloseBar shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} /> : null}
+        {!shop.team || shopCan(shop, "orders") ? <OpenCloseBar shop={shop} onSaved={(s) => setShop({ ...shop, ...s })} /> : null}
         <PlanNotice shop={shop} full={curTab === "dashboard"} />
         {!curTab ? <Text style={styles.muted}>{t("Your shop plan does not include this page. Please contact Kadai Veedhi.")}</Text> : null}
         {curTab === "dashboard" && <DashboardTab shop={shop} orders={feed.orders} onOpen={(k) => (k === "profit-last" ? (setProfitBack(-1), setTab("profit")) : k.startsWith("orders-") ? (setOrderShow(k.slice(7)), setTab("orders")) : setTab(k))} />}
@@ -245,7 +247,7 @@ export function SellerScreen({ viewShopId = "" }) {
         {curTab === "master" && (
           <MasterPanel shopMode kinds={["category", "type", "brand", "size"]} canAdd={shopCan(shop, "master:add")} canEdit={shopCan(shop, "master:edit")} canRemove={shopCan(shop, "master:remove")} />
         )}
-        {curTab === "shop" && <ShopTab shop={shop} onSaved={(s) => setShop(shop.team ? { ...s, team: shop.team } : s)} canEdit={shopCan(shop, "settings:edit")} />}
+        {curTab === "shop" && <ShopTab shop={shop} onSaved={(s) => setShop({ ...shop, ...s })} canEdit={shopCan(shop, "settings:edit")} />}
         {curTab === "team" && <TeamTab shop={shop} />}
       </>
     );
@@ -823,7 +825,8 @@ function ProductsTab({ shop, can = () => true }) {
   const added = new Set(list.map((x) => x.productId).filter(Boolean));
   // stock 5 or less (only items whose stock is counted) -> purchase list for the distributor
   const lowItems = list.filter((x) => x.active !== false && stockOf(x) !== null && stockOf(x) <= 5);
-  // products with no GST rate whose category has a suggestion (lib/gstSuggest.js) - only for shops with a GSTIN
+  // products with no GST rate whose category has a suggestion (lib/gstSuggest.js) - only for shops with GST on
+  const gstOn = gstModeOf(shop) === "regular";
   const noGst = list.filter((x) => x.active !== false && !x.gstRate && gstSuggestion(x.category));
   const fillGst = () =>
     showAlert(t("Fill suggested GST?"), t("{n} products get the suggested GST rate and HSN of their category. Please check them after.", { n: noGst.length }), [
@@ -903,7 +906,7 @@ function ProductsTab({ shop, can = () => true }) {
               ))}
             </View>
           ) : null}
-          {shop.gstin && can("edit") && noGst.length ? (
+          {gstOn && can("edit") && noGst.length ? (
             <View style={styles.lowBox} nativeID="gst-fill">
               <Text style={styles.expiryTitle}>🧾 {t("{n} products have no GST rate", { n: noGst.length })}</Text>
               <Text style={styles.expiryLine}>{t("Fill the suggested GST rate and HSN for their category. You can change any product later in ⋯ More. Please check the rates on gst.gov.in.")}</Text>
@@ -914,7 +917,7 @@ function ProductsTab({ shop, can = () => true }) {
           ) : null}
           {list.length === 0 ? <Text style={styles.muted}>{t("No products yet. Tap \"＋ Add from our list\" to add products with photos in one tap.")}</Text> : null}
           {mine.map((x) => (
-            <ListingRow key={x.id} shopId={shop.id} item={x} gstHint={!!shop.gstin} busy={busy === x.id} canEdit={can("edit")} canRemove={can("remove")} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
+            <ListingRow key={x.id} shopId={shop.id} item={x} gstOn={gstOn} busy={busy === x.id} canEdit={can("edit")} canRemove={can("remove")} onSave={save} onRemove={() => remove(x)} onPhoto={(saved) => setList((l) => l.map((y) => (y.id === saved.id ? saved : y)))} />
           ))}
         </>
       ) : null}
@@ -931,7 +934,7 @@ function ProductsTab({ shop, can = () => true }) {
   );
 }
 
-function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSave, onRemove, onPhoto, gstHint = false }) {
+function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSave, onRemove, onPhoto, gstOn = false }) {
   const { t } = useLang();
   const [price, setPrice] = useState(String(item.price || ""));
   const [mrp, setMrp] = useState(String(item.mrp || ""));
@@ -1029,7 +1032,7 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
             <Text style={{ color: expLeft < 0 ? COLORS.danger : "#B26A00", fontWeight: "800" }}> · ⏳ {expLeft < 0 ? t("expired") : t("{n} days left", { n: expLeft })}</Text>
           ) : null}
         </Text>
-        {oldGst ? (
+        {gstOn && oldGst ? (
           <Text nativeID={`gst-old-${item.id}`} style={styles.gstWarn}>
             ⚠️ GST {oldGst}%: {t("This GST rate is no longer in the list. Choose the correct rate.")}
           </Text>
@@ -1056,7 +1059,7 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
           {canEdit ? <Toggle label={t(item.active === false ? "Hidden" : "Shown")} value={item.active !== false} onChange={(v) => onSave({ ...item, active: v })} /> : null}
           {canRemove ? <Btn danger label="🗑 Remove" onPress={onRemove} /> : null}
           <Pressable nativeID={`more-${item.id}`} onPress={() => setMore(!more)}>
-            <Text style={styles.photoLink}>⋯ {t("Stock, expiry, barcode, GST")}</Text>
+            <Text style={styles.photoLink}>⋯ {t(gstOn ? "Stock, expiry, barcode, GST" : "Stock, expiry, barcode")}</Text>
           </Pressable>
         </View>
         {more ? (
@@ -1078,7 +1081,7 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
                 </Pressable>
               </View>
             </View>
-            <View style={styles.chips}>
+            {gstOn ? <View style={styles.chips}>
               <Text style={styles.priceLabel}>GST %</Text>
               {gstChips.map((r) => (
                 <Pressable key={r || "none"} nativeID={`gst-${item.id}-${r || "none"}`} onPress={() => setGstRate(r)} style={[styles.chipSm, gstRate === r && styles.chipOn, r && r === oldGst && styles.chipOld]}>
@@ -1086,8 +1089,8 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
                 </Pressable>
               ))}
               {gstRate ? <TextInput value={hsn} onChangeText={setHsn} placeholder="HSN" placeholderTextColor="#aaa" style={[styles.priceInput, { width: 90 }]} maxLength={8} /> : null}
-            </View>
-            {gstHint && gstSuggestion(item.category) ? (
+            </View> : null}
+            {gstOn && gstSuggestion(item.category) ? (
               <View style={styles.chips} nativeID={`gst-hint-${item.id}`}>
                 <Text style={styles.hint}>
                   💡 {t("Suggested")}: {gstSuggestion(item.category).rate}% · HSN {gstSuggestion(item.category).hsn}
@@ -1199,7 +1202,6 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
     address: shop.address || "",
     pincode: shop.pincode || "",
     fssai: shop.fssai || "",
-    gstin: shop.gstin || "",
     about: shop.about || "",
     upiId: shop.upiId || "",
     closeAt: shop.closeAt || DEFAULT_CLOSE_AT,
@@ -1253,12 +1255,13 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
         <View style={[{ gap: 8 }, isWide && { flexDirection: "row" }]}>
           <TextInput value={f.pincode} onChangeText={(v) => set("pincode")(v.replace(/\D/g, ""))} placeholder={t("Pincode")} keyboardType="number-pad" maxLength={6} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
           <TextInput value={f.fssai} onChangeText={(v) => set("fssai")(v.replace(/\D/g, ""))} placeholder={t("FSSAI no. (14 digits)")} keyboardType="number-pad" maxLength={14} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
-          <TextInput value={f.gstin} onChangeText={(v) => set("gstin")(v.toUpperCase())} placeholder={t("GSTIN (optional)")} maxLength={15} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} />
         </View>
         <UpiNotice shop={shop} />
         <TextInput nativeID="det-upi" value={f.upiId} onChangeText={(v) => set("upiId")(v.trim())} placeholder={t("Your UPI ID for 'Pay now by UPI' (e.g. shopname@okaxis)")} placeholderTextColor="#9AA096" autoCapitalize="none" style={styles.input} />
         <TextInput value={f.about} onChangeText={set("about")} placeholder={t("About your shop (shown to customers)")} placeholderTextColor="#9AA096" style={styles.input} maxLength={300} />
       </View>
+
+      <GstSettings shop={shop} onSaved={onSaved} canEdit={canEdit && !shop.team} by={shop.superView ? "owner" : "shop"} />
 
       <View style={[styles.card, { gap: 8 }]}>
         <Text style={styles.h2}>🕗 {t("Closing time")}</Text>

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { SHOP_DELIVERY, SHOP_PLANS, SHOP_STATUS, deleteShop, fetchAllShops, nextPaidUntil, niceDate, planDue, planLine, planState, setShopPlan, setShopStatus, todayYmd } from "../../lib/shops";
+import { gstinNow } from "../../lib/gstMode";
 import { useRoles } from "../../lib/roles";
 import { FSearch, FilterPanel } from "./AdminFilters";
 import UserTabs, { daysAgo, timeOf } from "./UserTabs";
@@ -150,7 +151,7 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
             </Text>
             <Text style={styles.line}>
               🧾 FSSAI: {x.fssai || "not given"}
-              {x.gstin ? `   GSTIN: ${x.gstin}` : ""}
+              {gstinNow(x) ? `   GSTIN: ${x.gstin}` : "   GST: off"}
             </Text>
             <Text style={styles.line}>🚚 {SHOP_DELIVERY[x.defaultDelivery || "self"]?.label || "-"}</Text>
             {x.about ? <Text style={styles.line}>💬 {x.about}</Text> : null}

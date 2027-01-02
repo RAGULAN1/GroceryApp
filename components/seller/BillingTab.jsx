@@ -9,7 +9,7 @@ import { PAYMENT_MODES, billLabel, billTotals, fetchBills, offlineBills, payment
 import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
 import { cleanCode, ensureCodes, findByCode, linkBarcode, showCode } from "../../lib/productCodes";
 import { PAPERS, billText, getPaper, printBill, setPaper, shopHeader } from "../../lib/billPrint";
-import { gstStamp } from "../../lib/gstMode";
+import { gstModeOf, gstStamp } from "../../lib/gstMode";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
 import { fetchListings, stockOf } from "../../lib/shops";
@@ -598,7 +598,7 @@ export default function BillingTab({ shop }) {
           <View style={styles.row}>
             <TextInput nativeID="bill-phone" value={custPhone} onChangeText={setCustPhone} placeholder={t("Customer mobile (optional)")} keyboardType="phone-pad" placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 140 }]} />
             <TextInput nativeID="bill-name" value={custName} onChangeText={setCustName} placeholder={t("Name (optional)")} placeholderTextColor="#9AA096" style={[styles.input, { flex: 1, minWidth: 120 }]} />
-            {shop.gstin ? (
+            {gstModeOf(shop) === "regular" ? (
               <TextInput value={custGstin} onChangeText={(v) => setCustGstin(v.toUpperCase())} placeholder={t("Customer GSTIN (optional)")} placeholderTextColor="#9AA096" maxLength={15} style={[styles.input, { flex: 1, minWidth: 160 }]} />
             ) : null}
           </View>

@@ -3,6 +3,7 @@ import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, Vie
 import SelectBox from "../store/SelectBox";
 import { showAlert } from "../../lib/alert";
 import { DISTRICT_AREAS, TN_DISTRICTS } from "../../lib/deliveryAreas";
+import { validGstin } from "../../lib/gstMode";
 import { whatsappLink } from "../../lib/orderText";
 import { SIGNIN_LINK, createSellerAccount, loginMessage, makeTempPassword } from "../../lib/sellerAccounts";
 import { SHOP_DELIVERY } from "../../lib/shops";
@@ -39,9 +40,10 @@ export default function AddShopForm({ onCreated, onClose }) {
     if (f.address.trim().length < 5) return showAlert("Address", "Please type the shop address.");
     if (!f.area.trim()) return showAlert("Area", "Please choose or type the shop's area.");
     if (f.fssai && !/^\d{14}$/.test(f.fssai.replace(/\s/g, ""))) return showAlert("FSSAI", "FSSAI number has 14 digits (or leave it empty).");
+    if (f.gstin.trim() && !validGstin(f.gstin.trim().toUpperCase())) return showAlert("GSTIN", "This GSTIN is not correct. It has 15 letters and numbers, like 33ABCDE1234F1Z5 (or leave it empty).");
     setBusy(true);
     try {
-      const form = { ...f, mobile: f.mobile.replace(/\D/g, "").slice(-10), fssai: f.fssai.replace(/\s/g, ""), gstin: f.gstin.toUpperCase() };
+      const form = { ...f, mobile: f.mobile.replace(/\D/g, "").slice(-10), fssai: f.fssai.replace(/\s/g, ""), gstin: f.gstin.trim().toUpperCase() };
       const login = await createSellerAccount(form);
       setDone({ shop: form, login });
       onCreated?.();

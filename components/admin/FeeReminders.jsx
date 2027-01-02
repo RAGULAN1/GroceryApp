@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SITE_URL } from "../../constants/store";
+import { gstinNow } from "../../lib/gstMode";
 import { niceDate, planState } from "../../lib/shops";
 import { useStoreSettings } from "../../lib/storeSettings";
 import { feeTax } from "../../lib/feeInvoices";
@@ -25,7 +26,7 @@ export function feeDue(shop, kv = {}) {
   const p = planState(shop);
   if (!p.plan?.fee) return null;
   if (!kv.gstin) return { fee: p.plan.fee, gst: 0, total: p.plan.fee };
-  const t = feeTax(p.plan.fee, shop.gstin, kv.gstin);
+  const t = feeTax(p.plan.fee, gstinNow(shop), kv.gstin);
   return { fee: t.taxable, gst: t.total - t.taxable, total: t.total };
 }
 
