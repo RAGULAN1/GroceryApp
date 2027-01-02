@@ -28,7 +28,8 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [ ] Owner: ask shops to count their fast-selling products once and type the correct stock number
 - [x] A5 published 2 Jan 2027: GST reports by each bill's own GSTIN, GST summary in the CA file, "Please confirm your GST" once for older GSTIN shops
 - [ ] A4 (Composition bills) waits for the GST helpline's answers
-- [ ] Next step: B1, shop type list (Admin > Master)
+- [x] B1 published 2 Jan 2027: shop type list (Admin > Master > Shop types), owner only
+- [ ] Next step: B2, the type on each shop
 
 ## 1. You do in Admin (free, needed soon)
 
