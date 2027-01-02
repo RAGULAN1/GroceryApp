@@ -26,7 +26,9 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 - [x] Published 2 Jan 2027: A3, list of products with no GST rate, a sample bill, and GST rate warnings in billing and on orders
 - [x] Published 2 Jan 2027: saving a product sends only what was changed, so the stock number stays right (My products, Excel list, Admin prices and edit)
 - [ ] Owner: ask shops to count their fast-selling products once and type the correct stock number
-- [ ] Next step: A5, GST reports and "Please confirm your GST". A4 (Composition bills) waits for the GST helpline's answers
+- [x] A5 published 2 Jan 2027: GST reports by each bill's own GSTIN, GST summary in the CA file, "Please confirm your GST" once for older GSTIN shops
+- [ ] A4 (Composition bills) waits for the GST helpline's answers
+- [ ] Next step: B1, shop type list (Admin > Master)
 
 ## 1. You do in Admin (free, needed soon)
 
