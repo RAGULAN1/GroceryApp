@@ -46,6 +46,7 @@ import Seo from "../components/store/Seo";
 import { COLORS } from "../constants/store";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { useLang } from "../lib/i18n";
+import { shopTypeInfo, useShopTypes } from "../lib/shopTypes";
 import { showAlert } from "../lib/alert";
 import { photoFor, useCatalog } from "../lib/catalog";
 import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
@@ -1180,7 +1181,8 @@ function OwnItemForm({ busy, onSave }) {
 // ---------------- Shop settings ----------------
 
 function ShopTab({ shop, onSaved, canEdit = true }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
+  const type = shopTypeInfo(shop, useShopTypes());
   const { isWide } = useStoreLayout();
   const [f, setF] = useState(() => ({
     shopName: shop.shopName || "",
@@ -1233,6 +1235,7 @@ function ShopTab({ shop, onSaved, canEdit = true }) {
       <View style={[styles.card, { gap: 8 }]} nativeID="shop-details">
         <Text style={styles.h2}>🏪 {t("Shop details")}</Text>
         <Text style={styles.hint}>{t("Shown to customers and printed on your bills. Login ID (mobile): {mobile}", { mobile: shop.mobile })}</Text>
+        <Text nativeID="det-type" style={styles.hint}>{type.emoji} {t("Shop type: {type}. To change it, please contact Kadai Veedhi.", { type: (lang === "ta" && type.nameTa) || type.name })}</Text>
         <View style={[{ gap: 8 }, isWide && { flexDirection: "row" }]}>
           <TextInput nativeID="det-shopName" value={f.shopName} onChangeText={set("shopName")} placeholder={t("Shop name")} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} maxLength={80} />
           <TextInput value={f.ownerName} onChangeText={set("ownerName")} placeholder={t("Owner name")} placeholderTextColor="#9AA096" style={[styles.input, isWide && { flex: 1 }]} maxLength={60} />

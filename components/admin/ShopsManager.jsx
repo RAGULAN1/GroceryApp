@@ -15,16 +15,22 @@ import { whatsappLink } from "../../lib/orderText";
 import FeeInvoiceBox from "./FeeInvoiceBox";
 import FeeReminders, { FeeHelp } from "./FeeReminders";
 import NoUpiShops from "./NoUpiShops";
+import { DEFAULT_TYPE, shopTypeInfo, useShopTypes } from "../../lib/shopTypes";
 import { shopUpiId } from "../../lib/upi";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
+const typeLabel = (shop, types) => {
+  const t = shopTypeInfo(shop, types);
+  return `${t.emoji} ${t.name}`;
+};
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 
 /** Admin -> 👥 Users -> 🏪 Shops (owner only): add partner shops (creates their seller login), plan payment, block / unblock, sales. */
 /** superAdmin: the owner - may open any shop's full screen (/admin-shop?id=...). */
 export default function ShopsManager({ orders = [], superAdmin = false }) {
   const router = useRouter();
+  const types = useShopTypes();
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [show, setShow] = useState("all");
@@ -142,6 +148,10 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
                 </Text>
               </View>
             </View>
+            <Text nativeID={`shop-type-${x.id}`} style={styles.line}>
+              {typeLabel(x, types)}
+              {x.status === "pending" ? " - check this before you approve (✏️ Edit to change)" : ""}
+            </Text>
             <Text style={styles.line}>👤 {x.ownerName}   📞 {x.mobile}{x.email ? `   ✉️ ${x.email}` : ""}</Text>
             <Text style={styles.line}>
               📍 {x.address}
@@ -375,7 +385,7 @@ export default function ShopsManager({ orders = [], superAdmin = false }) {
         </View>
       ) : null}
       {shown.map((x) => (
-        <ShopRow key={x.id} shop={x} quiet={x.status === "approved" && (lastOrder[x.id] || 0) < month} onOpen={() => openShop(x)} onMenu={() => setMenuFor(x)} />
+        <ShopRow key={x.id} shop={x} types={types} quiet={x.status === "approved" && (lastOrder[x.id] || 0) < month} onOpen={() => openShop(x)} onMenu={() => setMenuFor(x)} />
       ))}
 
     </View>
@@ -404,7 +414,7 @@ export function ShopSalesReport({ orders = [] }) {
 }
 
 /** One compact line in Users -> Shops: name, contact, plan, status, ⋮. Tap the name for full details. */
-function ShopRow({ shop, quiet, onOpen, onMenu }) {
+function ShopRow({ shop, types, quiet, onOpen, onMenu }) {
   const { plan } = planState(shop);
   const due = planDue(shop);
   const planText = shop.status !== "approved" ? (plan ? plan.label : "-") : planLine(shop);
@@ -415,6 +425,7 @@ function ShopRow({ shop, quiet, onOpen, onMenu }) {
       <Pressable nativeID={`shop-name-${shop.id}`} onPress={onOpen} style={({ hovered }) => [{ flex: 2.2, minWidth: 150 }, hovered && { opacity: 0.7 }]} accessibilityHint="Opens the full details">
         <Text style={[styles.rowName, styles.link]}>{shop.shopName}</Text>
         <Text style={styles.small}>{[shop.area, shop.district].filter(Boolean).join(", ")}</Text>
+        {(shop.shopType || DEFAULT_TYPE) !== DEFAULT_TYPE ? <Text style={styles.small}>{typeLabel(shop, types)}</Text> : null}
       </Pressable>
       <View style={{ flex: 2, minWidth: 130 }}>
         <Text style={styles.rowText}>👤 {shop.ownerName || "-"}</Text>

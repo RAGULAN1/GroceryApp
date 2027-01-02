@@ -33,6 +33,8 @@ import { fetchMyStaffRecord, isRiderOnly } from "../lib/staff";
 import { shopOfLogin } from "../lib/sellerAccounts";
 import { fetchMyMember } from "../lib/shopTeam";
 import { myRiderRequest, signUpRider, signUpShop } from "../lib/selfSignup";
+import { useShopTypes } from "../lib/shopTypes";
+import ShopTypePicker from "../components/store/ShopTypePicker";
 import BackButton from "../components/store/BackButton";
 
 // Only decides which screen to open after login. Real admin access is enforced by
@@ -59,6 +61,11 @@ const CAN_SIGN_UP = ["shop", "rider"];
 const wrongLink = (only, theirs) =>
   `This page is only for ${WHO[only]}. Please use kadaiveedhistore.com${theirs ? LINKS[theirs] : "/signin"}${theirs ? "" : " (customers)"}.`;
 
+/** Loads the list only when a new shop signs up. */
+function SignUpTypes({ value, onChange }) {
+  return <ShopTypePicker types={useShopTypes()} value={value} onChange={onChange} both />;
+}
+
 export default function LoginScreen({ as: asProp }) {
   const router = useRouter();
   // e.g. /login-screen?returnTo=/checkout - where to go back to after logging in
@@ -75,6 +82,7 @@ export default function LoginScreen({ as: asProp }) {
   const [loginId, setLoginId] = useState(""); // mobile number or email (Login tab)
   // new shop / rider sign up
   const [shopName, setShopName] = useState("");
+  const [shopType, setShopType] = useState("");
   const [area, setArea] = useState("");
   const [district, setDistrict] = useState("");
   const [vehicle, setVehicle] = useState("");
@@ -173,7 +181,7 @@ export default function LoginScreen({ as: asProp }) {
     setLoading(true);
     try {
       if (only === "shop") {
-        const auth = await signUpShop({ shopName, ownerName: name, mobile, email, password, district, area });
+        const auth = await signUpShop({ shopName, shopType, ownerName: name, mobile, email, password, district, area });
         await startCustomer(auth, { name: name.trim(), phone: `+91${cleanMobile(mobile)}` }, "/shop");
         return;
       }
@@ -404,6 +412,12 @@ export default function LoginScreen({ as: asProp }) {
     body = (
       <>
         {shopForm ? field("Shop name / கடையின் பெயர்", { nativeID: "su-shop", placeholder: "e.g. Sri Murugan Stores", value: shopName, onChangeText: setShopName, maxLength: 60 }) : null}
+        {shopForm ? (
+          <View style={styles.inputBox} nativeID="su-type">
+            <Text style={styles.inputLabel}>Shop type / கடை வகை</Text>
+            <SignUpTypes value={shopType} onChange={setShopType} />
+          </View>
+        ) : null}
         {field(shopForm ? "Owner name / உரிமையாளர் பெயர்" : "Your name / உங்கள் பெயர்", { nativeID: "su-name", placeholder: "Enter the name", value: name, onChangeText: setName, autoComplete: "name", maxLength: 60 })}
         <View style={styles.inputBox}>
           <Text style={styles.inputLabel}>Mobile number / மொபைல் எண்</Text>

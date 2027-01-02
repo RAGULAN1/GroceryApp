@@ -7,11 +7,14 @@ import { validGstin } from "../../lib/gstMode";
 import { whatsappLink } from "../../lib/orderText";
 import { SIGNIN_LINK, createSellerAccount, loginMessage, makeTempPassword } from "../../lib/sellerAccounts";
 import { SHOP_DELIVERY } from "../../lib/shops";
+import { DEFAULT_TYPE, useShopTypes } from "../../lib/shopTypes";
+import ShopTypePicker from "../store/ShopTypePicker";
 
 const GREEN = "#1A2E1A";
 const ACCENT = "#C4622D";
 const EMPTY = () => ({
   shopName: "",
+  shopType: DEFAULT_TYPE,
   ownerName: "",
   mobile: "",
   email: "",
@@ -28,6 +31,7 @@ const EMPTY = () => ({
 /** Admin -> 🏪 Shops -> ➕ Add shop: creates the seller's login (mobile number + temporary password) and the approved shop. */
 export default function AddShopForm({ onCreated, onClose }) {
   const [f, setF] = useState(EMPTY);
+  const types = useShopTypes();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null); // { shop, login }
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
@@ -112,6 +116,8 @@ export default function AddShopForm({ onCreated, onClose }) {
         {input("shopName", "Shop name *", { style: { flex: 1, minWidth: 180 }, maxLength: 80 })}
         {input("ownerName", "Owner name *", { style: { flex: 1, minWidth: 160 }, maxLength: 60 })}
       </View>
+      <Text style={styles.label}>Shop type</Text>
+      <ShopTypePicker types={types} value={f.shopType} onChange={set("shopType")} />
       <View style={styles.row}>
         {input("mobile", "Owner mobile * (Login ID)", { style: { flex: 1, minWidth: 160 }, keyboardType: "phone-pad", maxLength: 14 })}
         {input("email", "Email (optional - for 'Forgot password')", { style: { flex: 1.4, minWidth: 200 }, keyboardType: "email-address", autoCapitalize: "none" })}

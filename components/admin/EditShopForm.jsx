@@ -8,6 +8,8 @@ import GstSettings from "../seller/GstSettings";
 import RolePicker from "./RolePicker";
 import { ALL_SHOP, SHOP_PAGES, expandShopPerms } from "../../lib/roles";
 import { CLOSE_TIMES, SHOP_DELIVERY, DEFAULT_CLOSE_AT, adminUpdateShop, shopAreas, timeLabel } from "../../lib/shops";
+import { DEFAULT_TYPE, useShopTypes } from "../../lib/shopTypes";
+import ShopTypePicker from "../store/ShopTypePicker";
 import { badNewUpiId } from "../../lib/upi";
 
 const GREEN = "#1A2E1A";
@@ -38,6 +40,9 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
     role: shop.role || "Full shop",
     perms: Array.isArray(shop.perms) ? expandShopPerms(shop.perms) : [...ALL_SHOP],
   }));
+  const types = useShopTypes();
+  const oldType = shop.shopType || DEFAULT_TYPE;
+  const [shopType, setShopType] = useState(oldType);
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const areas = DISTRICT_AREAS[f.district] || [];
@@ -49,7 +54,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
     if (!f.perms.some((k) => SHOP_PAGES.some((p) => p.key === k))) return showAlert("Choose access", "Tick at least one page this shop can open.");
     setBusy(true);
     try {
-      onSaved(await adminUpdateShop(shop.id, f));
+      onSaved(await adminUpdateShop(shop.id, shopType === oldType ? f : { ...f, shopType }));
       onClose();
     } catch (e) {
       showAlert("Could not save", e.message);
@@ -72,6 +77,9 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
         {field("shopName", "Shop name", { maxLength: 80 })}
         {field("ownerName", "Owner name", { maxLength: 60 })}
       </View>
+      <Text style={styles.label}>Shop type (only you can change it)</Text>
+      <ShopTypePicker types={types} value={shopType} onChange={setShopType} />
+      <Text style={styles.small}>For now every type works like Grocery.</Text>
       <View style={styles.row}>
         {field("mobile", "Shop phone (shown to customers)", { keyboardType: "phone-pad", maxLength: 14 })}
         {field("email", "Email", { keyboardType: "email-address", autoCapitalize: "none" })}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../../lib/alert";
 import { saveMaster, setMasterActive } from "../../lib/masters";
+import { fetchAllShops } from "../../lib/shops";
 import { DEFAULT_TYPE, SHOPTYPE_KIND, STARTER_TYPES, isStarterType, loadShopTypes, mergeTypes, newTypeId, typeProblem } from "../../lib/shopTypes";
 import { autoTamil } from "../../lib/tamil";
 
@@ -74,6 +75,19 @@ export default function ShopTypePanel() {
     if (ok) setForm(EMPTY);
   };
 
+  // a type that shops still have is not removed
+  const remove = async (t) => {
+    setBusy(t.id);
+    try {
+      const used = (await fetchAllShops()).filter((s) => s.shopType === t.id);
+      if (used.length) return showAlert("Still in use", `${used.length} shop(s) have the type "${t.name}": ${used.slice(0, 5).map((s) => s.shopName).join(", ")}${used.length > 5 ? " ..." : ""}. Change their type first, then remove it.`);
+    } catch (e) {
+      return showAlert("Not removed", e.message);
+    } finally {
+      setBusy("");
+    }
+    await toggle(t, false);
+  };
   const toggle = (t, on) => run(t.id, () => (t.saved ? setMasterActive(t.id, on) : put(t, { active: on })), on ? `✅ "${t.name}" is back in the list.` : `🗑 Removed "${t.name}".`);
 
   const row = (t) => (
@@ -100,7 +114,7 @@ export default function ShopTypePanel() {
             <Text style={styles.smallBtnText}>✏️ Edit</Text>
           </Pressable>
           {t.id === DEFAULT_TYPE ? null : (
-            <Pressable nativeID={`shoptype-remove-${t.id}`} disabled={!!busy} onPress={() => toggle(t, false)} style={styles.smallBtn}>
+            <Pressable nativeID={`shoptype-remove-${t.id}`} disabled={!!busy} onPress={() => remove(t)} style={styles.smallBtn}>
               <Text style={styles.smallBtnText}>🗑 Remove</Text>
             </Pressable>
           )}
@@ -117,7 +131,7 @@ export default function ShopTypePanel() {
     <View style={styles.wrap} nativeID="shoptype-panel">
       <Text style={styles.crumb}>🗂️ Master</Text>
       <Text style={styles.h1}>🏬 Shop types</Text>
-      <Text style={styles.muted}>The kinds of shops in Kadai Veedhi. Shops and buyers do not see these yet: every shop still works as Grocery.</Text>
+      <Text style={styles.muted}>The kinds of shops in Kadai Veedhi. Choose the type of a shop in Users → Shops → Add shop or Edit. A new shop chooses it when it signs up. For now every type works like Grocery.</Text>
       {error ? (
         <View style={styles.card}>
           <Text nativeID="shoptype-error" style={styles.bad}>⚠️ {error} These are the four starting types. You can change them when the list loads.</Text>
