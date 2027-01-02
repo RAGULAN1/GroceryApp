@@ -4,34 +4,62 @@ Updated: 2 Jan 2027. All five PLAN.md build groups (A to E) are live on kadaivee
 
 ## 0. COMMON_APP_PLAN.md (common app for all shop types)
 
+### Next
+
+- [ ] B3, separate lists for each shop type, so "Biryani" does not show in grocery shops. Starts when the owner says "start B3"
+
+### With a date
+
+- [ ] Sunday 3 Jan 2027 after 12:30 PM: check that the first automatic daily backup, with photos, is complete (Admin > Server & backups)
+- [ ] From about 8 Jan 2027, with the owner's OK: 0.3 part 2, the database rule for UPI orders
+- [ ] From about 9 Jan 2027, with the owner's OK: D1 part 3, the credit book rules accept only the new way
+
+### Owner to do
+
+- [ ] Do not approve a hotel yet: every type still works like Grocery until the hotel steps (stage E) and the GST answer
+- [ ] Thirumurugan stores has no UPI ID: add it, or allow full payment at the shop. Until then its buyers can only use cash on delivery
+- [ ] Turn on Admin notifications on the phone (Catalogue > Combos & coupons)
+- [ ] Tell the shops that a billing person can no longer open a credit book or record a payment
+- [ ] Ask shops to count their fast-selling products once and type the correct stock number
+- [ ] If a Composition shop has its GSTIN in the app, ask it to turn GST off until step A4 is ready
+- [ ] Download one backup file, so that putting back a real file can be tested
+
+### Ask the GST helpline (free, 1800-103-4786)
+
+- [ ] Composition shops: the exact words on the bill, and can they sell through this app? (A4 waits for this)
+- [ ] The bill title when a GST shop sells only 0% items (A4)
+- [ ] Sales to another state (IGST). Bills always show CGST + SGST now (A4)
+- [ ] Who pays GST on orders through the app, and on hotel food: the shop or Kadai Veedhi? (A4, and before the first hotel)
+- [ ] A combo of products with different GST rates. Until then a GST shop should use products with the same rate
+
+### Later steps
+
+- [ ] A4, Composition bills: waits for the GST answers
+- [ ] B4, the buyer chooses the shop type
+- [ ] C1, pickup code, and C3, correct words for Tick & Pick orders
+- [ ] D2 to D6, credit book: the shop owner's screen, link the buyer's login, the buyer sees their own book, pay with it at checkout
+- [ ] E1 to E7, hotel
+- [ ] F1 to F3, electrical and plumbing. First ask if these shops need a licence number on the bill
+- [ ] Look at a small odd list named "products" in the live database. Nothing is deleted without the owner's OK
+
+### Done
+
 - [x] 0.1 test kit, 0.2 backup gap
 - [x] Published 1 Jan 2027: 0.3 part 1 (a shop's UPI goes only to its own UPI ID), C2 (full payment at the shop, off by default), C2b part 1 (half-now balance not paid)
-- [ ] Thirumurugan stores has no UPI ID: add it, or allow full payment at the shop. Until then its buyers can only use cash on delivery
-- [ ] 0.3 part 2, the database rule for UPI orders: from about 8 Jan 2027
 - [x] Published 1 Jan 2027: 0.4 part 1 (backup in small runs 11:30 AM - 12:20 PM, warnings, Admin shows complete or what is missing)
 - [x] 2 Jan 2027: Back up now on the real server is complete (31 collections, 676 records)
-- [ ] Owner: turn on Admin notifications on the phone (Catalogue > Combos & coupons)
-- [ ] Sunday 3 Jan 2027 after 12:30 PM: check that the first automatic daily backup, with photos, is complete
 - [x] Published 2 Jan 2027: 0.4 part 2 (test of putting a backup back). Still to do: the same test with one real downloaded file
 - [x] Published 2 Jan 2027: K1, coupons for each shop (shop screen > Coupons). The shop pays its own discount, only the shop admin changes them, only for orders from that shop's own page
 - [x] Published 2 Jan 2027: A1 (each bill and order keeps its own GST details)
 - [x] Published 2 Jan 2027: K2, combos for each shop (shop screen > Combos), on that shop's own page, online orders only
-- [ ] Owner: ask the GST helpline 1800-103-4786 about a combo of products with different GST rates. Until then a GST shop should use products with the same rate
 - [x] Published 2 Jan 2027: D1 parts 1 and 2, with C2b part 2 ("Add to credit book"). Only the shop owner opens a book, records payments and cancels credit bills
-- [ ] D1 part 3, rules accept only the new way: from about 9 Jan 2027, with the owner's OK
-- [ ] Owner: tell the shops that a billing person can no longer open a credit book or record a payment
 - [x] Published 2 Jan 2027: S1, cancelling a counter bill or an accepted order puts the stock back once, only for products whose stock is counted
 - [x] Published 2 Jan 2027: A2, "My shop has GST" on / off in Shop settings (only the shop admin and the Super Admin, with a list of past changes)
-- [ ] Owner: if a Composition shop has its GSTIN in the app, ask it to turn GST off until step A4 is ready
 - [x] Published 2 Jan 2027: A3, list of products with no GST rate, a sample bill, and GST rate warnings in billing and on orders
 - [x] Published 2 Jan 2027: saving a product sends only what was changed, so the stock number stays right (My products, Excel list, Admin prices and edit)
-- [ ] Owner: ask shops to count their fast-selling products once and type the correct stock number
 - [x] A5 published 2 Jan 2027: GST reports by each bill's own GSTIN, GST summary in the CA file, "Please confirm your GST" once for older GSTIN shops
-- [ ] A4 (Composition bills) waits for the GST helpline's answers
 - [x] B1 published 2 Jan 2027: shop type list (Admin > Master > Shop types), owner only
 - [x] B2 published 2 Jan 2027: the type on each shop (sign-up, Add shop, Edit shop), only the Super Admin changes it later
-- [ ] Do not approve a hotel yet: every type still works like Grocery until the hotel steps (stage E) and the GST answer
-- [ ] Next step: B3, separate lists for each type (starts when the owner is back)
 
 ## 1. You do in Admin (free, needed soon)
 
