@@ -46,7 +46,7 @@ import Seo from "../components/store/Seo";
 import { COLORS } from "../constants/store";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { useLang } from "../lib/i18n";
-import { shopTypeInfo, useShopTypes } from "../lib/shopTypes";
+import { shopTypeInfo, typeKey, useShopTypes } from "../lib/shopTypes";
 import { showAlert } from "../lib/alert";
 import { photoFor, useCatalog } from "../lib/catalog";
 import { pickPhotoWeb, useProductPhoto } from "../lib/customImages";
@@ -67,7 +67,7 @@ import DistributorOrder from "../components/admin/DistributorOrder";
 import SupplierPanel from "../components/admin/SupplierPanel";
 import MasterPanel, { withTa } from "../components/admin/MasterPanel";
 import { cleanDate, daysLeft, expiringSoon, EXPIRY_WARN_DAYS } from "../lib/expiry";
-import { loadMasters, useCategories } from "../lib/masters";
+import { forType, loadMasters, useCategories } from "../lib/masters";
 import { cleanRate, useGstRates } from "../lib/gst";
 import { shopCan } from "../lib/roles";
 import {
@@ -247,7 +247,7 @@ export function SellerScreen({ viewShopId = "" }) {
           </>
         )}
         {curTab === "master" && (
-          <MasterPanel shopMode kinds={["category", "type", "brand", "size"]} canAdd={shopCan(shop, "master:add")} canEdit={shopCan(shop, "master:edit")} canRemove={shopCan(shop, "master:remove")} />
+          <MasterPanel shopMode shopType={shop.shopType} kinds={["category", "type", "brand", "size"]} canAdd={shopCan(shop, "master:add")} canEdit={shopCan(shop, "master:edit")} canRemove={shopCan(shop, "master:remove")} />
         )}
         {curTab === "shop" && <ShopTab shop={shop} onSaved={(s) => setShop({ ...shop, ...s })} canEdit={shopCan(shop, "settings:edit")} />}
         {curTab === "team" && <TeamTab shop={shop} />}
@@ -900,13 +900,13 @@ function ProductsTab({ shop, can = () => true }) {
       ) : null}
 
       {mode === "pick" ? (
-        <PickFromCatalog catalog={catalog} q={sq} added={added} busy={busy} onAdd={(p) => save({ productId: p.id, name: p.name, nameTa: p.nameTa, unit: p.unit, category: p.category, emoji: p.emoji, price: String(parsePrice(p.price)), mrp: p.mrp ? String(parsePrice(p.mrp)) : "", inStock: true, active: true })} />
+        <PickFromCatalog shopType={shop.shopType} catalog={catalog} q={sq} added={added} busy={busy} onAdd={(p) => save({ productId: p.id, name: p.name, nameTa: p.nameTa, unit: p.unit, category: p.category, emoji: p.emoji, price: String(parsePrice(p.price)), mrp: p.mrp ? String(parsePrice(p.mrp)) : "", inStock: true, active: true })} />
       ) : null}
 
       {mode === "import" ? (
         <ImportProducts shop={shop} list={list} canAdd={can("add")} canEdit={can("edit")} onDone={(all) => setList([...all].sort((a, b) => String(a.name).localeCompare(String(b.name))))} />
       ) : null}
-      {mode === "own" ? <OwnItemForm busy={busy === "new"} onSave={async (item) => (await save(item)) && setMode("mine")} /> : null}
+      {mode === "own" ? <OwnItemForm shopType={shop.shopType} busy={busy === "new"} onSave={async (item) => (await save(item)) && setMode("mine")} /> : null}
     </View>
   );
 }
@@ -1098,12 +1098,15 @@ function ListingRow({ shopId, item, busy, canEdit = true, canRemove = true, onSa
   );
 }
 
-function PickFromCatalog({ catalog, q, added, busy, onAdd }) {
+function PickFromCatalog({ shopType, catalog, q, added, busy, onAdd }) {
   const { t } = useLang();
+  const cats = useCategories(shopType || undefined);
   const results = useMemo(() => {
-    const list = q ? catalog.filter((p) => `${p.name} ${p.nameTa || ""} ${p.category}`.toLowerCase().includes(q)) : catalog;
+    // our list is groceries; another shop type sees only what is in its own categories
+    const forMe = typeKey(shopType) === "grocery" ? catalog : catalog.filter((p) => cats.some((c) => c.name === p.category));
+    const list = q ? forMe.filter((p) => `${p.name} ${p.nameTa || ""} ${p.category}`.toLowerCase().includes(q)) : forMe;
     return list.slice(0, 40);
-  }, [catalog, q]);
+  }, [catalog, q, cats, shopType]);
   return (
     <View style={{ gap: 8 }}>
       <Text style={styles.hint}>{t("Tap Add - it is added with our price. Then change the price to yours in \"My products\".")}</Text>
@@ -1128,9 +1131,9 @@ function PickFromCatalog({ catalog, q, added, busy, onAdd }) {
   );
 }
 
-function OwnItemForm({ busy, onSave }) {
+function OwnItemForm({ shopType, busy, onSave }) {
   const { t } = useLang();
-  const CATEGORIES = useCategories(); // built-in + new ones from Admin -> Master
+  const CATEGORIES = useCategories(shopType || undefined); // this shop type's categories (Admin -> Master)
   const [f, setF] = useState({ name: "", unit: "", price: "", mrp: "", category: "", emoji: "🛒", type: "", brand: "" });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   // Master lists (categories -> types, quantities; brands) - the shop can add missing ones in its Master page
@@ -1141,7 +1144,7 @@ function OwnItemForm({ busy, onSave }) {
   const cat = masters.find((m) => m.kind === "category" && m.active && m.name === f.category);
   const typeList = cat ? masters.filter((m) => m.kind === "type" && m.active && m.parent === cat.id) : [];
   const sizeList = cat ? masters.filter((m) => m.kind === "size" && m.active && m.parent === cat.id) : [];
-  const brandList = masters.filter((m) => m.kind === "brand" && m.active);
+  const brandList = masters.filter((m) => m.kind === "brand" && m.active && forType(m, shopType));
   const pick = (k, list) => (v) => {
     const e = list.find((x) => withTa(x) === v);
     setF((x) => {

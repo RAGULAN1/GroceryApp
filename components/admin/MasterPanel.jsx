@@ -4,13 +4,15 @@ import SelectBox from "../store/SelectBox";
 import { showAlert } from "../../lib/alert";
 import { autoTamil } from "../../lib/tamil";
 import { useLang } from "../../lib/i18n";
-import { KINDS, NAME_LOCKED_KINDS, UNIT_KINDS, addMissingSeed, countMasterUse, loadMasters, refreshCategories, saveMaster, setMasterActive } from "../../lib/masters";
+import { shopTypeInfo, useShopTypes } from "../../lib/shopTypes";
+import ShopTypePicker from "../store/ShopTypePicker";
+import { GROCERY_TYPE, KINDS, NAME_LOCKED_KINDS, TYPED_KINDS, UNIT_KINDS, addMissingSeed, countMasterUse, forType, loadMasters, refreshCategories, saveMaster, setMasterActive, typesOfEntry } from "../../lib/masters";
 
 // Admin -> 🗂️ Master -> Categories / Types / Products / Brands / Quantities (one menu item each):
 // the common lists "Create new product" (and other screens) pick from.
 //   Categories -> Types (per category) -> Product names (per type); Brands; Quantities (per category).
 // Add / Edit / Save, Remove (hidden, can be restored), Delete (for good, only after Remove).
-const EMPTY = { id: "", name: "", nameTa: "", emoji: "", unitKind: "weight", origName: "", taTouched: false };
+const EMPTY = { id: "", name: "", nameTa: "", emoji: "", unitKind: "weight", origName: "", taTouched: false, types: null };
 /** "Chicken · சிக்கன்" for the dropdowns */
 export const withTa = (e) => (e?.nameTa && e.nameTa !== e.name ? `${e.name} · ${e.nameTa}` : e?.name || "");
 
@@ -18,11 +20,16 @@ export const withTa = (e) => (e?.nameTa && e.nameTa !== e.name ? `${e.name} · $
  * kinds: which lists to show (the shop screen shows only categories, types, brands, quantities).
  * canAdd / canEdit / canRemove: from the staff ticks or the shop's role (Master -> User roles).
  * shopMode: inside the shop screen (/shop) - no starter-list buttons, Tamil + English text.
+ * shopType (shopMode): that shop's type. Admin chooses which type's lists to see. Categories and brands have their shop types;
+ * the other lists follow their category. A shop changes only the categories / brands made for just its own type.
  * canRestore: owner and Admins - removed entries show here with ↩️ Restore (Delete for good stays in the owner's Bin).
  */
-export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAdd = canEdit, canRemove = canEdit, kinds = null, shopMode = false, canRestore = false }) {
+export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAdd = canEdit, canRemove = canEdit, kinds = null, shopMode = false, canRestore = false, shopType = "" }) {
   const { t } = useLang();
   const KIND_LIST = kinds ? KINDS.filter((k) => kinds.includes(k.key)) : KINDS;
+  const shopTypes = useShopTypes();
+  const [viewType, setViewType] = useState(GROCERY_TYPE);
+  const view = shopMode ? shopType || GROCERY_TYPE : viewType;
   const [list, setList] = useState(null);
   const [error, setError] = useState("");
   const [kindState, setKind] = useState(KIND_LIST[0]?.key || "category");
@@ -57,7 +64,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
   }, [kindProp]);
 
   const all = useMemo(() => list || [], [list]);
-  const cats = all.filter((e) => e.kind === "category" && e.active);
+  const cats = all.filter((e) => e.kind === "category" && e.active && forType(e, view));
   const types = all.filter((e) => e.kind === "type" && e.active && e.parent === catId);
   const catLabel = (c) => `${c.emoji || "📂"} ${withTa(c)}`;
   const kindInfo = KINDS.find((k) => k.key === kind);
@@ -68,7 +75,12 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
   // Safe names: a saved category / type / brand keeps its English name (Tamil name and emoji can change)
   const nameLocked = !!form.builtin || (!!form.id && NAME_LOCKED_KINDS.includes(kind));
 
-  const shown = all.filter((e) => e.kind === kind && (!needsParent || e.parent === parent));
+  const typed = TYPED_KINDS.includes(kind);
+  const shown = all.filter((e) => e.kind === kind && (!needsParent || e.parent === parent) && (!typed || forType(e, view)));
+  /** In the shop screen: may this shop change it? */
+  const mine = (e) => !shopMode || !typed || typesOfEntry(e).join() === view;
+  const formTypes = form.types || [view];
+  const typeName = (id) => shopTypeInfo({ shopType: id }, shopTypes).name;
   const term = q.trim().toLowerCase();
   const matches = (e) => !term || e.name.toLowerCase().includes(term) || e.nameTa.includes(q.trim());
   const active = shown.filter((e) => e.active && matches(e));
@@ -100,7 +112,15 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
     const name = form.name.trim();
     if (!name) return showAlert("Name needed", "Type the English name.");
     if (needsParent && !parent) return showAlert("Choose first", kind === "product" ? "Choose the category and type first." : "Choose the category first.");
-    const twin = shown.find((e) => e.id !== form.id && e.name.trim().toLowerCase() === name.toLowerCase());
+    // a category / brand name is used only once for all shop types, because products save the name
+    const twin = (typed ? all.filter((e) => e.kind === kind) : shown).find((e) => e.id !== form.id && e.name.trim().toLowerCase() === name.toLowerCase());
+    if (twin && typed && !forType(twin, view))
+      return showAlert(
+        t("Already there"),
+        shopMode
+          ? t('"{name}" is already in the list of another shop type. Please ask Kadai Veedhi to add it for your shop type too.', { name: twin.name })
+          : `"${twin.name}" is already in the list of ${typesOfEntry(twin).map(typeName).join(", ")}${twin.active ? `. Open that list, tap Edit and tick ${typeName(view)} too` : " (removed). Restore it there first"}.`,
+      );
     if (twin) return showAlert("Already there", `"${twin.name}" is already in this list${twin.active ? "" : canRestore ? " (removed - restore it below)" : " (removed - restore it from the Bin)"}.`);
     setBusy("save");
     setMsg("");
@@ -108,6 +128,10 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
       const nameTa = form.nameTa.trim() || (await autoTamil(name, kind, all));
       const data = { name, nameTa };
       if (kind === "category") Object.assign(data, { emoji: form.emoji.trim() || "🛒", unitKind: form.unitKind || "weight" });
+      if (typed && form.types && !form.types.length) return showAlert("Choose a shop type", "Tick at least one shop type.");
+      // grocery is the same as nothing saved, so a new grocery entry stays as before
+      const before = form.id ? form.origTypes : GROCERY_TYPE;
+      if (typed && formTypes.join() !== before) data.shopTypes = formTypes;
       if (form.id) {
         await saveMaster({ id: form.id, ...data });
         setMsg(`✅ Saved "${name}".`);
@@ -126,7 +150,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
   };
 
   const edit = (e) => {
-    setForm({ id: e.id, name: e.name, nameTa: e.nameTa, emoji: e.emoji, unitKind: e.unitKind || "weight", builtin: e.builtin, origName: e.name, taTouched: false });
+    setForm({ id: e.id, name: e.name, nameTa: e.nameTa, emoji: e.emoji, unitKind: e.unitKind || "weight", builtin: e.builtin, origName: e.name, taTouched: false, types: typesOfEntry(e), origTypes: typesOfEntry(e).join() });
     setTaNote("");
     setOpen(true);
     setMsg("");
@@ -156,7 +180,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
     }
   };
 
-  const missingTa = active.filter((e) => !e.nameTa);
+  const missingTa = active.filter((e) => !e.nameTa && mine(e));
   const fillTamil = async () => {
     setBusy("fill");
     setMsg("");
@@ -210,10 +234,11 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
           ) : kind === "type" ? (
             <Text style={styles.rowMeta}>{kids} product names</Text>
           ) : null}
+          {typed && !shopMode && typesOfEntry(e).join() !== view ? <Text nativeID={`master-types-${e.id}`} style={styles.rowMeta}>For: {typesOfEntry(e).map(typeName).join(", ")}</Text> : null}
         </View>
         {busy === e.id ? (
           <ActivityIndicator color="#1A2E1A" />
-        ) : !(canEdit || canRemove) ? null : e.active ? (
+        ) : !(canEdit || canRemove) || !mine(e) ? null : e.active ? (
           <View style={styles.rowBtns}>
             {canEdit ? (
               <Pressable nativeID={`master-edit-${e.id}`} onPress={() => edit(e)} style={styles.smallBtn}>
@@ -255,6 +280,25 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
       </Text>
       )}
       {error ? <Text style={styles.bad}>⚠️ {error}</Text> : null}
+
+      {shopMode ? null : (
+        <View style={styles.card}>
+          <Text style={styles.label}>Lists of this shop type</Text>
+          <ShopTypePicker
+            types={shopTypes}
+            value={viewType}
+            onChange={(id) => {
+              setViewType(id);
+              setCatId("");
+              setTypeId("");
+              setForm(EMPTY);
+              setOpen(false);
+              setMsg("");
+              setQ("");
+            }}
+          />
+        </View>
+      )}
 
       {all.length === 0 && !shopMode ? (
         <View style={styles.card}>
@@ -369,6 +413,24 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
               </View>
             </>
           ) : null}
+          {typed && !shopMode ? (
+            <>
+              <Text style={styles.label}>Show in these shop types</Text>
+              <View style={styles.kinds}>
+                {shopTypes
+                  .filter((x) => x.active || formTypes.includes(x.id))
+                  .map((x) => {
+                    const on = formTypes.includes(x.id);
+                    const fixed = form.builtin && x.id === GROCERY_TYPE; // the website's own categories are always in grocery
+                    return (
+                      <Pressable key={x.id} nativeID={`master-for-${x.id}`} disabled={fixed} onPress={() => set("types")(on ? formTypes.filter((y) => y !== x.id) : [...formTypes, x.id])} style={[styles.kind, on && styles.kindOn]}>
+                        <Text style={[styles.kindText, on && styles.kindTextOn]}>{on ? "✓ " : ""}{x.emoji} {x.name}</Text>
+                      </Pressable>
+                    );
+                  })}
+              </View>
+            </>
+          ) : null}
           <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
             <Pressable nativeID="master-save" disabled={!!busy} onPress={save} style={[styles.btn, { flex: 1 }]}>
               {busy === "save" ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{form.id ? "💾 Save" : "➕ Add"}</Text>}
@@ -423,7 +485,7 @@ export default function MasterPanel({ kind: kindProp = "", canEdit = true, canAd
         </View>
       ) : null}
 
-      {canEdit && all.length && !shopMode ? (
+      {canEdit && all.length && !shopMode && view === GROCERY_TYPE ? (
         <Pressable nativeID="master-seed-more" disabled={!!busy} onPress={seed} style={[styles.btn, styles.btnGhost, { alignSelf: "flex-start" }]}>
           {busy === "seed" ? <ActivityIndicator color="#1A2E1A" /> : <Text style={[styles.btnText, { color: "#1A2E1A" }]}>📥 Add missing starter items</Text>}
         </Pressable>

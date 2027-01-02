@@ -332,17 +332,44 @@ service cloud.firestore {
             && id.matches('^st-' + request.resource.data.parent + '(-[a-z0-9]+)?$')
             && (id != 'st-grocery' || request.resource.data.get('active', true) == true));
     }
+    // Which shop types see a category / brand ("shopTypes", lib/masters.js); none = grocery. Types and quantities follow
+    // their category. A partner shop adds and changes categories / brands only for its own type, and types / quantities
+    // only under a category its type sees.
+    function masterTypes(entry) {
+      return entry.get('shopTypes', ['st-grocery']);
+    }
+    function masterTypesOk() {
+      return !('shopTypes' in request.resource.data)
+        || (request.resource.data.kind in ['category', 'brand'] && request.resource.data.shopTypes is list
+            && request.resource.data.shopTypes.size() > 0 && request.resource.data.shopTypes.size() <= 30
+            && request.resource.data.shopTypes.join(',').matches('^st-(grocery|hotel|electrical|other)(-[a-z0-9]+)?(,st-(grocery|hotel|electrical|other)(-[a-z0-9]+)?)*$'));
+    }
+    function myShopType() {
+      let id = isApprovedShop() ? request.auth.uid : teamDoc().shopId;
+      return get(/databases/$(database)/documents/shops/$(id)).data.get('shopType', 'st-grocery');
+    }
+    // "st-other" is seen by every type that works like Others (st-other-...)
+    function seenBy(types, mine) {
+      return mine in types || mine.matches('^(' + types.join('|') + ')-[a-z0-9]+$');
+    }
+    function masterOfMyType(entry) {
+      return (entry.kind in ['category', 'brand'] && masterTypes(entry) == [myShopType()])
+        || (entry.kind in ['type', 'size']
+            && seenBy(get(/databases/$(database)/documents/masters/$(entry.parent)).data.get('shopTypes', ['st-grocery']), myShopType()));
+    }
     match /masters/{entryId} {
       allow read: if true;
-      allow create: if (isAdmin() && shopTypeOk(entryId)) || (staffCan('products', 'edit') && !(request.resource.data.kind in ['role', 'gst', 'shoptype']))
+      allow create: if masterTypesOk() && ((isAdmin() && shopTypeOk(entryId)) || (staffCan('products', 'edit') && !(request.resource.data.kind in ['role', 'gst', 'shoptype']))
                     || (shopMasterAct('add')
                         && request.resource.data.kind in ['category', 'type', 'brand', 'size']
-                        && request.resource.data.get('builtin', false) == false);
-      allow update: if masterNameKept() && ((isAdmin() && shopTypeOk(entryId) && (resource.data.get('kind', '') != 'shoptype' || request.resource.data.kind == 'shoptype')) || (staffCan('products', 'edit') && !(resource.data.kind in ['role', 'gst', 'shoptype']) && !(request.resource.data.kind in ['role', 'gst', 'shoptype']))
+                        && request.resource.data.get('builtin', false) == false
+                        && masterOfMyType(request.resource.data)));
+      allow update: if masterNameKept() && masterTypesOk() && ((isAdmin() && shopTypeOk(entryId) && (resource.data.get('kind', '') != 'shoptype' || request.resource.data.kind == 'shoptype')) || (staffCan('products', 'edit') && !(resource.data.kind in ['role', 'gst', 'shoptype']) && !(request.resource.data.kind in ['role', 'gst', 'shoptype']))
                     || ((isApprovedShop() || teamShopApproved())
                         && resource.data.kind in ['category', 'type', 'brand', 'size']
                         && request.resource.data.kind == resource.data.kind
                         && request.resource.data.get('builtin', false) == resource.data.get('builtin', false)
+                        && masterOfMyType(resource.data) && masterOfMyType(request.resource.data)
                         && ((shopMasterAct('edit')
                              && request.resource.data.get('active', true) == resource.data.get('active', true))
                             || (shopMasterAct('remove')

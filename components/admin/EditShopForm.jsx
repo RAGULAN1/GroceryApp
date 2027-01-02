@@ -79,7 +79,7 @@ export default function EditShopForm({ shop, onSaved, onClose }) {
       </View>
       <Text style={styles.label}>Shop type (only you can change it)</Text>
       <ShopTypePicker types={types} value={shopType} onChange={setShopType} />
-      <Text style={styles.small}>For now every type works like Grocery.</Text>
+      <Text style={styles.small}>Each type has its own categories and brands (Master). Everything else works like Grocery for now.</Text>
       <View style={styles.row}>
         {field("mobile", "Shop phone (shown to customers)", { keyboardType: "phone-pad", maxLength: 14 })}
         {field("email", "Email", { keyboardType: "email-address", autoCapitalize: "none" })}

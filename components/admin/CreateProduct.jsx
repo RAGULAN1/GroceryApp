@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import SelectBox from "../store/SelectBox";
 import { withTa } from "./MasterPanel";
 import { showAlert } from "../../lib/alert";
-import { entriesOf, loadMasters } from "../../lib/masters";
+import { entriesOf, forType, loadMasters } from "../../lib/masters";
 import { ruleType } from "../../lib/types";
 import { BASE_URL, FIREBASE_API_KEY, authFetch } from "../../lib/session";
 
@@ -40,10 +40,10 @@ export default function CreateProduct({ products = [], startCategory = "", onAdd
   }, [startCategory]);
 
   const all = useMemo(() => list || [], [list]);
-  const cats = entriesOf(all, "category");
+  const cats = entriesOf(all, "category").filter((e) => forType(e)); // Kadai Veedhi's own products are grocery
   const types = catId ? entriesOf(all, "type", catId) : [];
   const names = typeId ? entriesOf(all, "product", typeId) : [];
-  const brands = entriesOf(all, "brand");
+  const brands = entriesOf(all, "brand").filter((e) => forType(e));
   const sizes = catId ? entriesOf(all, "size", catId) : [];
   const cat = cats.find((c) => c.id === catId);
   const type = types.find((t) => t.id === typeId);

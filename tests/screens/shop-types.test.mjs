@@ -63,7 +63,8 @@ test("the owner adds, edits, removes and restores; the Bin shows it too", async 
   assert.equal((await peek("masters/st-electrical")).active, true);
   await menu(p, "master-brand");
   await p.until("!!document.getElementById('master-panel')");
-  assert.doesNotMatch(await p.text(), /Hotel and mess/, "not mixed with the other lists");
+  await p.until(/Hotel and mess/); // the buttons to choose a type
+  assert.equal(await p.run(`document.querySelectorAll("[id^=master-row-st-]").length`), 0, "not mixed with the other lists");
   assert.deepEqual(p.errors, []);
 });
 

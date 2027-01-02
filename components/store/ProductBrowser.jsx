@@ -8,7 +8,7 @@ import { useMarketCatalog } from "../../lib/market";
 import { LocationForm } from "./LocationPicker";
 import { useLang } from "../../lib/i18n";
 import { CATEGORIES } from "../../lib/products";
-import { useCategories } from "../../lib/masters";
+import { isOtherTypesCategory, useCategories } from "../../lib/masters";
 import { brandOf } from "../../lib/brands";
 import { useAllRatings } from "../../lib/reviews";
 import { typeInfo, typeOf, typesIn } from "../../lib/types";
@@ -157,7 +157,7 @@ export default function ProductBrowser({ category, onCategoryChange, query = "",
     name === "All" ? products.length : products.filter((p) => p.category === name).length;
 
   // Built-in categories, plus any new category the admin used for a product (emoji / Tamil from Master).
-  const extraCats = [...new Set(products.map((p) => p.category).filter((c) => c && !CATEGORIES.some((k) => k.name === c)))].map(
+  const extraCats = [...new Set(products.map((p) => p.category).filter((c) => c && !CATEGORIES.some((k) => k.name === c) && !isOtherTypesCategory(c)))].map(
     (name) => masterCats.find((k) => k.name === name) || { name, emoji: "🛒" },
   );
   // only categories the shops have products in (and the one chosen from a link)

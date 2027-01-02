@@ -131,7 +131,7 @@ export default function ShopTypePanel() {
     <View style={styles.wrap} nativeID="shoptype-panel">
       <Text style={styles.crumb}>🗂️ Master</Text>
       <Text style={styles.h1}>🏬 Shop types</Text>
-      <Text style={styles.muted}>The kinds of shops in Kadai Veedhi. Choose the type of a shop in Users → Shops → Add shop or Edit. A new shop chooses it when it signs up. For now every type works like Grocery.</Text>
+      <Text style={styles.muted}>The kinds of shops in Kadai Veedhi. Choose the type of a shop in Users → Shops → Add shop or Edit. A new shop chooses it when it signs up. Each type has its own categories and brands (Master). Everything else works like Grocery for now.</Text>
       {error ? (
         <View style={styles.card}>
           <Text nativeID="shoptype-error" style={styles.bad}>⚠️ {error} These are the four starting types. You can change them when the list loads.</Text>

@@ -130,7 +130,7 @@ export function planImport(rows, list, cats, { defaultCat = "", canAdd = true, c
 /** Shop screen -> My products -> ⬆️ From Excel: add / update many products from a CSV file (or pasted from Excel). */
 export default function ImportProducts({ shop, list, canAdd, canEdit, onDone }) {
   const { t } = useLang();
-  const cats = useCategories();
+  const cats = useCategories(shop.shopType || undefined);
   const [text, setText] = useState("");
   const [defaultCat, setDefaultCat] = useState("");
   const [busy, setBusy] = useState(false);
@@ -189,7 +189,7 @@ export default function ImportProducts({ shop, list, canAdd, canEdit, onDone }) 
       <Text style={styles.cols}>{SAMPLE_HEAD.join(" · ")}</Text>
       <Text style={styles.hint}>{t("Only Name and Price are needed. A product with the same name and unit as one you have gets its price, stock and other filled cells changed.")}</Text>
       <View style={styles.chips}>
-        <Pressable nativeID="imp-sample" onPress={() => exportCsv("products sample", SAMPLE_HEAD, SAMPLE_ROWS).catch(() => {})} style={styles.btn}>
+        <Pressable nativeID="imp-sample" onPress={() => exportCsv("products sample", SAMPLE_HEAD, cats.some((c) => c.name === "Grains") ? SAMPLE_ROWS : [["Item 1", "", "1 piece", "50", "", "", "", cats[0]?.name || "", "", ""]]).catch(() => {})} style={styles.btn}>
           <Text style={styles.btnText}>⬇️ {t("Sample file")}</Text>
         </Pressable>
         <Pressable nativeID="imp-file" onPress={pickFile} style={[styles.btn, styles.btnSolid]}>
