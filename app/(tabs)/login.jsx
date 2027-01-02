@@ -12,7 +12,7 @@ import UpiPayBox from "../../components/store/UpiPayBox";
 import { upiAmountOf } from "../../lib/upi";
 import RateShop from "../../components/store/RateShop";
 import { fetchMyShop } from "../../lib/shops";
-import { billText, orderBill, printBill, shopHeader } from "../../lib/billPrint";
+import { billText, orderBill, orderHeader, printBill } from "../../lib/billPrint";
 import { whatsappLink } from "../../lib/orderText";
 import { PAY_AT_SHOP, PAY_AT_SHOP_LABEL, useStoreSettings } from "../../lib/storeSettings";
 import PushOptIn from "../../components/store/PushOptIn";
@@ -23,7 +23,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Chip, ChipRow, SearchBox } from "../../components/store/FilterChips";
 import Seo from "../../components/store/Seo";
 import StorePage from "../../components/store/StorePage";
-import { COLORS, SITE_URL } from "../../constants/store";
+import { COLORS } from "../../constants/store";
 import { useStoreLayout } from "../../hooks/use-store-layout";
 import { showAlert } from "../../lib/alert";
 import { useLang } from "../../lib/i18n";
@@ -133,6 +133,8 @@ export default function AccountScreen() {
         deliveryFee: Number(d.fields?.deliveryFee?.integerValue || 0),
         paymentMethod: d.fields?.paymentMethod?.stringValue || "",
         shopName: d.fields?.shopName?.stringValue || "",
+        gstMode: d.fields?.gstMode?.stringValue || "",
+        shopGstin: d.fields?.shopGstin?.stringValue || "",
         shopId: d.fields?.shopId?.stringValue || "",
         payUpi: d.fields?.payUpi?.stringValue || "",
         payName: d.fields?.payName?.stringValue || "",
@@ -426,7 +428,7 @@ export default function AccountScreen() {
                       <Pressable
                         nativeID={`my-bill-${order.id}`}
                         onPress={() =>
-                          printBill(orderBill(order, order.shopId ? { name: order.shopName, link: `${SITE_URL}/shop?id=${order.shopId}` } : shopHeader(null, storeSettings)))
+                          printBill(orderBill(order, orderHeader(order, storeSettings)))
                         }
                         style={styles.billBtn}
                       >
@@ -435,7 +437,7 @@ export default function AccountScreen() {
                       <Pressable
                         nativeID={`my-wa-bill-${order.id}`}
                         onPress={() =>
-                          Linking.openURL(whatsappLink(billText(orderBill(order, order.shopId ? { name: order.shopName, link: `${SITE_URL}/shop?id=${order.shopId}` } : shopHeader(null, storeSettings)))))
+                          Linking.openURL(whatsappLink(billText(orderBill(order, orderHeader(order, storeSettings)))))
                         }
                         style={styles.billBtn}
                       >

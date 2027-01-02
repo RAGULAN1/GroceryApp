@@ -41,7 +41,7 @@ import { STAFF_PERMS, accessOf, fetchMyStaffRecord } from "../lib/staff";
 import { mergeCatalog, parseAdminDoc, photoFor, refreshCatalog } from "../lib/catalog";
 import { pickPhotoWeb, removeProductPhoto, saveProductPhoto, useProductPhoto } from "../lib/customImages";
 import { orderCopyText, whatsappLink } from "../lib/orderText";
-import { billText, orderBill, printBill, shopHeader } from "../lib/billPrint";
+import { billText, orderBill, orderHeader, printBill } from "../lib/billPrint";
 import { statusWhatsApp } from "../lib/statusMessage";
 import { reduceKvStock } from "../lib/kvStock";
 import { CREDIT_METHOD, addEntry, fetchBooks, fetchEntries } from "../lib/credit";
@@ -998,7 +998,7 @@ export default function AdminScreen() {
                         try { items = JSON.parse(fields.items?.stringValue || "[]"); } catch {}
                         const val = (k) => fields[k]?.stringValue ?? fields[k]?.integerValue ?? "";
                         // partner shop's order: its name on the bill; Kadai Veedhi's own: the store details
-                        const header = val("shopId") ? { name: val("shopName"), link: `${SITE_URL}/shop?id=${val("shopId")}` } : shopHeader(null, storeSettings);
+                        const header = orderHeader({ shopId: val("shopId"), shopName: val("shopName"), gstMode: val("gstMode"), shopGstin: val("shopGstin") }, storeSettings);
                         printBill(orderBill({ id: order.name.split("/").pop(), name: val("name"), phone: val("phone"), address: val("address"), items, total: val("total"), deliveryFee: val("deliveryFee"), paymentMethod: val("paymentMethod"), createdAt: val("createdAt"), status: val("status"), selectedSlot: val("selectedSlot") }, header));
                       }}
                     >
@@ -1012,7 +1012,7 @@ export default function AdminScreen() {
                           let items = [];
                           try { items = JSON.parse(fields.items?.stringValue || "[]"); } catch {}
                           const val = (k) => fields[k]?.stringValue ?? fields[k]?.integerValue ?? "";
-                          const header = val("shopId") ? { name: val("shopName"), link: `${SITE_URL}/shop?id=${val("shopId")}` } : shopHeader(null, storeSettings);
+                          const header = orderHeader({ shopId: val("shopId"), shopName: val("shopName"), gstMode: val("gstMode"), shopGstin: val("shopGstin") }, storeSettings);
                           const bill = orderBill({ id: order.name.split("/").pop(), name: val("name"), phone: val("phone"), address: val("address"), items, total: val("total"), deliveryFee: val("deliveryFee"), paymentMethod: val("paymentMethod"), createdAt: val("createdAt"), status: val("status"), selectedSlot: val("selectedSlot") }, header);
                           Linking.openURL(whatsappLink(billText(bill), val("phone")));
                         }}

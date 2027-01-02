@@ -24,10 +24,11 @@ import { pointsToUse, useMyPoints } from "../lib/loyalty";
 import { checkCoupon } from "../lib/coupons";
 import { newDeliveryCode, saveMyCodes } from "../lib/deliveryProof";
 import { pushOrderPlaced } from "../lib/push";
-import { isPartnerShop } from "../lib/shops";
+import { gstStamp } from "../lib/gstMode";
+import { fetchShop, isPartnerShop } from "../lib/shops";
 import { useMyLocation } from "../lib/location";
 import { deliveryAreasOf, deliversToArea, findAreaInText, usesDeliveryAreas } from "../lib/deliveryAreas";
-import { PAY_AT_SHOP, UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, pincodesOf } from "../lib/storeSettings";
+import { PAY_AT_SHOP, UPI_ADVANCE, advanceOf, deliveryQuote, kmForPincode, kmFromShop, deliversToPincode, fetchStoreSettings, pincodesOf } from "../lib/storeSettings";
 import { useStoreLayout } from "../hooks/use-store-layout";
 import { showAlert } from "../lib/alert";
 import { useCart } from "../lib/CartContext";
@@ -384,6 +385,8 @@ export default function CheckoutScreen() {
       // shop (each shop sees only its own items), linked by groupId; the delivery charge is on the first part.
       const parts = orderShop.mixed ? partsOf(cartItems) : [{ shopId: orderShop.shopId, shopName: orderShop.shopName, items: cartItems }];
       const groupId = parts.length > 1 ? `G${Date.now().toString(36).toUpperCase()}` : "";
+      // each shop's GST details now, kept on the order for its bill (read fresh: firestore.rules compares them with the shop)
+      const stamps = await Promise.all(parts.map((p) => (isPartnerShop(p.shopId) ? fetchShop(p.shopId) : fetchStoreSettings()).then(gstStamp, () => ({}))));
       const orderBodies = parts.map((part, i) => {
         const subtotal = part.items.reduce((sum, it) => sum + parsePrice(it.price) * it.qty, 0);
         const fee = i === 0 ? delivery : 0;
@@ -393,6 +396,7 @@ export default function CheckoutScreen() {
             total: { integerValue: parts.length > 1 ? Math.round(subtotal + fee) : total },
             deliveryFee: { integerValue: fee },
             items: { stringValue: JSON.stringify(part.items) },
+            ...Object.fromEntries(Object.entries(stamps[i]).map(([k, v]) => [k, { stringValue: v }])),
             ...(isPartnerShop(part.shopId)
               ? {
                   shopId: { stringValue: part.shopId },

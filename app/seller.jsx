@@ -700,7 +700,7 @@ function OrdersTab({ shop, feed, canEdit = true, startShow = "Placed" }) {
             <View style={styles.chips}>
               {canEdit && o.advanceAmount > 0 && !o.paymentStatus?.match(/^(advance|paid)$/) && o.status !== "Cancelled" ? <Btn label="✅ Advance received" nativeID={`adv-${o.id}`} onPress={() => change(o, { paymentStatus: "advance", paidAt: new Date().toISOString() })} /> : null}
               {canEdit && o.paymentStatus !== "paid" && o.status !== "Cancelled" && !balanceOpen(o) ? <Btn label={payAtShop ? "📱 Paid by UPI, not cash" : "✅ Mark as paid"} nativeID={`paid-${o.id}`} onPress={() => change(o, { paymentStatus: "paid", paidAt: new Date().toISOString() })} /> : null}
-              <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop)))} />
+              <Btn label="🧾 Bill" nativeID={`order-bill-${o.id}`} onPress={() => printBill(orderBill(o, shopHeader(shop, null, o)))} />
               {phone ? <Btn label="📞 Call" onPress={() => Linking.openURL(`tel:${phone}`)} /> : null}
               {phone ? <Btn label="💬 Status on WhatsApp" nativeID={`wa-status-${o.id}`} onPress={() => Linking.openURL(statusWhatsApp(o, shop.shopName))} /> : null}
               {o.location ? <Btn label="🗺️ Map" onPress={() => Linking.openURL(`https://www.openstreetmap.org/?mlat=${o.location.split(",")[0]}&mlon=${o.location.split(",")[1]}#map=17/${o.location.replace(",", "/")}`)} /> : null}

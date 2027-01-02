@@ -5,6 +5,7 @@ import { COLORS } from "../../constants/store";
 import { showAlert } from "../../lib/alert";
 import { fetchBills } from "../../lib/bills";
 import { gstSummary } from "../../lib/billPrint";
+import { gstinOn } from "../../lib/gstMode";
 import { exportCsv } from "../../lib/exportReport";
 import { whatsappLink } from "../../lib/orderText";
 import { useLang } from "../../lib/i18n";
@@ -127,17 +128,17 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
   const supPaid = sum(inMonth.filter((d) => d.type === "payment"), "amount");
   const supReturned = sum(inMonth.filter((d) => d.type === "return"), "amount");
 
-  // GST on counter bills (only a shop with a GSTIN; items with a GST rate) - for filing, check with your CA
+  // GST on counter bills (only bills made with a GSTIN; items with a GST rate) - for filing, check with your CA
+  const gstOf = (b) => gstSummary({ shop: { gstin: gstinOn(b, shop) }, items: b.items, discount: b.discount });
   const gstRows = {};
-  if (shop.gstin)
-    data.bills.forEach((b) =>
-      gstSummary({ shop: { gstin: shop.gstin }, items: b.items, discount: b.discount }).forEach((g) => {
-        const r = (gstRows[g.rate] ||= { rate: g.rate, taxable: 0, cgst: 0, sgst: 0 });
-        r.taxable += g.taxable;
-        r.cgst += g.cgst;
-        r.sgst += g.sgst;
-      }),
-    );
+  data.bills.forEach((b) =>
+    gstOf(b).forEach((g) => {
+      const r = (gstRows[g.rate] ||= { rate: g.rate, taxable: 0, cgst: 0, sgst: 0 });
+      r.taxable += g.taxable;
+      r.cgst += g.cgst;
+      r.sgst += g.sgst;
+    }),
+  );
   const gst = Object.values(gstRows).sort((a, b) => a.rate - b.rate);
 
   // the month's report as a WhatsApp message to the shop owner (Tamil + English labels)
@@ -169,7 +170,7 @@ export default function ProfitTab({ shop, orders, startBack = 0 }) {
       ["Summary", label, profit >= 0 ? "Profit" : "Loss", "", "", r2(profit), "", ""],
     ];
     [...data.bills].reverse().forEach((b) => {
-      const g = shop.gstin ? gstSummary({ shop: { gstin: shop.gstin }, items: b.items, discount: b.discount }) : [];
+      const g = gstOf(b);
       rows.push(["Counter bill", day(b.createdAt), b.id, [b.customerName, b.customerPhone, b.customerGstin].filter(Boolean).join(" "), b.payment, r2(b.total), g.length ? r2(g.reduce((a, x) => a + x.taxable, 0)) : "", g.length ? r2(g.reduce((a, x) => a + x.cgst + x.sgst, 0)) : ""]);
     });
     online.forEach((o) => rows.push(["Online order", day(o.createdAt), o.id, o.name || "", o.paymentMethod || "", r2(o.total), "", ""]));

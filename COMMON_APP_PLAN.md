@@ -300,7 +300,8 @@ D1 and S1 come right after A1 because they correct wrong money and stock in the 
 
 **A1 Keep GST details on every bill**
 - Files: `lib/bills.js`, `lib/billPrint.js`, `app/checkout.jsx`, `lib/shops.js`, `components/seller/BillingTab.jsx`, `app/(tabs)/login.jsx`, `app/admin.jsx`.
-- Data: `gstMode` and `shopGstin` on new bills and orders. An offline bill saves them when it is made, not when it uploads.
+- Data: `gstMode` and `shopGstin` on new bills and orders. An offline bill saves them when it is made, not when it uploads. `legacyGstin` is saved already in this step (not in A2), so that a GSTIN change before A2 does not alter old bills.
+- Helpers are in new `lib/gstMode.js`. Kadai Veedhi's own orders (`settings/store`) work the same way. The monthly GST summary uses each bill's own GSTIN.
 - Rules: on an order, these two must match the shop if they are sent. Counter bills are not matched, so an offline bill still uploads after a GST change.
 - Test: make a bill, change the GSTIN, print again. It is the same. Old sample bills print exactly as before.
 
@@ -328,7 +329,7 @@ D1 and S1 come right after A1 because they correct wrong money and stock in the 
 
 **A2 The GST button**
 - Files: new `lib/gstMode.js` and `components/seller/GstSettings.jsx`; `app/seller.jsx`, `AddShopForm.jsx`, `EditShopForm.jsx`, `lib/shops.js`.
-- Data: `gstMode`, `legacyGstin`; new `shops/<id>/gstLog`. Add `gstLog` to the backup list.
+- Data: `gstMode` (`legacyGstin` is done in A1); new `shops/<id>/gstLog`. Add `gstLog` to the backup list.
 - Rules: GST fields change only by the shop owner or Super Admin, not the team. On needs a correct GSTIN. Check this **only when a GST field changes**, so a shop with an old wrong GSTIN can still open and close. `legacyGstin` is written once. `gstLog` is add-only.
 - Test: a wrong GSTIN is refused. Team member, buyer and another shop are refused. Turn off and on again: GSTIN and rates are still there.
 

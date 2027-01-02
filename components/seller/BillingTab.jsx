@@ -9,6 +9,7 @@ import { PAYMENT_MODES, billLabel, billTotals, fetchBills, offlineBills, payment
 import { cameraScanSupported, scanBarcode } from "../../lib/barcode";
 import { cleanCode, ensureCodes, findByCode, linkBarcode, showCode } from "../../lib/productCodes";
 import { PAPERS, billText, getPaper, printBill, setPaper, shopHeader } from "../../lib/billPrint";
+import { gstStamp } from "../../lib/gstMode";
 import { whatsappLink } from "../../lib/orderText";
 import { formatPrice, parsePrice } from "../../lib/price";
 import { fetchListings, stockOf } from "../../lib/shops";
@@ -85,7 +86,7 @@ export function counterBill(b, shop) {
     title: "Bill",
     number: billLabel(b.billNo, b.offlineNo),
     date: b.createdAt,
-    shop: shopHeader(shop),
+    shop: shopHeader(shop, null, b),
     customer: { name: b.customerName, phone: b.customerPhone, gstin: b.customerGstin },
     offline: !!b.offline,
     items: b.items,
@@ -320,7 +321,7 @@ export default function BillingTab({ shop }) {
     if (onCredit && typeof navigator !== "undefined" && navigator.onLine === false) return showAlert(t("No internet"), t("A credit bill needs the internet. Please take cash / UPI, or try again."));
     setBusy(true);
     try {
-      const saved = await saveBill(shop.id, { lines, discount: (Number(discount) || 0) + ptsMoney, payment, cashGiven: onCredit ? 0 : cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin, pointsUsed: usedPts, pointsEarned: earnPts });
+      const saved = await saveBill(shop.id, { lines, discount: (Number(discount) || 0) + ptsMoney, payment, cashGiven: onCredit ? 0 : cash, customerName: custName, customerPhone: custPhone, customerGstin: custGstin, pointsUsed: usedPts, pointsEarned: earnPts, ...gstStamp(shop) });
       if (loyMobile && (usedPts || earnPts)) {
         if (saved.offline) {
           if (usedPts) showAlert(t("Loyalty points"), t("No internet - the points were not taken off. The discount stays on the bill."));

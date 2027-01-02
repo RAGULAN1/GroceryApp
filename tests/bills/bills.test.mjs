@@ -70,7 +70,15 @@ test("GST is taken out of the price, after the discount is shared", () => {
   assert.deepEqual(rows.map((r) => [r.rate, r2(r.taxable), r2(r.cgst), r2(r.sgst)]), [[5, 90, 2.25, 2.25], [18, 90, 8.1, 8.1]]);
 });
 
-test("A1: an old bill prints the same after the shop adds a GSTIN", { todo: "step A1" }, () => {
-  const old = bill([RICE]);
-  assert.ok(billHtml(counterBill(old, gst), "58") === billHtml(counterBill(old, plain), "58"), "today the old Bill becomes a Tax Invoice");
+test("A1: a bill prints the same after the shop adds, changes or removes its GSTIN", () => {
+  const print = (b, shop) => [billHtml(counterBill(b, shop), "58"), billText(counterBill(b, shop))];
+  const other = { ...plain, gstin: "33DDDDD3333D1Z8" };
+  // made before step A1: the GSTIN saved at the shop's first change is used
+  assert.deepEqual(print(bill([RICE]), { ...gst, legacyGstin: "" }), print(bill([RICE]), plain));
+  assert.deepEqual(print(bill([RICE]), { ...other, legacyGstin: gst.gstin }), print(bill([RICE]), gst));
+  // made after it: the bill's own details are used
+  const off = bill([RICE], { gstMode: "off", shopGstin: "" });
+  const on = bill([RICE], { gstMode: "regular", shopGstin: gst.gstin });
+  assert.deepEqual(print(off, gst), print(bill([RICE]), plain));
+  for (const shop of [plain, other]) assert.deepEqual(print(on, shop), print(bill([RICE]), gst));
 });

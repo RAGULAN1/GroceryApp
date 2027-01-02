@@ -135,6 +135,20 @@ service cloud.firestore {
                 || (order.balanceStatus in ['cash', 'upi'] && order.paymentStatus == 'paid' && order.status != 'Cancelled'
                     && order.get('balanceUpi', '') == old.get('balanceUpi', ''))));
     }
+    // The GST details kept on an order for its bill (lib/gstMode.js) must be the shop's own. An older open page sends none.
+    function gstAllowed(order) {
+      return !order.keys().hasAny(['gstMode', 'shopGstin'])
+        || ('shopId' in order
+            ? gstIsOf(order, get(/databases/$(database)/documents/shops/$(order.shopId)).data)
+            : exists(/databases/$(database)/documents/settings/store)
+              ? gstIsOf(order, get(/databases/$(database)/documents/settings/store).data)
+              : gstIsOf(order, {}));
+    }
+    function gstIsOf(order, shop) {
+      let gstin = shop.get('gstin', '');
+      let mode = shop.get('gstMode', gstin == '' ? 'off' : 'regular');
+      return order.get('gstMode', '') == mode && order.get('shopGstin', 'missing') == (mode == 'off' ? '' : gstin);
+    }
     match /orders/{orderId} {
       allow read: if isAdmin()
                   || isStaff('orders') || isStaff('dashboard') || isStaff('report')
@@ -149,6 +163,7 @@ service cloud.firestore {
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.status == 'Placed'
                     && payAllowed(request.resource.data)
+                    && gstAllowed(request.resource.data)
                     // a coupon on an order must be a real, active coupon
                     && (request.resource.data.get('couponCode', '') == ''
                         || (exists(/databases/$(database)/documents/coupons/$(request.resource.data.couponCode))
@@ -406,6 +421,14 @@ service cloud.firestore {
     function shopAdminFields() {
       return shopOwnerFields().concat(['pickupCash']);
     }
+    // The GSTIN before the shop's first GST change, kept for the bills made before (lib/gstMode.js):
+    // saved once, together with that change, and it must be the true old one.
+    function legacyGstinOk() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['legacyGstin'])
+        || (!('legacyGstin' in resource.data)
+            && request.resource.data.get('gstin', '') != resource.data.get('gstin', '')
+            && request.resource.data.legacyGstin == resource.data.get('gstin', ''));
+    }
     match /shops/{shopId} {
       allow read: if resource.data.status == 'approved'
                   || isAdmin()
@@ -431,14 +454,16 @@ service cloud.firestore {
       allow update: if isAdmin()
                     || (signedIn()
                         && request.auth.uid == shopId
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopAdminFields())
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopAdminFields().concat(['legacyGstin']))
+                        && legacyGstinOk()
                         && request.resource.data.get('pickupCash', false) is bool
                         && (!('perms' in resource.data) || 'settings:edit' in resource.data.perms
                             || ('settings' in resource.data.perms && 'edit' in resource.data.perms)
                             || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'openUntilMs', 'closeAt', 'updatedAt', 'mustChangePassword'])))
                     // a team member: shop details with the "Shop settings - Edit" tick, open / close with the Orders tick
                     || (isTeamOf(shopId)
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopOwnerFields())
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(shopOwnerFields().concat(['legacyGstin']))
+                        && legacyGstinOk()
                         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mustChangePassword'])
                         && (shopUserAct(shopId, 'settings', 'edit')
                             || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'openUntilMs', 'closeAt', 'updatedAt'])
